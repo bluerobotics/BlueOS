@@ -163,7 +163,7 @@ requires-dist = [
     { name = "python-multipart", specifier = "==0.0.5" },
     { name = "smbus2", specifier = "==0.3.0" },
     { name = "starlette", specifier = "==0.27.0" },
-    { name = "uvicorn", specifier = "==0.13.4" },
+    { name = "uvicorn", specifier = "==0.18.0" },
     { name = "validators", specifier = "==0.18.2" },
 ]
 
@@ -221,7 +221,7 @@ requires-dist = [
     { name = "fastapi", specifier = "==0.105.0" },
     { name = "fastapi-versioning", specifier = "==0.9.1" },
     { name = "loguru", specifier = "==0.5.3" },
-    { name = "uvicorn", specifier = "==0.13.4" },
+    { name = "uvicorn", specifier = "==0.18.0" },
 ]
 
 [[package]]
@@ -239,7 +239,7 @@ dependencies = [
 requires-dist = [
     { name = "commonwealth", editable = "libs/commonwealth" },
     { name = "loguru", specifier = "==0.5.3" },
-    { name = "uvicorn", specifier = "==0.13.4" },
+    { name = "uvicorn", specifier = "==0.18.0" },
     { name = "zeroconf", specifier = "==0.38.4" },
 ]
 
@@ -354,7 +354,7 @@ requires-dist = [
     { name = "fastapi", specifier = "==0.105.0" },
     { name = "fastapi-versioning", specifier = "==0.9.1" },
     { name = "loguru", specifier = "==0.5.3" },
-    { name = "uvicorn", specifier = "==0.13.4" },
+    { name = "uvicorn", specifier = "==0.18.0" },
 ]
 
 [[package]]
@@ -389,7 +389,7 @@ requires-dist = [
     { name = "pyroute2", specifier = "==0.7.12" },
     { name = "sdbus-networkmanager", specifier = "==2.0.0" },
     { name = "starlette", specifier = "==0.27.0" },
-    { name = "uvicorn", specifier = "==0.13.4" },
+    { name = "uvicorn", specifier = "==0.18.0" },
 ]
 
 [[package]]
@@ -456,7 +456,7 @@ requires-dist = [
     { name = "fastapi-versioning", specifier = "==0.9.1" },
     { name = "filebrowser", editable = "libs/filebrowser" },
     { name = "loguru", specifier = "==0.5.3" },
-    { name = "uvicorn", specifier = "==0.13.4" },
+    { name = "uvicorn", specifier = "==0.18.0" },
 ]
 
 [[package]]
@@ -534,7 +534,7 @@ requires-dist = [
     { name = "loguru", specifier = "==0.5.3" },
     { name = "pydantic", specifier = "==1.10.12" },
     { name = "python-multipart", specifier = "==0.0.5" },
-    { name = "uvicorn", specifier = "==0.13.4" },
+    { name = "uvicorn", specifier = "==0.18.0" },
 ]
 
 [[package]]
@@ -575,7 +575,7 @@ requires-dist = [
     { name = "fastapi-versioning", specifier = "==0.9.1" },
     { name = "loguru", specifier = "==0.5.3" },
     { name = "pydantic", specifier = "==1.10.12" },
-    { name = "uvicorn", specifier = "==0.13.4" },
+    { name = "uvicorn", specifier = "==0.18.0" },
 ]
 
 [[package]]
@@ -702,7 +702,7 @@ requires-dist = [
     { name = "psutil", specifier = "==5.7.2" },
     { name = "requests", specifier = "==2.25.1" },
     { name = "starlette", specifier = "==0.27.0" },
-    { name = "uvicorn", specifier = "==0.13.4" },
+    { name = "uvicorn", specifier = "==0.18.0" },
 ]
 
 [[package]]
@@ -832,7 +832,7 @@ requires-dist = [
     { name = "psutil", specifier = "==5.7.2" },
     { name = "python-multipart", specifier = "==0.0.5" },
     { name = "semver", specifier = "==3.0.2" },
-    { name = "uvicorn", specifier = "==0.13.4" },
+    { name = "uvicorn", specifier = "==0.18.0" },
 ]
 
 [[package]]
@@ -1022,7 +1022,7 @@ requires-dist = [
     { name = "pynmea2", specifier = "==1.18.0" },
     { name = "pytest-mock", specifier = "==3.10.0" },
     { name = "starlette", specifier = "==0.27.0" },
-    { name = "uvicorn", specifier = "==0.13.4" },
+    { name = "uvicorn", specifier = "==0.18.0" },
     { name = "validators", specifier = "==0.18.2" },
 ]
 
@@ -1084,7 +1084,7 @@ requires-dist = [
     { name = "psutil", specifier = "==5.7.2" },
     { name = "pyserial", specifier = "==3.5" },
     { name = "starlette", specifier = "==0.27.0" },
-    { name = "uvicorn", specifier = "==0.13.4" },
+    { name = "uvicorn", specifier = "==0.18.0" },
 ]
 
 [[package]]
@@ -1454,15 +1454,15 @@ wheels = [
 
 [[package]]
 name = "uvicorn"
-version = "0.13.4"
+version = "0.18.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
     { name = "h11" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/26/6c/6ace1cd024a27dd692c80fd31c8e51e6b81bde459e2cae06b5ab30fc37d2/uvicorn-0.13.4.tar.gz", hash = "sha256:3292251b3c7978e8e4a7868f4baf7f7f7bb7e40c759ecc125c37e99cdea34202", size = 32426, upload-time = "2021-02-20T16:49:34.143Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/93/2c/2308cdfc45cd95a4623d927a0f9623d013af227c47adf03615042e1708e7/uvicorn-0.18.0.tar.gz", hash = "sha256:fde065bc11c05025fbb33f7602826e7520237c45a67ffa040993ae04ad4d7ab3", size = 41529, upload-time = "2022-06-23T07:39:25.853Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c8/de/953f0289508b1b92debdf0a6822d9b88ffb0c6ad471d709cf639a2c8a176/uvicorn-0.13.4-py3-none-any.whl", hash = "sha256:7587f7b08bd1efd2b9bad809a3d333e972f1d11af8a5e52a9371ee3a5de71524", size = 46057, upload-time = "2021-02-20T16:49:32.97Z" },
+    { url = "https://files.pythonhosted.org/packages/78/a9/4f048270539ebdeeb058c37599ecf68c83681a8455fe870d4d5eea95ef53/uvicorn-0.18.0-py3-none-any.whl", hash = "sha256:ba66bccb012a1662ef0de7d8c5ec416a6dcf5d9f64c274f8df67d2df44a4b0b1", size = 57018, upload-time = "2022-06-23T07:39:23.964Z" },
 ]
 
 [[package]]
@@ -1574,7 +1574,7 @@ requires-dist = [
     { name = "starlette", specifier = "==0.27.0" },
     { name = "tabulate", specifier = "==0.8.9" },
     { name = "types-tabulate", specifier = "==0.8.3" },
-    { name = "uvicorn", specifier = "==0.13.4" },
+    { name = "uvicorn", specifier = "==0.18.0" },
 ]
 
 [[package]]
