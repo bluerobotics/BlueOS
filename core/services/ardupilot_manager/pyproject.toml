@@ -18,6 +18,7 @@ dependencies = [
     "pyserial==3.5",
     # This dependency needs to be locked since it is used by fastapi
     "python-multipart==0.0.21",
+    "python-prctl==1.8.1",
     "smbus2==0.6.1",
     "uvicorn==0.38.0",
     "validators==0.35.0",
