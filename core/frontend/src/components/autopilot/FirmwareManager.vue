@@ -113,7 +113,6 @@
           :items="available_boards"
           :label="t`Board`"
           class="ma-1 pa-0"
-          @change="chosen_vehicle = null"
         />
         <div
           v-if="upload_type === UploadType.Cloud"
@@ -154,10 +153,20 @@
             </template>
           </v-select>
           <v-select
+            v-if="platforms_available.length > 1"
+            v-model="chosen_platform"
+            class="ma-1 pa-0"
+            :disabled="disable_firmware_selection"
+            :items="platforms_available"
+            :label="platform_selector_label"
+            :loading="loading_firmware_options"
+            required
+          />
+          <v-select
             v-model="chosen_firmware_url"
             class="ma-1 pa-0"
             :disabled="disable_firmware_selection"
-            :items="showable_firmwares"
+            :items="showable_firmware_deduplicated"
             :label="firmware_selector_label"
             :loading="loading_firmware_options"
             required
@@ -236,19 +245,35 @@
       v-model="show_install_progress"
       hide-overlay
       persistent
-      width="300"
+      width="600"
     >
       <v-card
         color="primary"
         dark
       >
+        <v-card-title>
+          Installing firmware
+        </v-card-title>
         <v-card-text>
-          {{ t`Installing firmware. Please wait.` }}
           <v-progress-linear
             indeterminate
             color="white"
-            class="mb-0"
+            class="mb-4"
           />
+          <div
+            v-if="install_logs.length > 0"
+            ref="installLogsContainer"
+            class="install-logs pa-2"
+          >
+            <div
+              v-for="(log, index) in install_logs"
+              :key="index"
+              :class="{ 'error-log': log.stream === 'stderr', 'info-log': log.stream === 'stdout' }"
+              class="log-line"
+            >
+              {{ log.data.replace(/\r/g, '\n') }}<br>
+            </div>
+          </div>
         </v-card-text>
       </v-card>
     </v-dialog>
@@ -283,7 +308,6 @@
 </template>
 
 <script lang="ts">
-import { AxiosRequestConfig } from 'axios'
 import { coerce } from 'semver'
 import Vue from 'vue'
 
@@ -304,7 +328,7 @@ import {
   vehicleDocsUrl,
 } from '@/types/autopilot'
 import { autopilot_service } from '@/types/frontend_services'
-import back_axios, { isBackendOffline } from '@/utils/api'
+import back_axios from '@/utils/api'
 
 const notifier = new Notifier(autopilot_service)
 
@@ -348,16 +372,25 @@ export default Vue.extend({
       chosen_vehicle: null as (Vehicle | null),
       chosen_firmware_url: null as (URL | null),
       available_firmwares: [] as Firmware[],
+      available_firmwares_board_name: undefined as (string | undefined),
       all_param_sets: {} as ParamSets,
       show_untested_warning: false,
       skip_untested_warning_next_time: false,
       firmware_file: null as (Blob | null),
       install_result_message: '',
+      chosen_platform: null as (string | null),
+      install_logs: [] as Array<{stream: string, data: string}>,
       rebootOnBoardComputer,
       requestOnBoardComputerReboot,
     }
   },
   computed: {
+    platforms_available(): string[] {
+      return Array.from(new Set(this.available_firmwares.map((firmware) => firmware.platform)))
+    },
+    platform_selector_label(): string {
+      return this.loading_firmware_options ? 'Fetching available platforms...' : 'Platform'
+    },
     firmware_selector_label(): string {
       return this.loading_firmware_options ? 'Fetching available firmware...' : 'Firmware'
     },
@@ -423,6 +456,11 @@ export default Vue.extend({
       }
       return autopilot.current_board
     },
+    // Without a board name the backend targets the running board, the board is only chosen among bootloaders
+    target_board_params(): Record<string, string> {
+      const board_name = this.only_bootloader_boards_available ? this.chosen_board?.name : undefined
+      return board_name ? { board_name } : {}
+    },
     available_boards(): {value: FlightController, text: string}[] {
       return this.no_sitl_boards.map(
         (board) => ({
@@ -435,8 +473,9 @@ export default Vue.extend({
       return this.chosen_vehicle == null || this.loading_firmware_options
     },
     showable_firmwares(): {value: URL, text: string}[] {
-      return this.available_firmwares
-        .map((firmware) => ({ value: firmware.url, text: firmware.name }))
+      return this.available_firmwares.filter(
+        (firmware) => firmware.platform === this.chosen_platform,
+      ).map((firmware) => ({ value: firmware.url, text: firmware.name }))
         .filter((firmware) => firmware.text !== 'OFFICIAL')
         .sort((a, b) => {
           const release_show_order = ['dev', 'beta', 'stable']
@@ -473,6 +512,16 @@ export default Vue.extend({
       return 'Blue Robotics has not tested this firmware with your vehicle and flight controller.'
         + ' It may not behave as expected.'
     },
+    showable_firmware_deduplicated(): {value: URL, text: string}[] {
+      // qdd the trailing filename from the url to the value of an entry if another entry has the same text
+      return this.showable_firmwares.map((firmware) => {
+        const same_text_entries = this.showable_firmwares.filter((f) => f.text === firmware.text)
+        if (same_text_entries.length > 1) {
+          return { value: firmware.value, text: `${firmware.text} (${firmware.value.toString().split('/').pop()})` }
+        }
+        return firmware
+      })
+    },
     allow_installing(): boolean {
       if (!autopilot_data.is_safe) {
         return false
@@ -507,6 +556,37 @@ export default Vue.extend({
         }
       },
       immediate: true,
+    },
+    // The board may be unknown when firmwares are first fetched, and a failed board poll briefly clears it
+    'target_board.name': {
+      handler(new_value: string | undefined): void {
+        const board_changed = new_value !== undefined && new_value !== this.available_firmwares_board_name
+        if (this.chosen_vehicle !== null && board_changed) {
+          this.updateAvailableFirmwares()
+        }
+      },
+    },
+    platforms_available(new_value: string[]): void {
+      if (new_value.length === 1) {
+        const [chosen_platform] = new_value
+        this.chosen_platform = chosen_platform
+      }
+    },
+    available_boards(new_value: FlightController[]): void {
+      if (autopilot.current_board) {
+        const chosen_board = new_value.find((board: FlightController) => board.name === autopilot.current_board?.name)
+        if (chosen_board) {
+          this.chosen_board = chosen_board
+        }
+      }
+    },
+    install_logs(): void {
+      this.$nextTick(() => {
+        const container = this.$refs.installLogsContainer as HTMLElement | undefined
+        if (container) {
+          container.scrollTop = container.scrollHeight
+        }
+      })
     },
   },
   async mounted(): Promise<void> {
@@ -548,25 +628,38 @@ export default Vue.extend({
     },
     async updateAvailableFirmwares(): Promise<void> {
       this.chosen_firmware_url = null
+      this.chosen_platform = null
       this.available_firmwares = []
-      this.cloud_firmware_options_status = CloudFirmwareOptionsStatus.Fetching
       const vehicle = this.chosen_vehicle
+      if (vehicle === null) {
+        this.cloud_firmware_options_status = CloudFirmwareOptionsStatus.NotFetched
+        return
+      }
+      this.cloud_firmware_options_status = CloudFirmwareOptionsStatus.Fetching
+      const board_name = this.target_board?.name
+      this.available_firmwares_board_name = board_name
+      // A board missing after a failed poll did not change, the watcher refetches if it comes back under another name
+      const is_stale = (): boolean => {
+        const current_board_name = this.target_board?.name
+        return vehicle !== this.chosen_vehicle
+          || current_board_name !== undefined && board_name !== current_board_name
+      }
       await back_axios({
         method: 'get',
         url: `${autopilot.API_URL}/available_firmwares`,
         timeout: 30000,
-        params: { vehicle, board_name: this.target_board?.name },
+        params: { vehicle, ...this.target_board_params },
       })
         .then((response) => {
-          // A newer request was made for another vehicle, this response is stale
-          if (vehicle !== this.chosen_vehicle) {
+          // A newer request was made for another vehicle or board, this response is stale
+          if (is_stale()) {
             return
           }
           this.available_firmwares = response.data
           this.cloud_firmware_options_status = CloudFirmwareOptionsStatus.FetchSucceeded
         })
         .catch((error) => {
-          if (vehicle !== this.chosen_vehicle) {
+          if (is_stale()) {
             return
           }
           this.cloud_firmware_options_status = CloudFirmwareOptionsStatus.FetchFailed
@@ -581,21 +674,24 @@ export default Vue.extend({
     },
     async installFirmware(): Promise<void> {
       this.install_status = InstallStatus.Installing
-      const axios_request_config: AxiosRequestConfig = {
-        method: 'post',
+      this.install_logs = []
+
+      let url = ''
+      let requestOptions: RequestInit = {
+        method: 'POST',
       }
+
       if (this.upload_type === UploadType.Cloud) {
         // Populate request with data for cloud install
-        Object.assign(axios_request_config, {
-          url: `${autopilot.API_URL}/install_firmware_from_url`,
-          params: { url: this.chosen_firmware_url, board_name: this.target_board?.name },
+        const params = new URLSearchParams({
+          url: this.chosen_firmware_url?.toString() ?? '',
+          ...this.target_board_params,
         })
+        url = `${autopilot.API_URL_V2}/install_firmware_from_url?${params}`
       } else if (this.upload_type === UploadType.Restore) {
         // Populate request with data for restore install
-        Object.assign(axios_request_config, {
-          url: `${autopilot.API_URL}/restore_default_firmware`,
-          params: { board_name: this.target_board?.name },
-        })
+        const params = new URLSearchParams(this.target_board_params)
+        url = `${autopilot.API_URL_V2}/restore_default_firmware?${params}`
       } else {
         // Populate request with data for file install
         if (!this.firmware_file) {
@@ -605,36 +701,100 @@ export default Vue.extend({
         }
         const form_data = new FormData()
         form_data.append('binary', this.firmware_file)
-        Object.assign(axios_request_config, {
-          url: `${autopilot.API_URL}/install_firmware_from_file`,
-          headers: { 'Content-Type': 'multipart/form-data' },
-          params: { board_name: this.target_board?.name },
-          data: form_data,
-        })
+        const params = new URLSearchParams(this.target_board_params)
+        url = `${autopilot.API_URL_V2}/install_firmware_from_file?${params}`
+        requestOptions = {
+          method: 'POST',
+          body: form_data,
+        }
       }
 
       autopilot.setInstallingFirmware(true)
-      await back_axios(axios_request_config)
-        .then(() => {
+      try {
+        const response = await fetch(url, requestOptions)
+
+        if (!response.ok) {
+          throw new Error(`HTTP error! status: ${response.status}`)
+        }
+
+        const reader = response.body?.getReader()
+        const decoder = new TextDecoder()
+
+        if (!reader) {
+          throw new Error('No response body')
+        }
+
+        let buffer = ''
+
+        // eslint-disable-next-line no-constant-condition
+        while (true) {
+          const { done, value } = await reader.read()
+
+          if (done) break
+
+          buffer += decoder.decode(value, { stream: true })
+          const lines = buffer.split('\n')
+
+          // Keep the last incomplete line in the buffer
+          buffer = lines.pop() ?? ''
+
+          // Process complete lines
+          for (const line of lines) {
+            if (line.trim()) {
+              try {
+                const log = JSON.parse(line)
+
+                // Check if backend sent control message
+                if (log.stream === 'control') {
+                  if (log.data === 'done') {
+                    // Close the progress dialog immediately
+                    this.install_status = InstallStatus.Succeeded
+                    this.install_result_message = 'Installation completed'
+                    return
+                  }
+                  if (log.data === 'error') {
+                    // Mark as failed but continue processing remaining logs
+                    this.install_status = InstallStatus.Failed
+                  }
+                  // Don't add control messages to the log display
+                  continue
+                }
+
+                this.install_logs.push(log)
+              } catch (e) {
+                console.error('Failed to parse log line:', line, e)
+              }
+            }
+          }
+        }
+
+        // Check if there were any error messages in the logs
+        const hasErrors = this.install_logs.some((log) => log.stream === 'stderr')
+        const lastError = this.install_logs.filter((log) => log.stream === 'stderr').pop()
+        // edge case. the re-plug message is not an error, but is thrown to stderr to get user's attention
+        if (hasErrors && !lastError?.data.includes('re-plug the USB connector')) {
+          this.install_status = InstallStatus.Failed
+          this.install_result_message = lastError?.data || 'Installation failed'
+          const message = `Could not install firmware: ${this.install_result_message}.`
+          notifier.pushError('FILE_FIRMWARE_INSTALL_FAIL', message)
+        } else {
           this.install_status = InstallStatus.Succeeded
           this.install_result_message = 'Successfully installed new firmware'
           autopilot_data.reset()
-        })
-        .catch((error) => {
-          this.install_status = InstallStatus.Failed
-          if (isBackendOffline(error)) { return }
-          // Catch Chrome's net:::ERR_UPLOAD_FILE_CHANGED error
-          if (error.message && error.message === 'Network Error') {
-            this.install_result_message = 'Upload fail. If the file was changed, clean the form and re-select it.'
-          } else {
-            this.install_result_message = error.response?.data?.detail ?? error.message
-          }
-          const message = `Could not install firmware: ${this.install_result_message}.`
-          notifier.pushError('FILE_FIRMWARE_INSTALL_FAIL', message)
-        })
-        .finally(() => {
-          autopilot.setInstallingFirmware(false)
-        })
+        }
+      } catch (error) {
+        this.install_status = InstallStatus.Failed
+        // Catch Chrome's net:::ERR_UPLOAD_FILE_CHANGED error
+        if (error.message && error.message === 'Network Error') {
+          this.install_result_message = 'Upload fail. If the file was changed, clean the form and re-select it.'
+        } else {
+          this.install_result_message = error.response?.data?.detail ?? error.message
+        }
+        const message = `Could not install firmware: ${this.install_result_message}.`
+        notifier.pushError('FILE_FIRMWARE_INSTALL_FAIL', message)
+      } finally {
+        autopilot.setInstallingFirmware(false)
+      }
     },
   },
 })
@@ -677,5 +837,29 @@ export default Vue.extend({
     flex-direction: column;
     align-items: flex-end;
   }
+}
+
+.install-logs {
+  background-color: rgba(0, 0, 0, 0.8);
+  border-radius: 4px;
+  max-height: 300px;
+  overflow-y: auto;
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+}
+
+.log-line {
+  padding: 2px 4px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.info-log {
+  color: #fff;
+}
+
+.error-log {
+  color: #ff5252;
+  font-weight: bold;
 }
 </style>
