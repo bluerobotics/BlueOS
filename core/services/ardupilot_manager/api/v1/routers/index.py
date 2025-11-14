@@ -1,9 +1,10 @@
 import asyncio
+import json
 import os
 import shutil
 from functools import wraps
 from pathlib import Path
-from typing import Any, Callable, List, Optional, Tuple
+from typing import Any, AsyncGenerator, Awaitable, Callable, List, Optional, Tuple
 
 from autopilot_manager import AutoPilotManager
 from commonwealth.mavlink_comm.exceptions import (
@@ -16,13 +17,14 @@ from commonwealth.utils.apis import StackedHTTPException
 from commonwealth.utils.decorators import single_threaded
 from exceptions import InvalidFirmwareFile, NoDefaultFirmwareAvailable
 from fastapi import APIRouter, Body, File, HTTPException, Query, UploadFile, status
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from fastapi_versioning import versioned_api_route
 from loguru import logger
 from typedefs import (
     Firmware,
     FlightController,
     FlightControllerFlags,
+    FlightControllerV1,
     Parameters,
     Serial,
     SITLFrame,
@@ -60,24 +62,29 @@ def index_to_http_exception(endpoint: Callable[..., Any]) -> Callable[..., Any]:
 # all the CRUD operations, we gonna keep ones that have less than 2 endpoints in the index router.
 
 
-async def target_board(board_name: Optional[str]) -> FlightController:
+async def target_board(board_name: Optional[str], board_id: Optional[int] = None) -> FlightController:
     """Returns the board that should be used to perform operations on.
 
     Most of the API routes that have operations related to board management will give the option to perform those
     operations on the running board or on some of the connected boards. This function abstract this logic that is
     common on all the routes.
 
-    If the `board_name` argument is None, it will check if there's a running board, and return it if so. If one
-    provides the `board_name`, this function will check if there's a connected board with that name and return it if so.
+    If both `board_name` and `board_id` are None, it will check if there's a running board, and return it if so.
+    Otherwise it returns the first connected board, bootloaders included, matching the ArduPilot board id and whose
+    platform (case-insensitive) or name matches `board_name`.
     """
-    if board_name is not None:
-        try:
-            return next(board for board in await autopilot.available_boards(True) if board.name == board_name)
-        except StopIteration as error:
-            raise ValueError("Chosen board not available.") from error
-    if autopilot.current_board is None:
-        raise RuntimeError("No board running and no target board set.")
-    return autopilot.current_board
+    if board_name is None and board_id is None:
+        if autopilot.current_board is None:
+            raise RuntimeError("No board running and no target board set.")
+        return autopilot.current_board
+
+    for board in await autopilot.available_boards(True):
+        if board_id is not None and board.ardupilot_board_id != board_id:
+            continue
+        if board_name is not None and board_name.lower() != board.platform.name.lower() and board_name != board.name:
+            continue
+        return board
+    raise ValueError("Chosen board not available.")
 
 
 def raise_lock(*raise_args: str, **kwargs: int) -> None:
@@ -87,6 +94,88 @@ def raise_lock(*raise_args: str, **kwargs: int) -> None:
         HTTPException: Exception that the operation is already in progress.
     """
     raise HTTPException(status_code=status.HTTP_423_LOCKED, detail="Operation already in progress.")
+
+
+async def streaming_firmware_operation(
+    operation_func: Callable[..., Awaitable[None]],
+    *operation_args: Any,
+    pre_install_callback: Optional[Callable[[asyncio.Queue[Tuple[str, str]]], Awaitable[None]]] = None,
+    post_install_callback: Optional[Callable[[asyncio.Queue[Tuple[str, str]]], Awaitable[None]]] = None,
+    **operation_kwargs: Any,
+) -> StreamingResponse:
+    """Common helper for streaming firmware installation operations.
+
+    Args:
+        operation_func: The autopilot operation to perform (e.g., autopilot.install_firmware_from_url)
+        *operation_args: Positional arguments to pass to the operation function
+        pre_install_callback: Optional callback to run before the operation
+        post_install_callback: Optional callback to run after the operation, once the autopilot is started again
+        **operation_kwargs: Keyword arguments to pass to the operation function
+    """
+
+    async def generate() -> AsyncGenerator[str, None]:
+        # Create a queue to receive output from the callback
+        output_queue: asyncio.Queue[Tuple[str, str]] = asyncio.Queue()
+
+        async def output_callback(stream: str, line: str) -> None:
+            await output_queue.put((stream, line))
+
+        # Start the operation in a separate task
+        async def operation_task() -> None:
+            try:
+                # Run pre-install callback if provided
+                if pre_install_callback:
+                    await pre_install_callback(output_queue)
+
+                # The autopilot manager stops the autopilot before the operation and starts it again afterwards
+                await output_queue.put(("stdout", "Stopping autopilot"))
+
+                # Execute the main operation with output callback
+                await operation_func(*operation_args, output_callback=output_callback, **operation_kwargs)
+
+            except (InvalidFirmwareFile, NoDefaultFirmwareAvailable, ValueError) as error:
+                await output_queue.put(("stderr", f"Error: {str(error)}"))
+            except Exception as e:
+                await output_queue.put(("stderr", f"Error: {str(e)}"))
+            finally:
+                await output_queue.put(("stdout", "Autopilot restarted"))
+
+                # Run post-install callback if provided
+                if post_install_callback:
+                    await post_install_callback(output_queue)
+
+                # Signal completion
+                await output_queue.put(("done", ""))
+
+        # Start the operation task
+        task = asyncio.create_task(operation_task())
+
+        # Stream output as it comes
+        try:
+            while True:
+                stream, line = await output_queue.get()
+                if stream == "done":
+                    break
+                yield json.dumps({"stream": stream, "data": line}) + "\n"
+        finally:
+            # Ensure task is cleaned up
+            if not task.done():
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+
+    return StreamingResponse(
+        generate(),
+        media_type="application/x-ndjson",
+        headers={
+            "Content-Type": "application/x-ndjson",
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",  # Disable buffering for nginx
+        },
+    )
 
 
 @index_router_v1.put("/serials", status_code=status.HTTP_200_OK)
@@ -157,8 +246,13 @@ async def get_firmware_vehicle_type() -> Any:
     summary="Retrieve dictionary of available firmwares versions with their respective URL.",
 )
 @index_to_http_exception
-async def get_available_firmwares(vehicle: Vehicle, board_name: Optional[str] = None) -> Any:
-    return await autopilot.get_available_firmwares(vehicle, (await target_board(board_name)).platform)
+async def get_available_firmwares(
+    vehicle: Vehicle,
+    board_name: Optional[str] = None,
+    board_id: Optional[int] = None,
+    firmware: Optional[str] = "Ardupilot",
+) -> Any:
+    return await autopilot.get_available_firmwares(vehicle, await target_board(board_name, board_id), firmware)
 
 
 @index_router_v1.post("/install_firmware_from_url", summary="Install firmware for given URL.")
@@ -208,11 +302,13 @@ async def install_firmware_from_file(
 
 
 @index_router_v1.get(
-    "/board", response_model=Optional[FlightController], summary="Check what is the current running board."
+    "/board", response_model=Optional[FlightControllerV1], summary="Check what is the current running board."
 )
 @index_to_http_exception
 def get_board() -> Any:
-    return autopilot.current_board
+    if autopilot.current_board is None:
+        return None
+    return FlightControllerV1.from_flight_controller(autopilot.current_board)
 
 
 @index_router_v1.post("/board", summary="Set board to be used.")
@@ -286,11 +382,11 @@ async def restore_default_firmware(board_name: Optional[str] = None) -> Any:
 
 
 @index_router_v1.get(
-    "/available_boards", response_model=List[FlightController], summary="Retrieve list of connected boards."
+    "/available_boards", response_model=List[FlightControllerV1], summary="Retrieve list of connected boards."
 )
 @index_to_http_exception
 async def available_boards() -> Any:
-    return await autopilot.available_boards(True)
+    return [FlightControllerV1.from_flight_controller(board) for board in await autopilot.available_boards(True)]
 
 
 @index_router_v1.post("/system_id", summary="Set the vehicle's system id.")
