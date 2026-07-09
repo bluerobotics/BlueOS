@@ -29,7 +29,7 @@
           </p>
           <p>
             <!-- eslint-disable-next-line vue/no-v-html, max-len -->
-            <span v-html="t`A valid global region/position is <strong>recomended</strong> for Onboard Calibration to estimate the local world magnetic field.`" />
+            <span v-html="t`A valid global region/position is <strong>recommended</strong> for Onboard Calibration to estimate the local world magnetic field.`" />
           </p>
         </span>
         <span v-else-if="state === states.CALIBRATING" data-testid="full-compass-calibration-instructions">
@@ -40,6 +40,15 @@
           v-if="state === states.IDLE"
           v-model="coordinates"
         />
+        <v-alert
+          v-if="state === states.IDLE && !coordinates && position_checked"
+          type="warning"
+          dense
+          text
+          class="text-caption mx-4 mb-0"
+        >
+          {{ t`Calibration without a valid global region/position is not recommended.` }}
+        </v-alert>
         <compass-mask-picker v-if="state === states.IDLE" v-model="compass_mask" :devices="compasses" />
         <v-divider />
         <v-alert
@@ -85,7 +94,7 @@
         <v-btn
           v-if="state !== states.CALIBRATING && state !== states.FAILED"
           color="primary"
-          :disabled="!compass_mask || !coordinates"
+          :disabled="!compass_mask"
           data-testid="full-compass-calibration-calibrate-button"
           @click="calibrate()"
         >
@@ -174,6 +183,8 @@ export default {
     return {
       dialog: false,
       coordinates: undefined as { lat: number, lon: number } | undefined,
+      position_checked: false,
+      position_check_timeout: undefined as ReturnType<typeof setTimeout> | undefined,
       compass_mask: 0,
       status_type: '' as string | undefined,
       status_text: '' as string | undefined,
@@ -206,9 +217,15 @@ export default {
       }
     },
     dialog(newValue) {
+      clearTimeout(this.position_check_timeout)
+      this.position_checked = false
       if (!newValue) {
         this.dismiss()
+        return
       }
+      this.position_check_timeout = setTimeout(() => {
+        this.position_checked = true
+      }, 1500)
     },
   },
   beforeMount() {
@@ -217,6 +234,7 @@ export default {
     this.cleanup()
   },
   beforeDestroy() {
+    clearTimeout(this.position_check_timeout)
     this.progress_listener?.discard()
   },
   methods: {
