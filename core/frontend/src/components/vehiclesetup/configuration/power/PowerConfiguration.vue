@@ -12,6 +12,7 @@
       :amp-offset-param="parameter('BATT_AMP_OFFSET')"
       :voltage="battery_voltage"
       :current="battery_current"
+      :current-timestamp="battery_current_timestamp"
     />
     <battery-card
       v-if="parameter('BATT2_MONITOR')"
@@ -62,6 +63,9 @@ export default Vue.extend({
       const measures_current = this.parameter('BATT_MONITOR')?.value === BATT_MONITOR_ANALOG_VOLTAGE_AND_CURRENT
       if (current_centiampere === -1 && !measures_current) return undefined
       return current_centiampere / 100
+    },
+    battery_current_timestamp(): number | undefined {
+      return (mavlink_store_get(mavlink, 'SYS_STATUS.timestamp') as Date | undefined)?.getTime()
     },
   },
   methods: {

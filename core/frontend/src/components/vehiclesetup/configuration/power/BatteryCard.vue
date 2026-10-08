@@ -169,13 +169,24 @@
               <v-col cols="12" sm="5" class="label-col text-sm-right">
                 <parameter-label :label="t`Amps Offset`" :param="ampOffsetParam" />
               </v-col>
-              <v-col cols="12" sm="7">
-                <inline-parameter-editor
-                  v-if="ampOffsetParam"
-                  :param="ampOffsetParam"
-                  :auto-set="true"
-                />
-                <span v-else class="caption text--disabled">{{ t`Not available` }}</span>
+              <v-col cols="12" sm="7" class="d-flex align-center">
+                <div class="flex-grow-1">
+                  <inline-parameter-editor
+                    v-if="ampOffsetParam"
+                    :param="ampOffsetParam"
+                    :auto-set="true"
+                  />
+                  <span v-else class="caption text--disabled">{{ t`Not available` }}</span>
+                </div>
+                <v-btn
+                  v-if="can_open_offset_calibration"
+                  x-small
+                  color="primary"
+                  class="ml-2"
+                  @click="show_offset_cal = true"
+                >
+                  {{ t`Calibrate` }}
+                </v-btn>
               </v-col>
             </v-row>
 
@@ -301,6 +312,68 @@
             </v-card-actions>
           </v-card>
         </v-dialog>
+
+        <v-dialog v-model="show_offset_cal" max-width="400">
+          <v-card class="pa-4">
+            <v-card-title class="subtitle-1 font-weight-bold">
+              {{ t`Calibrate Amps Offset` }}
+            </v-card-title>
+            <v-card-text>
+              <p class="body-2">
+                <!-- eslint-disable-next-line max-len -->
+                {{ t`Measure current with an external meter and enter it below. The offset is changed so the vehicle reports that current.` }}
+              </p>
+              <v-text-field
+                v-model.number="measured_offset_current"
+                :label="t`Measured Current (A)`"
+                type="number"
+                step="0.01"
+                dense
+                hide-details
+                class="mb-3"
+              />
+              <div class="body-2 mb-1">
+                <b>{{ t`Vehicle Current (average of ${offset_sample_count} readings):` }}</b>
+                <template v-if="averaged_offset_current != null">
+                  {{ averaged_offset_current.toFixed(3) }} A
+                </template>
+                <span v-else class="caption text--secondary">
+                  {{ t`Averaging vehicle current, keep the load steady…` }}
+                </span>
+              </div>
+              <div v-if="ampOffsetParam" class="body-2 mb-1">
+                <b>{{ t`Present Offset:` }}</b> {{ ampOffsetParam.value.toFixed(4) }} V
+              </div>
+              <div v-if="calibrated_amp_offset != null" class="body-2">
+                <b>{{ t`New Offset:` }}</b> {{ calibrated_amp_offset.toFixed(4) }} V
+              </div>
+              <v-alert
+                v-if="offset_leaves_preset"
+                type="warning"
+                dense
+                text
+                class="mt-3 mb-0 caption"
+              >
+                {{ t`The power sensor will then show as "Other".` }}
+                {{ t`Selecting a preset again will overwrite the calibrated offset.` }}
+              </v-alert>
+            </v-card-text>
+            <v-card-actions>
+              <v-spacer />
+              <v-btn text small @click="show_offset_cal = false">
+                {{ t`Cancel` }}
+              </v-btn>
+              <v-btn
+                small
+                color="primary"
+                :disabled="!can_calibrate_offset"
+                @click="calibrateAmpOffset"
+              >
+                {{ t`Calibrate &amp; Set` }}
+              </v-btn>
+            </v-card-actions>
+          </v-card>
+        </v-dialog>
       </template>
     </v-card-text>
   </v-card>
@@ -385,6 +458,20 @@ const SENSOR_PRESETS: SensorPreset[] = [
   },
 ]
 
+const BATT_MONITOR_ANALOG_VOLTAGE_AND_CURRENT = 4
+
+// Counted in received SYS_STATUS messages, not time, so a stalled telemetry stream adds no samples
+const OFFSET_SAMPLE_WINDOW = 10
+const OFFSET_MIN_SAMPLES = 5
+
+function findSensorPreset(text: string | null): SensorPreset | undefined {
+  return SENSOR_PRESETS.find((preset) => preset.text === text)
+}
+
+function presetOffsetRange(preset: SensorPreset): [number, number] {
+  return preset.ampOffsetRange ?? [preset.ampOffset, preset.ampOffset]
+}
+
 export default Vue.extend({
   name: 'BatteryCard',
   components: {
@@ -404,6 +491,7 @@ export default Vue.extend({
     ampOffsetParam: { type: Object as PropType<Parameter | undefined>, default: undefined },
     voltage: { type: Number as PropType<number | undefined>, default: undefined },
     current: { type: Number as PropType<number | undefined>, default: undefined },
+    currentTimestamp: { type: Number as PropType<number | undefined>, default: undefined },
   },
   data() {
     return {
@@ -411,8 +499,11 @@ export default Vue.extend({
       show_advanced: false,
       show_voltage_calc: false,
       show_current_calc: false,
+      show_offset_cal: false,
       measured_voltage: null as number | null,
       measured_current: null as number | null,
+      measured_offset_current: null as number | null,
+      offset_current_samples: [] as number[],
     }
   },
   computed: {
@@ -442,6 +533,36 @@ export default Vue.extend({
       return this.measured_current != null && this.measured_current > 0
         && this.current != null && this.current !== 0
     },
+    can_open_offset_calibration(): boolean {
+      // BATT_AMP_OFFSET only applies to ArduPilot's analog voltage and current backend
+      return this.ampOffsetParam != null && this.current != null
+        && this.monitorParam?.value === BATT_MONITOR_ANALOG_VOLTAGE_AND_CURRENT
+    },
+    offset_sample_count(): number {
+      return this.offset_current_samples.length
+    },
+    averaged_offset_current(): number | null {
+      const samples = this.offset_current_samples
+      if (samples.length < OFFSET_MIN_SAMPLES) return null
+      return samples.reduce((sum, sample) => sum + sample, 0) / samples.length
+    },
+    calibrated_amp_offset(): number | null {
+      const current = this.averaged_offset_current
+      if (!this.can_calibrate_offset || current == null) return null
+      return this.ampOffsetParam!.value + (current - this.measured_offset_current!) / this.ampPerVoltParam!.value
+    },
+    can_calibrate_offset(): boolean {
+      return this.measured_offset_current != null && Number.isFinite(this.measured_offset_current)
+        && this.averaged_offset_current != null
+        && this.ampOffsetParam != null
+        && this.ampPerVoltParam != null && this.ampPerVoltParam.value !== 0
+    },
+    offset_leaves_preset(): boolean {
+      const preset = findSensorPreset(this.selected_sensor)
+      if (!preset || this.calibrated_amp_offset == null) return false
+      const [offsetMin, offsetMax] = presetOffsetRange(preset)
+      return this.calibrated_amp_offset < offsetMin || this.calibrated_amp_offset > offsetMax
+    },
     sensor_fingerprint(): string {
       return [
         this.voltPinParam?.value,
@@ -462,6 +583,16 @@ export default Vue.extend({
       },
     },
     sensor_fingerprint() { this.detectCurrentSensor() },
+    show_offset_cal(open: boolean) {
+      this.offset_current_samples = []
+      if (open) {
+        this.measured_offset_current = null
+      }
+    },
+    currentTimestamp() {
+      if (!this.show_offset_cal || this.current == null || !Number.isFinite(this.current)) return
+      this.offset_current_samples = [...this.offset_current_samples, this.current].slice(-OFFSET_SAMPLE_WINDOW)
+    },
   },
   methods: {
     detectCurrentSensor() {
@@ -470,7 +601,7 @@ export default Vue.extend({
       }
       const ampOffset = this.ampOffsetParam?.value ?? 0
       for (const preset of SENSOR_PRESETS) {
-        const [offsetMin, offsetMax] = preset.ampOffsetRange ?? [preset.ampOffset, preset.ampOffset]
+        const [offsetMin, offsetMax] = presetOffsetRange(preset)
         if (preset.voltPin === this.voltPinParam.value
           && preset.currPin === this.currPinParam.value
           && preset.voltMult === this.voltMultParam.value
@@ -484,7 +615,7 @@ export default Vue.extend({
       this.show_advanced = true
     },
     applySensorPreset(selected: string) {
-      const preset = SENSOR_PRESETS.find((p) => p.text === selected)
+      const preset = findSensorPreset(selected)
       if (!preset) return
 
       const { system_id } = autopilot_data
@@ -507,6 +638,11 @@ export default Vue.extend({
       mavlink2rest.setParam(this.ampPerVoltParam.name, newApv, autopilot_data.system_id)
       this.show_current_calc = false
       this.measured_current = null
+    },
+    calibrateAmpOffset() {
+      if (this.calibrated_amp_offset == null || !this.ampOffsetParam) return
+      mavlink2rest.setParam(this.ampOffsetParam.name, this.calibrated_amp_offset, autopilot_data.system_id)
+      this.show_offset_cal = false
     },
   },
 })
