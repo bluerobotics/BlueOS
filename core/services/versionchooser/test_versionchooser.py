@@ -541,3 +541,20 @@ async def test_get_bootstrap_version_strips_docker_io_prefix() -> None:
     client_mock.containers.get.return_value = {"Config": {"Image": "docker.io/bluerobotics/blueos-bootstrap:1.4.0"}}
 
     assert await VersionChooser(client_mock).get_bootstrap_version() == "bluerobotics/blueos-bootstrap:1.4.0"
+
+
+async def test_pull_version_pulls_by_reference_only() -> None:
+    """repo and tag on top of the reference make podman build "repo:tag:tag" and reject the pull"""
+    pull_calls: list[tuple[Any, Any]] = []
+
+    async def _pull(*args: Any, **kwargs: Any) -> Any:
+        pull_calls.append((args, kwargs))
+        yield {"status": "done"}
+
+    client = mock.AsyncMock()
+    client.images.pull = _pull
+    response = await VersionChooser(client).pull_version("bluerobotics/blueos-core", "master")
+    async for _ in response.body_iterator:
+        pass
+
+    assert pull_calls == [(("bluerobotics/blueos-core:master",), {"stream": True})]
