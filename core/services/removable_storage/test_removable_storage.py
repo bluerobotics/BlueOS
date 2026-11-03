@@ -206,6 +206,11 @@ async def test_cleanup_orphaned_mounts_unmounts_stale_mount_point(
     assert "Orphan-EFGH" in commands[0]
 
 
+def test_mount_is_read_only_falls_back_to_device_flag_for_unreachable_mounts() -> None:
+    assert removable_storage.mount_is_read_only("/nonexistent/host/mount", True)
+    assert not removable_storage.mount_is_read_only("/nonexistent/host/mount", False)
+
+
 @pytest.mark.asyncio
 async def test_cleanup_orphaned_mounts_only_removes_directory_after_successful_umount(
     monkeypatch: pytest.MonkeyPatch,
