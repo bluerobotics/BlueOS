@@ -206,6 +206,11 @@ async def test_cleanup_orphaned_mounts_unmounts_stale_mount_point(
     assert "Orphan-EFGH" in commands[0]
 
 
+def test_mount_is_read_only_falls_back_to_device_flag_for_unreachable_mounts() -> None:
+    assert removable_storage.mount_is_read_only("/nonexistent/host/mount", True)
+    assert not removable_storage.mount_is_read_only("/nonexistent/host/mount", False)
+
+
 @pytest.mark.asyncio
 async def test_cleanup_orphaned_mounts_only_removes_directory_after_successful_umount(
     monkeypatch: pytest.MonkeyPatch,
@@ -440,3 +445,12 @@ def test_find_orphaned_mounts_skips_files_and_unreadable_entries(
     monkeypatch.setattr(removable_storage, "MOUNT_ROOT", tmp_path)
 
     assert removable_storage.find_orphaned_mounts([]) == [(PurePosixPath(tmp_path / "empty"), False)]
+
+
+def test_parse_lsblk_does_not_stat_mounts_outside_blueos(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(_path: str) -> None:
+        raise AssertionError("statvfs must only run for managed mounts")
+
+    monkeypatch.setattr(os, "statvfs", fail)
+    devices = removable_storage.parse_lsblk(lsblk_payload())
+    assert devices[1].mount_point == "/media/pi/logs"
