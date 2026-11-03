@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import os
 import re
 import shlex
 import subprocess
@@ -155,6 +156,42 @@ def parse_lsblk(payload: str) -> list[StorageDevice]:
     return devices
 
 
+def find_orphaned_mounts(devices: list[StorageDevice]) -> list[tuple[PurePosixPath, bool]]:
+    """Returns (path, is_mount) for leftover entries in MOUNT_ROOT that no discovered device owns."""
+    if not os.path.isdir(MOUNT_ROOT):
+        return []
+    valid_names = {
+        PurePosixPath(device.mount_point).name for device in devices if device.managed and device.mount_point
+    }
+    orphans: list[tuple[PurePosixPath, bool]] = []
+    for entry in os.listdir(MOUNT_ROOT):
+        if entry in valid_names:
+            continue
+        target = MOUNT_ROOT / entry
+        if os.path.ismount(target):
+            orphans.append((target, True))
+        elif not os.listdir(target):
+            orphans.append((target, False))
+        else:
+            logger.warning(f"Leaving non-empty orphaned mount point untouched: {target}")
+    return orphans
+
+
+async def cleanup_orphaned_mounts(devices: list[StorageDevice]) -> None:
+    # The container sees host mounts directly through the rslave bind on MOUNT_ROOT, so detection needs no SSH round-trip.
+    for target, is_mount in await asyncio.to_thread(find_orphaned_mounts, devices):
+        quoted = shlex.quote(str(target))
+        # A mount here means the device vanished from lsblk while still mounted (disconnected while in use).
+        # Only remove the directory once the umount succeeded.
+        command = f"sudo umount -- {quoted} && sudo rmdir -- {quoted}" if is_mount else f"sudo rmdir -- {quoted}"
+        # Races with a concurrent mount/unmount are non-fatal: a duplicate umount/rmdir just fails and is logged.
+        result = await run_host(command)
+        if result.returncode != 0:
+            logger.warning(
+                f"Failed to clean up orphaned mount point {target}: {command_error(result, 'unknown error')}"
+            )
+
+
 async def discover_devices() -> list[StorageDevice]:
     result = await run_host(shlex.join(LSBLK_COMMAND))
     if result.returncode != 0:
@@ -163,9 +200,11 @@ async def discover_devices() -> list[StorageDevice]:
             detail=command_error(result, "Unable to inspect host block devices."),
         )
     try:
-        return parse_lsblk(result.stdout)
+        devices = parse_lsblk(result.stdout)
     except ValueError as exception:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exception)) from exception
+    await cleanup_orphaned_mounts(devices)
+    return devices
 
 
 def find_device(devices: list[StorageDevice], path: str) -> StorageDevice:
