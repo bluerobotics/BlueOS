@@ -2,9 +2,10 @@
 
 from typing import Any, Dict, List, Tuple, Union
 
-from calibration.ardupilot import full_accelerometer, single_ack
+from calibration.ardupilot import full_accelerometer, onboard_compass, single_ack
 from calibration.ardupilot.full_accelerometer import FullAccelerometerState
 from calibration.ardupilot.messages import parse
+from calibration.ardupilot.onboard_compass import OnboardCompassState
 from calibration.ardupilot.single_ack import SingleAckState
 from calibration.typedefs import (
     CalibrationKind,
@@ -16,7 +17,7 @@ from calibration.typedefs import (
     StartCalibration,
 )
 
-State = Union[SingleAckState, FullAccelerometerState]
+State = Union[SingleAckState, FullAccelerometerState, OnboardCompassState]
 
 POSITION_TIMEOUT = 600.0
 
@@ -27,6 +28,9 @@ class ArduPilotCalibrator(Calibrator):
             case CalibrationKind.ACCELEROMETER:
                 return full_accelerometer.start()
             # StartCalibration's validator guarantees these fields; the asserts only narrow the types
+            case CalibrationKind.COMPASS:
+                assert request.compass_mask is not None
+                return onboard_compass.start(request.compass_mask)
             case CalibrationKind.LARGE_VEHICLE_COMPASS:
                 assert (
                     request.compass_mask is not None and request.latitude is not None and request.longitude is not None
@@ -41,6 +45,8 @@ class ArduPilotCalibrator(Calibrator):
             return state, []
         if isinstance(state, FullAccelerometerState):
             return full_accelerometer.on_message(state, parsed)
+        if isinstance(state, OnboardCompassState):
+            return onboard_compass.on_message(state, parsed)
         return single_ack.on_message(state, parsed)
 
     def confirm(self, state: State) -> Tuple[State, List[Command]]:
@@ -51,6 +57,8 @@ class ArduPilotCalibrator(Calibrator):
     def cancel(self, state: State) -> Tuple[State, List[Command]]:
         if isinstance(state, FullAccelerometerState):
             return full_accelerometer.cancel(state)
+        if isinstance(state, OnboardCompassState):
+            return onboard_compass.cancel(state)
         return single_ack.cancel(state)
 
     def abandon(self, state: State, reason: Reason) -> State:
@@ -63,7 +71,7 @@ class ArduPilotCalibrator(Calibrator):
     def timeout(self, kind: CalibrationKind, state: State) -> float:
         if state.status == CalibrationStatus.WAITING_FOR_POSITION:
             return POSITION_TIMEOUT
-        return 30.0
+        return 60.0 if kind == CalibrationKind.COMPASS else 30.0
 
     def snapshot(self, job_id: str, kind: CalibrationKind, state: State) -> CalibrationSession:
         return CalibrationSession(
@@ -71,8 +79,8 @@ class ArduPilotCalibrator(Calibrator):
             calibration=kind,
             status=state.status,
             position=state.position if isinstance(state, FullAccelerometerState) else None,
-            progress=None,
-            fitness={},
+            progress=onboard_compass.progress(state) if isinstance(state, OnboardCompassState) else None,
+            fitness=state.fitness if isinstance(state, OnboardCompassState) else {},
             reasons=state.reasons,
             reboot_required=state.reboot_required,
         )
