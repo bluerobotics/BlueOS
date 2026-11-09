@@ -24,17 +24,16 @@
           {{ t`Quick calibration requires that you place the vehicle on a level surface and keep it still for a few seconds. It is usually enough if your vehicle is generally leveled while in use.` }}
         </div>
       </v-card-text>
+      <v-card-text v-if="display.text">
+        <v-alert dense :type="display.type">
+          {{ display.text }}
+        </v-alert>
+      </v-card-text>
       <v-card-actions>
-        <v-alert v-if="state === states.CALIBRATED" type="success">
-          {{ t`Calibration Successful` }}
-        </v-alert>
-        <v-alert v-if="state === states.FAILED" type="error">
-          {{ error_message }}
-        </v-alert>
-        <v-btn v-if="state === states.IDLE || state === states.FAILED" class="primary" @click="doCalibration">
+        <v-btn v-if="!display.calibrating" class="primary" @click="doCalibration">
           {{ t`Start Calibration` }}
         </v-btn>
-        <SpinningLogo v-if="state === states.CALIBRATION_STARTED" size="15%" />
+        <SpinningLogo v-else size="15%" />
         <v-spacer />
       </v-card-actions>
     </v-card>
@@ -42,21 +41,15 @@
 </template>
 
 <script lang="ts">
-import { t } from 'ttag'
+import Vue from 'vue'
 
 import SpinningLogo from '@/components/common/SpinningLogo.vue'
-import mavlink2rest from '@/libs/MAVLink2Rest'
-import { MavCmd } from '@/libs/MAVLink2Rest/mavlink2rest-ts/messages/mavlink2rest-enum'
-import autopilot_data from '@/store/autopilot'
 
-const states = {
-  IDLE: 0,
-  CALIBRATION_STARTED: 2,
-  CALIBRATED: 3,
-  FAILED: 4,
-}
+import {
+  CalibrationController, CalibrationDisplay, CalibrationKind, NO_DISPLAY,
+} from '../../calibration'
 
-export default {
+export default Vue.extend({
   name: 'QuickAccelerometerCalibration',
   components: {
     SpinningLogo,
@@ -64,63 +57,33 @@ export default {
   data() {
     return {
       dialog: false,
-      state: states.IDLE,
-      error_message: '',
+      close_timeout: undefined as ReturnType<typeof setTimeout> | undefined,
+      controller: null as CalibrationController | null,
+      display: NO_DISPLAY as CalibrationDisplay,
     }
   },
-  computed: {
-    states() {
-      return states
+  watch: {
+    dialog(open: boolean) {
+      if (!open) {
+        this.controller?.dismiss()
+      }
     },
+  },
+  mounted() {
+    this.controller = new CalibrationController(CalibrationKind.SIMPLE_ACCELEROMETER, {
+      show: (display) => { this.display = display },
+      resume: () => { this.dialog = true },
+      succeeded: () => { this.close_timeout = setTimeout(() => { this.dialog = false }, 2000) },
+    })
+  },
+  beforeDestroy() {
+    clearTimeout(this.close_timeout)
+    this.controller?.stop()
   },
   methods: {
     doCalibration() {
-      mavlink2rest.sendMessage({
-        header: {
-          system_id: 255,
-          component_id: 1,
-          sequence: 1,
-        },
-        message: {
-          type: 'COMMAND_LONG',
-          param1: 0,
-          param2: 0,
-          param3: 0,
-          param4: 0,
-          param5: 4, // see https://mavlink.io/en/messages/common.html#MAV_CMD_PREFLIGHT_CALIBRATION
-          param6: 0,
-          param7: 0,
-          command: {
-            type: MavCmd.MAV_CMD_PREFLIGHT_CALIBRATION,
-          },
-          target_system: autopilot_data.system_id,
-          target_component: 1,
-          confirmation: 1,
-        },
-      })
-      let timeout = 0
-      this.state = states.CALIBRATION_STARTED
-      const ack_listener = mavlink2rest.startListening('COMMAND_ACK').setCallback((message) => {
-        if (message?.message?.command?.type === 'MAV_CMD_PREFLIGHT_CALIBRATION') {
-          clearTimeout(timeout)
-          ack_listener.discard()
-          if (message.message.result.type !== 'MAV_RESULT_ACCEPTED') {
-            console.error(`Unexpected answer to quick accel calibration: ${message.message.result.type}`)
-            this.error_message = t`Calibration failed: ${message.message.result.type}`
-            this.state = states.FAILED
-            return
-          }
-          this.state = states.CALIBRATED
-          setTimeout(() => { this.dialog = false }, 2000)
-          setTimeout(() => { this.state = states.IDLE }, 3000)
-        }
-      }).setFrequency(0)
-      timeout = setTimeout(() => {
-        ack_listener.discard()
-        this.error_message = t`Calibration failed: no answer from the vehicle`
-        this.state = states.FAILED
-      }, 5000)
+      this.controller?.start()
     },
   },
-}
+})
 </script>

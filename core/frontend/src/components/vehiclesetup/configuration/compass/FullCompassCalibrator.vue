@@ -39,10 +39,10 @@
         <compass-mask-picker v-if="state === states.IDLE" v-model="compass_mask" :devices="compasses" />
         <v-divider />
         <v-alert
-          v-if="status_text"
-          :type="status_type"
+          v-if="display.text"
+          :type="display.type"
         >
-          {{ status_text }}
+          {{ display.text }}
         </v-alert>
         <v-simple-table v-if="Object.keys(fitness).length">
           <thead>
@@ -61,8 +61,8 @@
           </tbody>
         </v-simple-table>
         <v-progress-linear
-          v-if="percent && !all_compasses_calibrated"
-          v-model="percent"
+          v-if="state === states.CALIBRATING"
+          :value="percent"
           color="blue-grey"
           height="25"
           class="mt-5 mb-5"
@@ -71,8 +71,6 @@
             <strong>{{ Math.ceil(value) }}%</strong>
           </template>
         </v-progress-linear>
-
-        <StatusTextWatcher :filter="/.*/" :style="`display : ${status_type === 'error' ? 'block' : 'none'};`" />
       </v-card-text>
       <v-card-actions>
         <v-spacer />
@@ -91,7 +89,7 @@
         <v-btn v-if="state == states.CALIBRATING" color="red" @click="cancelCalibration()">
           {{ t`Cancel` }}
         </v-btn>
-        <v-btn v-if="state == states.FAILED" color="primary" @click="reset()">
+        <v-btn v-if="state == states.FAILED" color="primary" @click="controller?.dismiss()">
           {{ t`Ok` }}
         </v-btn>
         <v-spacer />
@@ -101,19 +99,15 @@
 </template>
 
 <script lang="ts">
-import { t } from 'ttag'
 import Vue, { PropType } from 'vue'
 
 import RebootButton from '@/components/utils/RebootButton.vue'
-import mavlink2rest from '@/libs/MAVLink2Rest'
-import Listener from '@/libs/MAVLink2Rest/Listener'
-import {
-  MagCalStatus, MavCmd, MAVLinkType, MavResult,
-} from '@/libs/MAVLink2Rest/mavlink2rest-ts/messages/mavlink2rest-enum'
-import autopilot_data from '@/store/autopilot'
 import { Dictionary } from '@/types/common'
 import { deviceId } from '@/utils/deviceid_decoder'
 
+import {
+  CalibrationController, CalibrationDisplay, CalibrationKind, CalibrationStatus, NO_DISPLAY,
+} from '../../calibration'
 import CalibrationQualityIndicator from './CalibrationQualityIndicator.vue'
 
 enum states {
@@ -123,20 +117,7 @@ enum states {
   FAILED,
 }
 
-function failureReason(status: MagCalStatus): string {
-  switch (status) {
-    case MagCalStatus.MAG_CAL_FAILED:
-      return t`failed`
-    case MagCalStatus.MAG_CAL_BAD_ORIENTATION:
-      return t`bad orientation`
-    case MagCalStatus.MAG_CAL_BAD_RADIUS:
-      return t`bad radius`
-    default:
-      return status
-  }
-}
-
-export default {
+export default Vue.extend({
   name: 'FullCompassCalibrator',
   components: {
     CalibrationQualityIndicator,
@@ -153,131 +134,61 @@ export default {
       dialog: false,
       coordinates: undefined as { lat: number, lon: number } | undefined,
       compass_mask: 0,
-      status_type: '' as string | undefined,
-      status_text: '' as string | undefined,
-      percent: 0,
-      state: states.IDLE,
-      progress_listener: undefined as Listener | undefined,
-      report_listener: undefined as Listener | undefined,
-      fitness: {} as Dictionary<number>,
+      controller: null as CalibrationController | null,
+      display: NO_DISPLAY as CalibrationDisplay,
     }
   },
   computed: {
     states() {
       return states
     },
-    compasses_calibrated(): number {
-      return Object.keys(this.fitness).length
+    state(): states {
+      const { calibrating, error, session } = this.display
+      if (calibrating) {
+        return states.CALIBRATING
+      }
+      if (session?.status === CalibrationStatus.DONE) {
+        return states.DONE
+      }
+      return session || error ? states.FAILED : states.IDLE
     },
-    // Only the compasses selected in compass_mask are calibrated
-    compasses_to_calibrate(): number {
-      return this.compass_mask.toString(2).replace(/0/g, '').length
+    percent(): number {
+      return this.display.session?.progress ?? 0
     },
-    all_compasses_calibrated(): boolean {
-      return this.compasses_calibrated > 0 && this.compasses_calibrated === this.compasses_to_calibrate
+    fitness(): Dictionary<number> {
+      return this.display.session?.fitness ?? {}
     },
   },
   watch: {
-    all_compasses_calibrated(newValue) {
-      if (newValue) {
-        this.calibrationFinished()
-      }
-    },
-    dialog(newValue) {
+    dialog(newValue: boolean) {
       if (!newValue) {
         this.dismiss()
       }
     },
   },
-  beforeMount() {
-    this.state = states.IDLE
-    this.fitness = {}
-    this.cleanup()
+  mounted() {
+    this.controller = new CalibrationController(CalibrationKind.COMPASS, {
+      show: (display) => { this.display = display },
+      resume: () => { this.dialog = true },
+    })
   },
   beforeDestroy() {
-    this.progress_listener?.discard()
+    this.controller?.stop()
   },
   methods: {
-    reset() {
-      this.state = states.IDLE
-      this.cleanup()
-      this.fitness = {}
-    },
     dismiss() {
-      this.state = states.IDLE
       this.dialog = false
-      this.cleanup()
-      this.fitness = {}
-    },
-    cleanup() {
-      this.progress_listener?.discard()
-      this.report_listener?.discard()
-      this.percent = 0
-      this.status_type = undefined
-      this.status_text = undefined
-    },
-    calibrationFinished() {
-      this.cleanup()
-      this.status_type = 'success'
-      this.status_text = 'Calibration finished'
-      this.state = states.DONE
-      autopilot_data.setRebootRequired(true)
-    },
-    calibrationFailed(reason: string) {
-      this.status_text = `Calibration failed: ${reason}`
-      this.status_type = 'error'
-      this.state = states.FAILED
-      this.progress_listener?.discard()
-      this.report_listener?.discard()
-    },
-    async cancelCalibration() {
-      mavlink2rest.sendCommandLong(MavCmd.MAV_CMD_DO_CANCEL_MAG_CAL)
-      const ack = await mavlink2rest.waitForAck(MavCmd.MAV_CMD_DO_CANCEL_MAG_CAL)
-      if (ack.result.type !== MavResult.MAV_RESULT_ACCEPTED) {
-        throw new Error(`Unexpected response trying to cancel calibration: ${ack.result.type}`)
+      if (this.display.calibrating) {
+        this.cancelCalibration()
       }
-      this.percent = 0
-      this.status_text = 'Calibration cancelled'
-      this.status_type = 'warning'
-      this.progress_listener?.discard()
-      this.state = states.FAILED
+      this.controller?.dismiss()
     },
-    async calibrate() {
-      this.fitness = {}
-      this.status_text = undefined
-      this.state = states.CALIBRATING
-      mavlink2rest.sendCommandLong(
-        MavCmd.MAV_CMD_DO_START_MAG_CAL,
-        this.compass_mask,
-        0,
-        1, // auto-save calibration
-      )
-      try {
-        const ack = await mavlink2rest.waitForAck(MavCmd.MAV_CMD_DO_START_MAG_CAL)
-        if (ack.result.type !== MavResult.MAV_RESULT_ACCEPTED) {
-          throw new Error(`Unexpected response: ${ack.result.type}`)
-        }
-        this.progress_listener = mavlink2rest.startListening(MAVLinkType.MAG_CAL_PROGRESS).setCallback(
-          (message) => {
-            this.percent = Math.max(message.message.completion_pct, 0.01)
-          },
-        ).setFrequency(0)
-        this.report_listener = mavlink2rest.startListening(MAVLinkType.MAG_CAL_REPORT).setCallback(
-          (message) => {
-            const status = message.message.cal_status.type
-            if (status !== MagCalStatus.MAG_CAL_SUCCESS) {
-              this.calibrationFailed(failureReason(status))
-              return
-            }
-            // we need to use Vue.set when adding a key to a dict to ensure reactivity...
-            Vue.set(this.fitness, message.message.compass_id, message.message.fitness)
-          },
-        ).setFrequency(0)
-      } catch (error) {
-        this.calibrationFailed(`${error}`)
-      }
+    cancelCalibration() {
+      this.controller?.cancel()
     },
-
+    calibrate() {
+      this.controller?.start({ compass_mask: this.compass_mask })
+    },
   },
-}
+})
 </script>

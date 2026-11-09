@@ -1,7 +1,7 @@
 <template>
   <v-dialog
     v-model="dialog"
-    :persistent="!show_ok_button && !show_next_button && !show_start_button"
+    :persistent="display.calibrating"
     width="500"
   >
     <template #activator="{ on, attrs }">
@@ -26,28 +26,44 @@
         </p>
       </div>
       <v-alert
-        v-if="![states.IDLE, states.WAITING_FOR_VEHICLE_RESPONSE].includes(state)"
+        v-if="alert_text"
         dense
-        :type="current_state_type"
+        :type="pose ? 'info' : display.type"
       >
-        <strong>{{ current_state_text }}</strong>
+        <strong>{{ alert_text }}</strong>
+      </v-alert>
+      <v-alert v-if="pose && display.error" dense type="error">
+        {{ display.error }}
       </v-alert>
       <generic-viewer
         :autorotate="false"
         :transparent="false"
         :cameracontrols="false"
-        :orientation="current_state_3D"
+        :orientation="pose ? POSES[pose].orientation : '0deg 0deg 0deg'"
         :style="{ height: '320px' }"
       />
       <v-card-actions class="justify-center">
-        <v-btn v-if="show_start_button" :loading="start_button_loading" class="primary" @click="startCalibration">
+        <v-btn
+          v-if="display.session === null || waiting_response"
+          :loading="waiting_response"
+          class="primary"
+          @click="startCalibration"
+        >
           {{ t`Start Calibration` }}
         </v-btn>
-        <v-btn v-if="show_next_button" class="primary" @click="nextStep">
+        <v-btn v-if="pose" :loading="display.session?.status === 'running'" class="primary" @click="nextStep">
           {{ t`Next` }}
         </v-btn>
-        <v-btn v-if="show_ok_button" class="primary" @click="cleanup">
+        <v-btn v-if="display.session && !display.calibrating" class="primary" @click="cleanup">
           {{ t`Ok` }}
+        </v-btn>
+        <v-btn
+          v-if="display.calibrating"
+          v-tooltip="t`ArduPilot can't stop this calibration, so cancelling reboots the autopilot`"
+          color="error"
+          @click="cancel"
+        >
+          {{ t`Cancel and Reboot` }}
         </v-btn>
       </v-card-actions>
     </v-card>
@@ -55,41 +71,28 @@
 </template>
 
 <script lang="ts">
+import { t } from 'ttag'
+import Vue from 'vue'
 
+import * as AutopilotManager from '@/components/autopilot/AutopilotManagerUpdater'
 import GenericViewer from '@/components/vehiclesetup/viewers/GenericViewer.vue'
 import mavlink2rest from '@/libs/MAVLink2Rest'
-import { MavCmd } from '@/libs/MAVLink2Rest/mavlink2rest-ts/messages/mavlink2rest-enum'
 import autopilot_data from '@/store/autopilot'
 
-import { calibrator, PreflightCalibration } from '../../calibration'
+import {
+  CalibrationController, CalibrationDisplay, CalibrationKind, NO_DISPLAY, PoseKey, reasonsText,
+} from '../../calibration'
 
-// Ideally these would come from mavlink2rest-enum
-// but we don't have the numbering information there
-enum AccelcalVehiclePos {
-  ACCELCAL_VEHICLE_POS_LEVEL = 1,
-  ACCELCAL_VEHICLE_POS_LEFT = 2,
-  ACCELCAL_VEHICLE_POS_RIGHT = 3,
-  ACCELCAL_VEHICLE_POS_NOSEDOWN = 4,
-  ACCELCAL_VEHICLE_POS_NOSEUP = 5,
-  ACCELCAL_VEHICLE_POS_BACK = 6,
-  ACCELCAL_VEHICLE_POS_SUCCESS = 16777215,
-  ACCELCAL_VEHICLE_POS_FAILED = 16777216
+const POSES: Record<PoseKey, { text: () => string, orientation: string }> = {
+  [PoseKey.LEVEL]: { text: () => t`Place the vehicle on a level surface`, orientation: '0deg 0deg 0deg' },
+  [PoseKey.LEFT]: { text: () => t`Place the vehicle on its left side`, orientation: '-90deg 0deg 0deg' },
+  [PoseKey.RIGHT]: { text: () => t`Place the vehicle on its right side`, orientation: '90deg 0deg 0deg' },
+  [PoseKey.NOSE_DOWN]: { text: () => t`Place the vehicle with its nose down`, orientation: '0deg 90deg 0deg' },
+  [PoseKey.NOSE_UP]: { text: () => t`Place the vehicle with its nose up`, orientation: '0deg -90deg 0deg' },
+  [PoseKey.BACK]: { text: () => t`Place the vehicle on its back`, orientation: '0deg 180deg 0deg' },
 }
 
-enum CalState {
-  IDLE,
-  WAITING_FOR_VEHICLE_RESPONSE,
-  WAITING_FOR_LEVEL_POSITION,
-  WAITING_FOR_LEFT_POSITION,
-  WAITING_FOR_RIGHT_POSITION,
-  WAITING_FOR_NOSEDOWN_POSITION,
-  WAITING_FOR_NOSEUP_POSITION,
-  WAITING_FOR_BACK_POSITION,
-  SUCCESS,
-  FAIL,
-}
-
-export default {
+export default Vue.extend({
   name: 'FullAccelerometerCalibration',
   components: {
     GenericViewer,
@@ -97,100 +100,43 @@ export default {
   data() {
     return {
       dialog: false,
-      state: CalState.IDLE,
+      reset_timeout: undefined as ReturnType<typeof setTimeout> | undefined,
+      controller: null as CalibrationController | null,
+      display: NO_DISPLAY as CalibrationDisplay,
+      POSES,
     }
   },
   computed: {
-    states() {
-      return CalState
+    pose(): PoseKey | null {
+      return this.display.calibrating ? this.display.session?.position ?? null : null
     },
-    show_next_button() {
-      return ![
-        CalState.IDLE,
-        CalState.FAIL,
-        CalState.SUCCESS,
-        CalState.WAITING_FOR_VEHICLE_RESPONSE,
-      ].includes(this.state)
+    waiting_response(): boolean {
+      return this.display.calibrating && this.pose === null
     },
-    show_ok_button() {
-      return [CalState.SUCCESS, CalState.FAIL].includes(this.state)
-    },
-    show_start_button() {
-      return [CalState.IDLE, CalState.WAITING_FOR_VEHICLE_RESPONSE].includes(this.state)
-    },
-    start_button_loading() {
-      return this.state === CalState.WAITING_FOR_VEHICLE_RESPONSE
-    },
-    current_state_text() {
-      const AccelStateText: { [key: number]: string } = {
-        [CalState.WAITING_FOR_LEVEL_POSITION]: 'Place the vehicle on a level surface',
-        [CalState.WAITING_FOR_LEFT_POSITION]: 'Place the vehicle on its left side',
-        [CalState.WAITING_FOR_RIGHT_POSITION]: 'Place the vehicle on its right side',
-        [CalState.WAITING_FOR_NOSEDOWN_POSITION]: 'Place the vehicle with its nose down',
-        [CalState.WAITING_FOR_NOSEUP_POSITION]: 'Place the vehicle with its nose up',
-        [CalState.WAITING_FOR_BACK_POSITION]: 'Place the vehicle on its back',
-        [CalState.SUCCESS]: 'Calibration Successful',
-        [CalState.FAIL]: 'Calibration Failed',
+    alert_text(): string {
+      if (this.pose) {
+        const text = POSES[this.pose].text()
+        const reasons = reasonsText(this.display.session?.reasons ?? [])
+        return reasons ? `${text}: ${reasons}` : text
       }
-      return AccelStateText[Number(this.state)] ?? 'Unknown state'
-    },
-    current_state_3D() {
-      const AccelStateText: { [key: number]: string } = {
-        [CalState.WAITING_FOR_LEVEL_POSITION]: '0deg 0deg 0deg',
-        [CalState.WAITING_FOR_LEFT_POSITION]: '-90deg 0deg 0deg',
-        [CalState.WAITING_FOR_RIGHT_POSITION]: '90deg 0deg 0deg',
-        [CalState.WAITING_FOR_NOSEDOWN_POSITION]: '0deg 90deg 0deg',
-        [CalState.WAITING_FOR_NOSEUP_POSITION]: '0deg -90deg 0deg',
-        [CalState.WAITING_FOR_BACK_POSITION]: '0deg 180deg 0deg',
-      }
-      return AccelStateText[Number(this.state)] ?? '0deg 0deg 0deg'
-    },
-    current_state_type() {
-      if (this.state === CalState.SUCCESS) {
-        return 'success'
-      }
-      if (this.state === CalState.FAIL) {
-        return 'error'
-      }
-      return 'info'
+      return this.waiting_response && !this.display.error ? '' : this.display.text
     },
   },
+  mounted() {
+    this.controller = new CalibrationController(CalibrationKind.ACCELEROMETER, {
+      show: (display) => { this.display = display },
+      resume: () => { this.dialog = true },
+      succeeded: () => {
+        this.cleanup()
+        this.readCalibration()
+      },
+    })
+  },
+  beforeDestroy() {
+    clearTimeout(this.reset_timeout)
+    this.controller?.stop()
+  },
   methods: {
-    nextStep() {
-      // param needs to match the current step
-      const param = [
-        CalState.WAITING_FOR_LEVEL_POSITION,
-        CalState.WAITING_FOR_LEFT_POSITION,
-        CalState.WAITING_FOR_RIGHT_POSITION,
-        CalState.WAITING_FOR_NOSEDOWN_POSITION,
-        CalState.WAITING_FOR_NOSEUP_POSITION,
-        CalState.WAITING_FOR_BACK_POSITION,
-      ].indexOf(this.state) + 1
-
-      mavlink2rest.sendMessage({
-        header: {
-          system_id: 255,
-          component_id: 1,
-          sequence: 1,
-        },
-        message: {
-          type: 'COMMAND_LONG',
-          param1: param,
-          param2: 0,
-          param3: 0,
-          param4: 0,
-          param5: 0,
-          param6: 0,
-          param7: 0,
-          command: {
-            type: MavCmd.MAV_CMD_ACCELCAL_VEHICLE_POS,
-          },
-          target_system: autopilot_data.system_id,
-          target_component: 1,
-          confirmation: 1,
-        },
-      })
-    },
     // The new values only come with the PARAM_VALUEs sent by the save, a missed one keeps the old calibration
     readCalibration() {
       const imus = ['INS_ACC', 'INS_ACC2', 'INS_ACC3']
@@ -215,54 +161,23 @@ export default {
         })
       }
     },
+    nextStep() {
+      this.controller?.confirm()
+    },
+    // ArduPilot keeps waiting for a position until it reboots, whatever the backend does
+    async cancel() {
+      if (await this.controller?.cancel()) {
+        await AutopilotManager.restart()
+      }
+    },
     cleanup() {
       this.dialog = false
       // delay resetting the state to wait for the close animation to finish
-      setTimeout(() => { this.state = CalState.IDLE }, 500)
+      this.reset_timeout = setTimeout(() => this.controller?.dismiss(), 500)
     },
-    async startCalibration() {
-      const ack_listener = mavlink2rest.startListening('COMMAND_LONG').setCallback((message) => {
-        if (message.message.command.type === 'MAV_CMD_ACCELCAL_VEHICLE_POS') {
-          switch (message.message.param1) {
-            case AccelcalVehiclePos.ACCELCAL_VEHICLE_POS_LEVEL:
-              this.state = CalState.WAITING_FOR_LEVEL_POSITION
-              break
-            case AccelcalVehiclePos.ACCELCAL_VEHICLE_POS_LEFT:
-              this.state = CalState.WAITING_FOR_LEFT_POSITION
-              break
-            case AccelcalVehiclePos.ACCELCAL_VEHICLE_POS_RIGHT:
-              this.state = CalState.WAITING_FOR_RIGHT_POSITION
-              break
-            case AccelcalVehiclePos.ACCELCAL_VEHICLE_POS_NOSEDOWN:
-              this.state = CalState.WAITING_FOR_NOSEDOWN_POSITION
-              break
-            case AccelcalVehiclePos.ACCELCAL_VEHICLE_POS_NOSEUP:
-              this.state = CalState.WAITING_FOR_NOSEUP_POSITION
-              break
-            case AccelcalVehiclePos.ACCELCAL_VEHICLE_POS_BACK:
-              this.state = CalState.WAITING_FOR_BACK_POSITION
-              break
-            case AccelcalVehiclePos.ACCELCAL_VEHICLE_POS_SUCCESS:
-              this.state = CalState.SUCCESS
-              this.cleanup()
-              ack_listener.discard()
-              this.readCalibration()
-              break
-            case AccelcalVehiclePos.ACCELCAL_VEHICLE_POS_FAILED:
-              this.state = CalState.FAIL
-              ack_listener.discard()
-              break
-            default:
-              console.error('Unknown vehicle position:', message.message.param1)
-              break
-          }
-        }
-      }).setFrequency(0)
-      for await (const value of calibrator.calibrate(PreflightCalibration.ACCELEROMETER)) {
-        console.log(value)
-      }
-      this.state = CalState.WAITING_FOR_VEHICLE_RESPONSE
+    startCalibration() {
+      this.controller?.start()
     },
   },
-}
+})
 </script>

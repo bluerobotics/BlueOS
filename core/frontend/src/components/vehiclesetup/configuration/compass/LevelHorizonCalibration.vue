@@ -62,16 +62,16 @@
           </div>
         </div>
         <v-alert
-          v-if="status_text"
-          :type="status_type"
+          v-if="display.text"
+          :type="display.type"
           class="mt-2"
         >
-          {{ status_text }}
+          {{ display.text }}
         </v-alert>
-        <status-text-watcher :style="`display : ${status_type === 'error' ? 'block' : 'none'};`" />
+        <status-text-watcher :style="`display : ${display.type === 'error' ? 'block' : 'none'};`" />
       </v-card-text>
       <v-card-actions class="justify-center">
-        <v-btn color="primary" :disabled="calibrating" @click="calibrate()">
+        <v-btn color="primary" :disabled="display.calibrating" @click="calibrate()">
           {{ t`Calibrate` }}
         </v-btn>
       </v-card-actions>
@@ -82,12 +82,13 @@
 <script lang="ts">
 import Vue from 'vue'
 
-import mavlink2rest from '@/libs/MAVLink2Rest'
-import { MavCmd, MavResult } from '@/libs/MAVLink2Rest/mavlink2rest-ts/messages/mavlink2rest-enum'
-import autopilot_data from '@/store/autopilot'
 import mavlink from '@/store/mavlink'
 import { Dictionary } from '@/types/common'
 import mavlink_store_get from '@/utils/mavlink'
+
+import {
+  CalibrationController, CalibrationDisplay, CalibrationKind, NO_DISPLAY,
+} from '../../calibration'
 
 const RAD_TO_DEG = 180 / Math.PI
 const PITCH_SCALE = 2
@@ -98,9 +99,8 @@ export default Vue.extend({
     return {
       dialog: false,
       attitude_subscribed: false,
-      calibrating: false,
-      status_type: undefined as string | undefined,
-      status_text: undefined as string | undefined,
+      controller: null as CalibrationController | null,
+      display: NO_DISPLAY as CalibrationDisplay,
       pitchTicks: [-20, -10, 0, 10, 20],
       pitchScale: PITCH_SCALE,
     }
@@ -125,13 +125,19 @@ export default Vue.extend({
         this.subscribeAttitude()
       } else {
         this.unsubscribeAttitude()
-        this.status_text = undefined
-        this.status_type = undefined
+        this.controller?.dismiss()
       }
     },
   },
+  mounted() {
+    this.controller = new CalibrationController(CalibrationKind.BOARD_LEVEL, {
+      show: (display) => { this.display = display },
+      resume: () => { this.dialog = true },
+    })
+  },
   beforeDestroy() {
     this.unsubscribeAttitude()
+    this.controller?.stop()
   },
   methods: {
     subscribeAttitude() {
@@ -148,43 +154,8 @@ export default Vue.extend({
       mavlink.unsubscribeMessageRefreshRate({ messageName: 'ATTITUDE', refreshRate: 10 })
       this.attitude_subscribed = false
     },
-    calibrationFinished() {
-      this.status_type = 'success'
-      this.status_text = 'Calibration finished'
-      this.calibrating = false
-      autopilot_data.setRebootRequired(true)
-    },
-    calibrationFailed(error: string) {
-      this.status_text = `Calibration failed: ${error}`
-      this.status_type = 'error'
-      this.calibrating = false
-    },
-    async calibrate() {
-      this.status_text = undefined
-      this.status_type = undefined
-      this.calibrating = true
-      this.levelHorizon()
-      try {
-        const ack = await mavlink2rest.waitForAck(MavCmd.MAV_CMD_PREFLIGHT_CALIBRATION)
-        if (ack.result.type !== MavResult.MAV_RESULT_ACCEPTED) {
-          throw new Error(`Unexpected result: ${ack.result.type}`)
-        }
-        this.calibrationFinished()
-      } catch (error) {
-        this.calibrationFailed(`${error}`)
-      }
-    },
-    levelHorizon() {
-      mavlink2rest.sendCommandLong(
-        MavCmd.MAV_CMD_PREFLIGHT_CALIBRATION,
-        0,
-        0,
-        0,
-        0,
-        2, // Level Horizon
-        0,
-        0,
-      )
+    calibrate() {
+      this.controller?.start()
     },
   },
 })

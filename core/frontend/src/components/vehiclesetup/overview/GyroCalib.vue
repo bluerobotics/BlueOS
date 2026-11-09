@@ -45,13 +45,14 @@
       <v-card-actions class="justify-center">
         <v-btn
           color="primary"
+          :disabled="display.calibrating"
           @click="calibrate"
         >
           {{ t`Calibrate Gyroscopes` }}
         </v-btn>
       </v-card-actions>
       <v-card-actions class="justify-center">
-        {{ calibration_status }}
+        {{ display.text }}
       </v-card-actions>
     </v-card>
   </div>
@@ -69,7 +70,9 @@ import { Dictionary } from '@/types/common'
 import decode from '@/utils/deviceid_decoder'
 import mavlink_store_get from '@/utils/mavlink'
 
-import { calibrator, PreflightCalibration } from '../calibration'
+import {
+  CalibrationController, CalibrationDisplay, CalibrationKind, NO_DISPLAY,
+} from '../calibration'
 
 const GYRO_REFRESH_MESSAGES = ['RAW_IMU', 'SCALED_IMU2', 'SCALED_IMU3']
 
@@ -87,7 +90,8 @@ export default Vue.extend({
   },
   data() {
     return {
-      calibration_status: '',
+      controller: null as CalibrationController | null,
+      display: NO_DISPLAY as CalibrationDisplay,
     }
   },
   computed: {
@@ -132,21 +136,22 @@ export default Vue.extend({
     },
   },
   mounted() {
+    this.controller = new CalibrationController(CalibrationKind.GYROSCOPE, {
+      show: (display) => { this.display = display },
+    })
     for (const msg of GYRO_REFRESH_MESSAGES) {
       mavlink.subscribeMessageRefreshRate({ messageName: msg, refreshRate: 10 })
     }
   },
   beforeDestroy() {
+    this.controller?.stop()
     for (const msg of GYRO_REFRESH_MESSAGES) {
       mavlink.unsubscribeMessageRefreshRate({ messageName: msg, refreshRate: 10 })
     }
   },
   methods: {
-    async calibrate() {
-      this.calibration_status = 'Calibrating...'
-      for await (const value of calibrator.calibrate(PreflightCalibration.GYROSCOPE)) {
-        this.calibration_status = value
-      }
+    calibrate() {
+      this.controller?.start()
     },
     renderVec3(value: vec3 | null): string {
       if (!value) {
