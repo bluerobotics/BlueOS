@@ -2,7 +2,7 @@
 
 from typing import Any, Dict, List, Tuple
 
-from calibration.ardupilot import full_accelerometer, single_ack
+from calibration.ardupilot import full_accelerometer, onboard_compass, single_ack
 from calibration.ardupilot.messages import MESSAGES, parse
 from calibration.ardupilot.state import ArduPilotState
 from calibration.typedefs import (
@@ -26,6 +26,9 @@ class ArduPilotCalibrator(Calibrator):
             case CalibrationKind.ACCELEROMETER:
                 return full_accelerometer.start()
             # StartCalibration's validator guarantees these fields; the asserts only narrow the types
+            case CalibrationKind.COMPASS:
+                assert request.compass_mask is not None
+                return onboard_compass.start(request.compass_mask)
             case CalibrationKind.LARGE_VEHICLE_COMPASS:
                 assert (
                     request.compass_mask is not None and request.latitude is not None and request.longitude is not None
@@ -52,7 +55,7 @@ class ArduPilotCalibrator(Calibrator):
     def timeout(self, kind: CalibrationKind, state: ArduPilotState) -> float:
         if state.status == CalibrationStatus.WAITING_FOR_POSITION:
             return POSITION_TIMEOUT
-        return 30.0
+        return 60.0 if kind == CalibrationKind.COMPASS else 30.0
 
     def snapshot(self, job_id: str, kind: CalibrationKind, state: ArduPilotState) -> CalibrationSession:
         return CalibrationSession(
