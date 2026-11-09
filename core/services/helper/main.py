@@ -183,6 +183,7 @@ class Helper:
         9120,  # Pardal
         9134,  # Kraken
         9150,  # Recorder Extractor
+        9153,  # Vehicle Setup
         9152,  # Customization
         27353,  # Bridget
     }
