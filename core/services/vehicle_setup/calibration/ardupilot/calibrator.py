@@ -2,17 +2,20 @@
 
 from typing import Any, Dict, List, Tuple
 
-from calibration.ardupilot import single_ack
+from calibration.ardupilot import full_accelerometer, single_ack
 from calibration.ardupilot.messages import MESSAGES, parse
 from calibration.ardupilot.state import ArduPilotState
 from calibration.typedefs import (
     CalibrationKind,
     CalibrationSession,
+    CalibrationStatus,
     Calibrator,
     Command,
     Reason,
     StartCalibration,
 )
+
+POSITION_TIMEOUT = 600.0
 
 
 class ArduPilotCalibrator(Calibrator):
@@ -20,6 +23,8 @@ class ArduPilotCalibrator(Calibrator):
 
     def start(self, request: StartCalibration) -> Tuple[ArduPilotState, List[Command]]:
         match request.calibration:
+            case CalibrationKind.ACCELEROMETER:
+                return full_accelerometer.start()
             # StartCalibration's validator guarantees these fields; the asserts only narrow the types
             case CalibrationKind.LARGE_VEHICLE_COMPASS:
                 assert (
@@ -42,8 +47,11 @@ class ArduPilotCalibrator(Calibrator):
     def abandon(self, state: ArduPilotState, reason: Reason) -> ArduPilotState:
         return state.abandon(reason)
 
+    # ArduPilot never stops waiting for a position, so a page that went away would hold the vehicle until a reboot.
     # A late ack from a timed-out run can be read by the next job of the same command
     def timeout(self, kind: CalibrationKind, state: ArduPilotState) -> float:
+        if state.status == CalibrationStatus.WAITING_FOR_POSITION:
+            return POSITION_TIMEOUT
         return 30.0
 
     def snapshot(self, job_id: str, kind: CalibrationKind, state: ArduPilotState) -> CalibrationSession:
