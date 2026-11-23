@@ -3,7 +3,7 @@ from typing import AsyncGenerator
 
 import pytest
 
-from commonwealth.utils.streaming import idle_timeout
+from commonwealth.utils.streaming import idle_timeout, streamer
 
 pytestmark = pytest.mark.asyncio
 
@@ -60,3 +60,31 @@ async def test_idle_timeout_closes_inner_generator() -> None:
     await anext(gen)
     await gen.aclose()
     assert closed == [True]
+
+
+async def test_streamer_heartbeats_stop_before_the_end_of_stream() -> None:
+    async def pulls() -> AsyncGenerator[bytes, None]:
+        for _ in range(2):
+            await asyncio.sleep(0.05)
+            yield b"pull"
+
+    before = asyncio.all_tasks()
+    lines = [line async for line in streamer(pulls(), heartbeats=0.01)]
+    assert any('"fragment": -1' in line for line in lines)
+    assert '"fragment": 1' in lines[-1]
+    assert not asyncio.all_tasks() - before
+
+
+async def test_streamer_ends_when_cancelled_while_heartbeats_stop() -> None:
+    async def pulls() -> AsyncGenerator[bytes, None]:
+        yield b"pull"
+        # Runs in the wrapper task: the cancellation lands on its first suspension, the wait for the heartbeat task
+        task = asyncio.current_task()
+        assert task
+        task.cancel()
+
+    async def read() -> list[str]:
+        return [line async for line in streamer(pulls(), heartbeats=10)]
+
+    lines = await asyncio.wait_for(read(), 1)
+    assert '"fragment": 0' in lines[-1]
