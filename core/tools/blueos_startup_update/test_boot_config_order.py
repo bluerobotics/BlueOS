@@ -9,13 +9,17 @@ import pytest
 from commonwealth.utils.general import CpuType
 from test_blueos_startup_update import (
     BOOKWORM,
+    MULTI_BOARD_INSTALL_SCRIPT,
     NAVIGATOR_BOARDS,
     NAVIGATOR_INSTALL_SCRIPTS,
     REPOSITORY_PATH,
+    TRIXIE,
     Distribution,
     apply_boot_config_patches,
+    boot_patches,
     install_script_configuration,
     install_script_section,
+    multi_board_sections,
     section_configuration,
     stock_files,
 )
@@ -389,3 +393,64 @@ def test_install_script_closes_the_scope_of_an_overlay_already_in_the_section() 
     assert close_overlay_scope(script_name, "pi5", config.replace("dtoverlay=nospi10\n", "")) == config.replace(
         "dtoverlay=nospi10\n", ""
     )
+
+
+@pytest.mark.parametrize("cpu_type", [CpuType.PI4, CpuType.PI5])
+def test_multi_board_script_writes_what_the_startup_patches_manage(cpu_type: CpuType) -> None:
+    section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+    managed = blueos_startup_update.navigator_managed_entries(cpu_type)
+    # The scope is closed when a board overlay is last
+    expected = [line for line, _ in managed]
+    expected.append(blueos_startup_update.BOOT_CONFIG_END_OVERLAY_SCOPE)
+
+    assert multi_board_sections()[section_name] == expected
+
+
+def test_multi_board_script_closes_every_section_it_writes() -> None:
+    sections = multi_board_sections()
+    assert sorted(sections) == ["pi3", "pi4", "pi5"]
+    for name, lines in sections.items():
+        assert lines[0] == blueos_startup_update.BOOT_CONFIG_END_OVERLAY_SCOPE, name
+        assert not blueos_startup_update.boot_config_overlay_is_open(lines), f"[{name}] ends with an open overlay"
+
+
+def multi_board_script_boot_files() -> Dict[str, str]:
+    """Run what bcm_multi.sh writes into config.txt and cmdline.txt, in bash, on the stock Trixie files."""
+    content = (REPOSITORY_PATH / MULTI_BOARD_INSTALL_SCRIPT).read_text(encoding="utf-8")
+    config_steps = content[
+        content.index('echo "- Enable I2C, SPI and UART."') : content.index('if [ -f "/etc/modules" ]')
+    ]
+    cmdline_steps = content[content.index('echo "- Configure serial."') : content.index("# Boards without an EEPROM")]
+    with tempfile.TemporaryDirectory() as directory:
+        config_file = Path(directory) / "config.txt"
+        cmdline_file = Path(directory) / "cmdline.txt"
+        config_file.write_text(TRIXIE.stock_config, encoding="utf-8")
+        cmdline_file.write_text(TRIXIE.stock_cmdline, encoding="utf-8")
+        script = f'CONFIG_FILE="$1"\nCMDLINE_FILE="$2"\n{config_steps}\n{cmdline_steps}'
+        subprocess.run(["bash", "-c", script, "bash", config_file, cmdline_file], check=True)
+        files = stock_files(TRIXIE)
+        files[TRIXIE.config_file] = config_file.read_text(encoding="utf-8")
+        files[TRIXIE.cmdline_file] = cmdline_file.read_text(encoding="utf-8")
+    return files
+
+
+@pytest.mark.parametrize("cpu_type", [CpuType.PI4, CpuType.PI5])
+def test_multi_board_script_and_startup_patches_converge(cpu_type: CpuType) -> None:
+    files = multi_board_script_boot_files()
+    section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+    written = section_configuration(files[TRIXIE.config_file], section_name)
+    apply_boot_config_patches(cpu_type, TRIXIE, files)
+    assert section_configuration(files[TRIXIE.config_file], section_name) == written
+    applied = apply_boot_config_patches(cpu_type, TRIXIE, files)
+    assert not any(applied.values())
+
+
+@pytest.mark.parametrize("cpu_type", [CpuType.PI3, CpuType.PI4, CpuType.PI5])
+def test_first_boot_of_a_trixie_image_needs_no_boot_patch_restart(cpu_type: CpuType) -> None:
+    files = multi_board_script_boot_files()
+    shipped = dict(files)
+
+    applied = apply_boot_config_patches(cpu_type, TRIXIE, files, boot_patches(cpu_type))
+
+    assert not any(applied.values()), f"the first boot would reboot for {sorted(n for n, v in applied.items() if v)}"
+    assert files == shipped
