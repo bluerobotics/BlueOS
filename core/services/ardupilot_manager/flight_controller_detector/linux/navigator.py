@@ -1,11 +1,18 @@
 import platform
+from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
-from commonwealth.utils.commands import HostFileError, load_file
 from commonwealth.utils.general import CpuType, get_cpu_type
 from elftools.elf.elffile import ELFFile
 from flight_controller_detector.linux.linux_boards import LinuxFlightController
+from loguru import logger
 from typedefs import Platform, Serial
+
+# The ArduSub serial letter (-C = Serial1, -B = Serial3, -E = Serial4, -F = Serial5) comes from
+# https://ardupilot.org/dev/docs/sitl-serial-mapping.html
+# Navigator Pi4 UART devices by kernel major version.
+KERNEL_5_SERIALS = {"C": "/dev/ttyS0", "B": "/dev/ttyAMA1", "E": "/dev/ttyAMA2", "F": "/dev/ttyAMA3"}
+KERNEL_6_SERIALS = {"C": "/dev/ttyS0", "B": "/dev/ttyAMA3", "E": "/dev/ttyAMA4", "F": "/dev/ttyAMA5"}
 
 
 class Navigator(LinuxFlightController):
@@ -32,6 +39,17 @@ class Navigator(LinuxFlightController):
     def get_serials(self) -> List[Serial]:
         raise NotImplementedError
 
+    @staticmethod
+    def existing_serials(endpoints: Dict[str, str]) -> List[Serial]:
+        """Serial refuses a device that does not exist, for example a UART overlay that is not active."""
+        serials = []
+        for port, endpoint in endpoints.items():
+            if not Path(endpoint).exists():
+                logger.warning(f"Serial device {endpoint} of port {port} does not exist, skipping it")
+                continue
+            serials.append(Serial(port=port, endpoint=endpoint))
+        return serials
+
 
 class NavigatorPi5(Navigator):
     required_devices: ClassVar[Dict[str, Tuple[int, int]]] = {
@@ -46,12 +64,9 @@ class NavigatorPi5(Navigator):
     }
 
     def get_serials(self) -> List[Serial]:
-        return [
-            Serial(port="C", endpoint="/dev/ttyAMA0"),
-            Serial(port="B", endpoint="/dev/ttyAMA2"),
-            Serial(port="E", endpoint="/dev/ttyAMA3"),
-            Serial(port="F", endpoint="/dev/ttyAMA4"),
-        ]
+        return self.existing_serials(
+            {"C": "/dev/ttyAMA0", "B": "/dev/ttyAMA2", "E": "/dev/ttyAMA3", "F": "/dev/ttyAMA4"}
+        )
 
     def detect(self) -> bool:
         if not get_cpu_type() == CpuType.PI5:
@@ -76,32 +91,10 @@ class NavigatorPi4(Navigator):
     }
 
     def get_serials(self) -> List[Serial]:
-        release = "Bullseye"
-        try:
-            os_release = load_file("/etc/os-release")
-        except HostFileError:
-            os_release = ""
-        if "bookworm" in os_release.lower():
-            release = "Bookworm"
-        elif "nixos" in os_release.lower():
-            release = "NixOS"
-
-        match release:
-            case "Bullseye":
-                return [
-                    Serial(port="C", endpoint="/dev/ttyS0"),
-                    Serial(port="B", endpoint="/dev/ttyAMA1"),
-                    Serial(port="E", endpoint="/dev/ttyAMA2"),
-                    Serial(port="F", endpoint="/dev/ttyAMA3"),
-                ]
-            case "Bookworm" | "NixOS":
-                return [
-                    Serial(port="C", endpoint="/dev/ttyS0"),
-                    Serial(port="B", endpoint="/dev/ttyAMA3"),
-                    Serial(port="E", endpoint="/dev/ttyAMA4"),
-                    Serial(port="F", endpoint="/dev/ttyAMA5"),
-                ]
-        raise RuntimeError("Unknown release, unable to map ports")
+        # The kernel numbers the UARTs, so its major version picks the map and no host OS is needed.
+        if int(platform.release().split(".")[0]) >= 6:
+            return self.existing_serials(KERNEL_6_SERIALS)
+        return self.existing_serials(KERNEL_5_SERIALS)
 
     def detect(self) -> bool:
         if not get_cpu_type() == CpuType.PI4:

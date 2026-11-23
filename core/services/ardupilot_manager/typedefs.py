@@ -187,6 +187,9 @@ class Serial(BaseModel):
     --serial3 /dev/ttyAMA1
     --serial4 /dev/ttyAMA2
     --serial5 /dev/ttyAMA3
+
+    The ttyAMA numbers above are the Navigator ones for a kernel older than 6. See
+    flight_controller_detector/linux/navigator.py for the others.
     """
 
     port: str

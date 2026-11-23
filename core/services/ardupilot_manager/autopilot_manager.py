@@ -312,15 +312,7 @@ class AutoPilotManager(metaclass=Singleton):
         self._settings_manager.save()
 
     def get_serials(self) -> List[Serial]:
-        # The mapping of serial ports works as in the following table:
-        #
-        # |    ArduSub   |       Navigator         |
-        # | -C = Serial1 | Serial1 => /dev/ttyS0   |
-        # | -B = Serial3 | Serial3 => /dev/ttyAMA1 |
-        # | -E = Serial4 | Serial4 => /dev/ttyAMA2 |
-        # | -F = Serial5 | Serial5 => /dev/ttyAMA3 |
-        #
-        # The first column comes from https://ardupilot.org/dev/docs/sitl-serial-mapping.html
+        # The serial port maps are in flight_controller_detector/linux/navigator.py
         serials = self._settings_manager.settings.serials
         if serials:
             return serials
@@ -374,15 +366,7 @@ class AutoPilotManager(metaclass=Singleton):
         ## gets fixed.
         # pylint: disable=consider-using-with
         #
-        # The mapping of serial ports works as in the following table:
-        #
-        # |    ArduSub   |       Navigator         |
-        # | -C = Serial1 | Serial1 => /dev/ttyS0   |
-        # | -B = Serial3 | Serial3 => /dev/ttyAMA1 |
-        # | -E = Serial4 | Serial4 => /dev/ttyAMA2 |
-        # | -F = Serial5 | Serial5 => /dev/ttyAMA3 |
-        #
-        # The first column comes from https://ardupilot.org/dev/docs/sitl-serial-mapping.html
+        # The serial port maps are in flight_controller_detector/linux/navigator.py
 
         command_line = (
             f"{firmware_path}"
