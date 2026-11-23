@@ -549,14 +549,23 @@ export default Vue.extend({
     },
     async applyVersion(fullname: string): Promise<void> {
       const [repository, tag] = fullname.split(':')
-      await back_axios({
-        method: 'post',
-        url: '/version-chooser/v1.0/version/current',
-        data: {
-          repository,
-          tag,
-        },
-      }).finally(() => { this.waitForBackendToRestart(true) })
+      try {
+        await back_axios({
+          method: 'post',
+          url: '/version-chooser/v1.0/version/current',
+          data: {
+            repository,
+            tag,
+          },
+        })
+      } catch (error) {
+        // The backend is killed to restart, so a failure without a backend error body is treated as the restart
+        if (error.response?.data?.error) {
+          notifier.pushError('VERSION_CHOOSER_SET_FAIL', error.response.data.error, true)
+          return
+        }
+      }
+      this.waitForBackendToRestart(true)
     },
     backendIsOnline() {
       return new Promise((resolve) => {
@@ -863,6 +872,12 @@ export default Vue.extend({
           true,
         )
         window.location.reload()
+      }).catch((error) => {
+        notifier.pushError(
+          'VERSION_CHOOSER_BOOTSTRAP_SET_FAIL',
+          error.response?.data?.error ?? error.message,
+          true,
+        )
       })
     },
     async setVersion(args: string | string[]) {
