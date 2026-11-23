@@ -235,6 +235,19 @@ def boot_config_overlay_is_open(lines: List[str]) -> bool:
     return overlay_is_open
 
 
+def boot_config_without_unused_close(config_content: List[str]) -> List[str]:
+    kept: List[str] = []
+    for line in config_content:
+        # A close right below a header is the first directive of that board filter: it can reset the HAT overlay
+        if (
+            line != BOOT_CONFIG_END_OVERLAY_SCOPE
+            or boot_config_overlay_is_open(kept)
+            or (kept and kept[-1].startswith("["))
+        ):
+            kept.append(line)
+    return kept
+
+
 def boot_config_normalize_section_order(
     config_content: List[str], section_name: str, managed_entries: List[Tuple[str, str]]
 ) -> None:
@@ -244,12 +257,12 @@ def boot_config_normalize_section_order(
     # The user also writes an empty dtoverlay=, so the patch does not own every copy of it.
     match_patterns = [pattern for board_line, pattern in managed_entries if board_line != BOOT_CONFIG_END_OVERLAY_SCOPE]
 
-    def is_managed(line: str) -> bool:
-        if boot_config_line_is_protected(line):
-            return False
-        return any(re.match(pattern, line, regex_flags) for pattern in match_patterns)
-
-    user_lines = [line for line in section_body if line and not is_managed(line)]
+    # A protected line that matches an entry is written in the slot of that entry below
+    user_lines = [
+        line
+        for line in section_body
+        if line and not any(re.match(pattern, line, regex_flags) for pattern in match_patterns)
+    ]
 
     # Write the empty dtoverlay= only when a dtparam or a dtoverlay comes before the board section.
     # When config.txt starts with dtoverlay=, the firmware skips the HAT overlay.
@@ -263,7 +276,16 @@ def boot_config_normalize_section_order(
     for board_line, pattern in managed_entries:
         if board_line == BOOT_CONFIG_END_OVERLAY_SCOPE and not earlier_directive_present:
             continue
-        if any(boot_config_line_is_protected(line) and re.match(pattern, line, regex_flags) for line in section_body):
+        # A protected line replaces the board line in its slot. Left with the user lines, it would land after
+        # the overlays the user keeps, and the firmware would apply a dtparam to the wrong overlay.
+        protected = [
+            line
+            for line in section_body
+            if boot_config_line_is_protected(line) and re.match(pattern, line, regex_flags)
+        ]
+        if protected:
+            # One line can match the patterns of two entries, and it must be written once
+            board_lines.extend([line for line in protected if board_lines.count(line) < section_body.count(line)])
             continue
         board_lines.append(board_line)
 
@@ -279,6 +301,22 @@ def boot_config_normalize_section_order(
         board_lines.append(user_line)
 
     config_content[section_start + 1 : section_end] = board_lines
+
+
+def boot_config_close_open_overlay(config_content: List[str], section_name: str) -> None:
+    (section_start, _) = boot_config_get_or_append_section(config_content, section_name)
+    # Only the first header is checked: both callers merge duplicated sections first, which leaves one header.
+    # The firmware keeps a board filter until the next header, blank lines included, so a user overlay
+    # after a blank line still takes the lines written below the section
+    scope_end = next(
+        (i for i in range(section_start + 1, len(config_content)) if re.match(r"^\[.*\]", config_content[i])),
+        len(config_content),
+    )
+    scope = config_content[section_start + 1 : scope_end]
+    if not boot_config_overlay_is_open(scope):
+        return
+    last_directive = max(i for (i, line) in enumerate(scope) if line.strip() and not line.strip().startswith("#"))
+    config_content.insert(section_start + 1 + last_directive + 1, BOOT_CONFIG_END_OVERLAY_SCOPE)
 
 
 def navigator_managed_entries(cpu_type: CpuType) -> List[Tuple[str, str]]:
@@ -538,6 +576,13 @@ def update_dwc2() -> bool:
         config_content, dwc2_overlay_match_pattern, dwc2_overlay_config, section_name
     )
     boot_config_normalize_section_order(config_content, section_name, managed_entries)
+    # The closing dtoverlay= only moves the dtparam lines below the section away from a user overlay, and the
+    # firmware reads it at the next boot. Every other change needs a reboot to take effect.
+    # Dropping a dtoverlay= that closes nothing below the first lines of the section changes nothing for the firmware.
+    config_needs_reboot = boot_config_without_unused_close(
+        unpatched_config_content
+    ) != boot_config_without_unused_close(config_content)
+    boot_config_close_open_overlay(config_content, section_name)
 
     # Save if needed, with backup
     backup_identifier = "before_update_dwc2"
@@ -553,7 +598,7 @@ def update_dwc2() -> bool:
 
     # Don't need to apply if the content is the same, restart if the above part requires
     if unpatched_cmdline_content == cmdline_content:
-        return unpatched_config_content != config_content
+        return config_needs_reboot
 
     # Make a backup file before modifying the original one
     cmdline_content_str = " ".join(cmdline_content)
@@ -598,6 +643,13 @@ def update_navigator_overlays() -> bool:
         )
 
     boot_config_normalize_section_order(config_content, section_name, managed_entries)
+    # The closing dtoverlay= only moves the dtparam lines below the section away from a user overlay, and the
+    # firmware reads it at the next boot. Every other change needs a reboot to take effect.
+    # Dropping a dtoverlay= that closes nothing below the first lines of the section changes nothing for the firmware.
+    config_needs_reboot = boot_config_without_unused_close(
+        unpatched_config_content
+    ) != boot_config_without_unused_close(config_content)
+    boot_config_close_open_overlay(config_content, section_name)
 
     # Don't need to apply or restart if the content is the same
     if unpatched_config_content == config_content:
@@ -609,7 +661,7 @@ def update_navigator_overlays() -> bool:
     save_file(config_file, config_content_str, backup_identifier)
 
     # Patch applied and system needs to be restarted for it to take effect
-    return True
+    return config_needs_reboot
 
 
 def create_dns_conf_host_link() -> bool:
