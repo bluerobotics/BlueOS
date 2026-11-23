@@ -764,17 +764,8 @@ def write_network_manager_conf(file_path: str, content: str, backup: bool) -> bo
     return write_file_keeping_owner_and_mode(file_path, content)
 
 
-def configure_network_manager() -> bool:
-    """Ensures NetworkManager.conf has dns=none in [main] and unmanaged-devices in [keyfile]"""
-    logger.info("Configuring NetworkManager settings...")
-    file_path = "/etc/NetworkManager/NetworkManager.conf"
-
-    config = configparser.ConfigParser(interpolation=None)
-
-    exists_result = run_command(f"sudo test -f {shlex.quote(file_path)}", check=False)
-    if exists_result.returncode != 0:
-        # File doesn't exist, create with template
-        content = """[main]
+# deploy/pimod/provision_trixie.sh writes the same content into the image, a test keeps them equal
+NETWORK_MANAGER_CONF_TEMPLATE = """[main]
 plugins=ifupdown,keyfile
 dns=none
 
@@ -787,7 +778,19 @@ wifi.scan-rand-mac-address=no
 [keyfile]
 unmanaged-devices=interface-name:eth0;interface-name:usb0
 """
-        return write_network_manager_conf(file_path, content, backup=False)
+
+
+def configure_network_manager() -> bool:
+    """Ensures NetworkManager.conf has dns=none in [main] and unmanaged-devices in [keyfile]"""
+    logger.info("Configuring NetworkManager settings...")
+    file_path = "/etc/NetworkManager/NetworkManager.conf"
+
+    config = configparser.ConfigParser(interpolation=None)
+
+    exists_result = run_command(f"sudo test -f {shlex.quote(file_path)}", check=False)
+    if exists_result.returncode != 0:
+        # File doesn't exist, create with template
+        return write_network_manager_conf(file_path, NETWORK_MANAGER_CONF_TEMPLATE, backup=False)
 
     result = run_command(f"sudo cat {shlex.quote(file_path)}", check=False)
     if result.returncode != 0:
@@ -986,7 +989,10 @@ def select_patches(host_cpu: CpuType, host_os: HostOs) -> List[Tuple[str, Callab
             ]
         )
     if host_os == HostOs.Bookworm:
-        patches_to_apply.extend([("wpa", fix_wpa_service), ("networkmanager", configure_network_manager)])
+        patches_to_apply.append(("wpa", fix_wpa_service))
+    # Trixie keeps wpa_supplicant as the NetworkManager-driven D-Bus service, so it has no wpa patch
+    if host_os in [HostOs.Bookworm, HostOs.Trixie]:
+        patches_to_apply.append(("networkmanager", configure_network_manager))
     return patches_to_apply
 
 
