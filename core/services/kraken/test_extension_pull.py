@@ -47,6 +47,7 @@ def pull_client() -> Any:
     client = mock.MagicMock()
     client.images.pull = mock.MagicMock(side_effect=lambda *_args, **_kwargs: progress())
     client.images.tag = mock.AsyncMock()
+    client.images.inspect = mock.AsyncMock(return_value={"Id": "sha256:" + "2" * 64})
 
     context = mock.MagicMock()
     context.__aenter__ = mock.AsyncMock(return_value=client)
@@ -83,7 +84,7 @@ async def test_digest_pull_is_tagged_for_the_settings_entry() -> None:
         await drain(Extension(make_source(), digest=DIGEST))
 
     client.images.tag.assert_awaited_once_with(
-        f"bluerobotics/blueos-ping-viewer-next:1.0.0@{DIGEST}",
+        f"bluerobotics/blueos-ping-viewer-next@{DIGEST}",
         "bluerobotics/blueos-ping-viewer-next",
         tag="1.0.0",
     )
