@@ -25,3 +25,7 @@ class WPAOperationFail(ConnectionError):
 
 class NetworkAddFail(ValueError):
     """Raised when a WPA add_network operation fails to return an int."""
+
+
+class CountryLinkError(RuntimeError):
+    """Raised when a country change drops the wifi link and the previous country was restored."""
