@@ -1,6 +1,9 @@
+import asyncio
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -19,6 +22,69 @@ for name, module in _saved.items():
         sys.modules.pop(name, None)
 
 pytestmark = pytest.mark.asyncio
+
+
+async def test_the_reconnect_watchdog_survives_wpa_supplicant_refusing_commands(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    manager = WifiManager.__new__(WifiManager)
+    manager.connection_status = None  # type: ignore[assignment]
+    manager._ignored_reconnection_networks = []
+    manager._settings_manager = SimpleNamespace(settings=SimpleNamespace(smart_hotspot_enabled=False))  # type: ignore
+    monkeypatch.setattr(manager, "get_current_network", AsyncMock(return_value=None))
+    enable_saved_networks = AsyncMock(side_effect=RuntimeError("FAIL"))
+    monkeypatch.setattr(manager, "enable_saved_networks", enable_saved_networks)
+    monkeypatch.setattr(manager.wpa, "send_command_reconnect", AsyncMock(side_effect=RuntimeError("FAIL")))
+    sleeps = 0
+
+    async def fake_sleep(_seconds: float) -> None:
+        nonlocal sleeps
+        sleeps += 1
+        if sleeps == 4:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+
+    with pytest.raises(asyncio.CancelledError):
+        await manager.auto_reconnect(0)
+
+    # It went through the failing watchdog pass and kept looping
+    enable_saved_networks.assert_awaited_once()
+    assert sleeps == 4
+
+
+@pytest.mark.parametrize("network_id, remove_fails", [(0, False), (3, True)])
+async def test_a_network_that_cannot_be_configured_is_removed_again(
+    monkeypatch: pytest.MonkeyPatch, network_id: int, remove_fails: bool
+) -> None:
+    manager = WifiManager.__new__(WifiManager)
+    monkeypatch.setattr(manager.wpa, "send_command_add_network", AsyncMock(return_value=network_id))
+    monkeypatch.setattr(manager.wpa, "send_command_set_network", AsyncMock(side_effect=RuntimeError("FAIL")))
+    remove = AsyncMock(side_effect=RuntimeError("FAIL") if remove_fails else None)
+    save = AsyncMock()
+    monkeypatch.setattr(manager.wpa, "send_command_remove_network", remove)
+    monkeypatch.setattr(manager.wpa, "send_command_save_config", save)
+
+    credentials: Any = SimpleNamespace(ssid="home", password="x")
+    with pytest.raises(ConnectionError, match="Failed to set new network"):
+        await manager.add_network(credentials)
+
+    remove.assert_awaited_once_with(network_id)
+    # The file is saved again so that it loses the network, unless the removal failed
+    assert save.await_count == (0 if remove_fails else 1)
+
+
+async def test_nothing_is_removed_when_no_network_was_added(monkeypatch: pytest.MonkeyPatch) -> None:
+    manager = WifiManager.__new__(WifiManager)
+    monkeypatch.setattr(manager.wpa, "send_command_add_network", AsyncMock(side_effect=RuntimeError("FAIL")))
+    remove = AsyncMock()
+    monkeypatch.setattr(manager.wpa, "send_command_remove_network", remove)
+
+    credentials: Any = SimpleNamespace(ssid="home", password="x")
+    with pytest.raises(ConnectionError):
+        await manager.add_network(credentials)
+
+    remove.assert_not_awaited()
 
 
 async def test_reports_unavailable_without_a_socket() -> None:

@@ -252,6 +252,7 @@ class WifiManager(AbstractWifiManager):
             hidden {bool} -- Should be set as true when adding hidden networks (networks that do not broadcast
             the SSID, or on other words, that have SSID as blank or null on the scan results). False by default.
         """
+        network_number = None
         try:
             network_number = await self.wpa.send_command_add_network()
 
@@ -266,6 +267,14 @@ class WifiManager(AbstractWifiManager):
             await self.wpa.send_command_reconfigure()
             return int(network_number)
         except Exception as error:
+            if network_number is not None:
+                # The network that ADD_NETWORK created stays in memory, and the saved file already has it when
+                # RECONFIGURE failed
+                try:
+                    await self.wpa.send_command_remove_network(network_number)
+                    await self.wpa.send_command_save_config()
+                except Exception:
+                    logger.exception("Could not remove the network that failed to be set.")
             raise ConnectionError("Failed to set new network.") from error
 
     async def remove_network_by_id(self, network_id: int) -> None:
@@ -452,8 +461,16 @@ class WifiManager(AbstractWifiManager):
             if not networks_reenabled and seconds_disconnected >= seconds_before_reconnecting:
                 logger.debug("Watchdog activated.")
                 logger.debug("Trying to reconnect to available networks.")
-                await self.enable_saved_networks(self._ignored_reconnection_networks)
-                await self.wpa.send_command_reconnect()
+                # wpa_supplicant answers FAIL while the interface is disabled (e.g. rfkill-blocked), and an
+                # exception here would end the watchdog for good
+                try:
+                    await self.enable_saved_networks(self._ignored_reconnection_networks)
+                except Exception:
+                    logger.exception("Could not re-enable the saved networks.")
+                try:
+                    await self.wpa.send_command_reconnect()
+                except Exception:
+                    logger.exception("Could not ask wpa_supplicant to reconnect.")
                 try:
                     if self._settings_manager.settings.smart_hotspot_enabled in [None, True]:
                         logger.debug("Starting smart-hotspot.")
