@@ -17,7 +17,7 @@
     "type-check:baseline": "bun run i18n:json && vue-tsc --noEmit --pretty false | tsc-baseline --ignoreMessages save",
     "lint:css": "stylelint 'src/**/*.{vue,css,scss}'",
     "lint:css:fix": "stylelint 'src/**/*.{vue,css,scss}' --fix",
-    "test:unit": "bun test src/components/kraken",
+    "test:unit": "bun test src/components/kraken ./tests",
     "i18n:extract": "bun scripts/extract-i18n.ts",
     "i18n:check": "bun scripts/extract-i18n.ts --check",
     "i18n:json": "for po in src/i18n/*_*.po; do [ -f \"$po\" ] || continue; ttag po2json \"$po\" > \"$po.json\"; done"
