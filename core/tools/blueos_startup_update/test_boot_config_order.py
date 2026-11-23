@@ -1,14 +1,18 @@
+import re
 from typing import Dict, List
 
-import blueos_startup_update
 import pytest
 from commonwealth.utils.general import CpuType
+
+# Import from test_blueos_startup_update: the tests call update_* through its exec-loaded instance, whose globals
+# apply_boot_config_patches patches.
 from test_blueos_startup_update import (
     BOOKWORM,
     NAVIGATOR_BOARDS,
     NAVIGATOR_INSTALL_SCRIPTS,
     Distribution,
     apply_boot_config_patches,
+    blueos_startup_update,
     install_script_configuration,
     install_script_section,
     section_configuration,
@@ -270,6 +274,8 @@ def test_board_section_rewrite_keeps_each_user_line_once(distribution: Distribut
     section_lines = section_configuration(files[distribution.config_file], section_name)
     for user_line in USER_SECTION_LINES:
         assert section_lines.count(user_line) == 1, f"{user_line!r} appeared {section_lines.count(user_line)} times"
+    assert section_lines.index("dtparam=spi=off #custom") < section_lines.index("dtoverlay=my-custom-hat")
+    assert not blueos_startup_update.boot_config_overlay_is_open(section_lines)
 
 
 @pytest.mark.parametrize("distribution, cpu_type", NAVIGATOR_BOARDS)
@@ -319,3 +325,115 @@ def test_board_section_rewrite_keeps_a_protected_line_and_a_plain_one(
     section_lines = section_configuration(files[distribution.config_file], section_name)
     assert section_lines.count(protected) == 1
     assert section_lines.count(user_line) == 1
+
+
+@pytest.mark.parametrize("distribution, cpu_type", NAVIGATOR_BOARDS)
+def test_first_start_closes_a_user_overlay_after_the_install_without_a_reboot(
+    distribution: Distribution, cpu_type: CpuType
+) -> None:
+    script_name = NAVIGATOR_INSTALL_SCRIPTS[cpu_type]
+    section_name = install_script_section(script_name)
+    deletions, _ = install_script_configuration(script_name)
+    user_lines = [
+        line
+        for line in distribution.stock_config.splitlines()
+        if not any(re.search(string, line) for string in deletions)
+    ]
+    _, section_end = blueos_startup_update.boot_config_get_or_append_section(user_lines, section_name)
+    user_lines.insert(section_end, "dtoverlay=my-hat")
+    user_config = "\n".join(user_lines) + "\n"
+    files = stock_files(distribution)
+    files[distribution.config_file] = apply_install_script_section(script_name, user_config)
+    # The install also writes these cmdline.txt entries, which update_cgroups and update_dwc2 look for
+    files[distribution.cmdline_file] = (
+        distribution.stock_cmdline.rstrip("\n")
+        + " cgroup_enable=cpuset cgroup_memory=1 cgroup_enable=memory modules-load=dwc2,g_ether\n"
+    )
+
+    first_start = apply_boot_config_patches(cpu_type, distribution, files)
+
+    section_lines = section_configuration(files[distribution.config_file], section_name)
+    assert section_lines[-2:] == ["dtoverlay=my-hat", blueos_startup_update.BOOT_CONFIG_END_OVERLAY_SCOPE]
+    assert not any(first_start.values()), first_start
+    installed_files = dict(files)
+    second_start = apply_boot_config_patches(cpu_type, distribution, files)
+    assert files == installed_files
+    assert not any(second_start.values())
+
+
+@pytest.mark.parametrize(
+    "protected, copies", [("gpio=37,11 #custom", 1), ("dtparam=spi=off #custom", 2)], ids=["two entries", "two copies"]
+)
+def test_board_section_keeps_each_protected_line(protected: str, copies: int) -> None:
+    config = ["[pi5]", *[protected] * copies, "[all]"]
+    entries = blueos_startup_update.navigator_managed_entries(CpuType.PI5)
+
+    for _ in range(3):
+        blueos_startup_update.boot_config_normalize_section_order(config, "pi5", entries)
+
+    assert config.count(protected) == copies
+
+
+# Each patch writes the closing line when it runs first. The firmware keeps the board filter until the next
+# header, so an overlay below a blank line is in it too.
+@pytest.mark.parametrize("inserted", [["dtoverlay=my-hat"], ["", "dtoverlay=my-hat", "# next section", "[all]"]])
+@pytest.mark.parametrize("patch_name", ["update_navigator_overlays", "update_dwc2"])
+@pytest.mark.parametrize("distribution, cpu_type", NAVIGATOR_BOARDS)
+def test_closing_the_overlay_scope_alone_does_not_ask_for_a_reboot(
+    distribution: Distribution, cpu_type: CpuType, patch_name: str, inserted: List[str]
+) -> None:
+    section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+    files = stock_files(distribution)
+    apply_boot_config_patches(cpu_type, distribution, files)
+    lines = files[distribution.config_file].splitlines()
+    _, section_end = blueos_startup_update.boot_config_get_or_append_section(lines, section_name)
+    lines[section_end:section_end] = inserted
+    files[distribution.config_file] = "\n".join(lines) + "\n"
+
+    applied = apply_boot_config_patches(
+        cpu_type, distribution, files, patches=(getattr(blueos_startup_update, patch_name),)
+    )
+
+    patched = files[distribution.config_file].splitlines()
+    overlay = patched.index("dtoverlay=my-hat")
+    assert patched[overlay + 1] == blueos_startup_update.BOOT_CONFIG_END_OVERLAY_SCOPE
+    assert not any(applied.values()), "the closing dtoverlay= only matters at the next boot"
+    closed = dict(files)
+    assert not any(apply_boot_config_patches(cpu_type, distribution, files).values()) and files == closed
+    # The close now closes nothing. Dropping it changes nothing for the firmware, so it asks no reboot.
+    patched.remove("dtoverlay=my-hat")
+    files[distribution.config_file] = "\n".join(patched) + "\n"
+    assert not any(apply_boot_config_patches(cpu_type, distribution, files).values())
+
+
+@pytest.mark.parametrize("distribution, cpu_type", [board for board in NAVIGATOR_BOARDS if board.values[0] is BOOKWORM])
+def test_closing_the_overlay_above_the_board_section_asks_for_a_reboot(
+    distribution: Distribution, cpu_type: CpuType
+) -> None:
+    section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+    files = stock_files(distribution)
+    apply_boot_config_patches(cpu_type, distribution, files)
+    lines = files[distribution.config_file].splitlines()
+    section_start, _ = blueos_startup_update.boot_config_get_or_append_section(lines, section_name)
+    assert (
+        lines[section_start + 1] == blueos_startup_update.BOOT_CONFIG_END_OVERLAY_SCOPE
+    ), "stock config has an overlay above"
+    del lines[section_start + 1]
+    files[distribution.config_file] = "\n".join(lines) + "\n"
+
+    applied = apply_boot_config_patches(cpu_type, distribution, files)
+
+    assert any(applied.values()), "the board dtparam lines went to the overlay above until the reboot"
+
+
+def test_close_open_overlay_ends_the_scope_at_the_next_header() -> None:
+    close = blueos_startup_update.BOOT_CONFIG_END_OVERLAY_SCOPE
+    twice = ["[pi5]", "dtoverlay=a", "[pi5]", "dtparam=spi=on", "", "dtoverlay=b", "[all]"]
+    blueos_startup_update.boot_config_close_open_overlay(twice, "pi5")
+    assert twice == ["[pi5]", "dtoverlay=a", close, "[pi5]", "dtparam=spi=on", "", "dtoverlay=b", "[all]"]
+
+
+def test_a_close_below_a_header_is_not_unused() -> None:
+    close = blueos_startup_update.BOOT_CONFIG_END_OVERLAY_SCOPE
+    config = ["[pi4]", "dtoverlay=a", close, "[pi5]", close, "dtparam=spi=on", close]
+    assert blueos_startup_update.boot_config_without_unused_close(config) == config[:-1]
