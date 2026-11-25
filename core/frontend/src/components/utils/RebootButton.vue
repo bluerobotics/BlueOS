@@ -1,6 +1,6 @@
 <template>
   <v-btn
-    v-if="rebootRequired"
+    v-if="force || rebootRequired"
     color="warning"
     @click="rebootVehicle"
   >
@@ -16,6 +16,12 @@ import autopilot_data from '@/store/autopilot'
 
 export default Vue.extend({
   name: 'RebootButton',
+  props: {
+    force: {
+      type: Boolean,
+      default: false,
+    },
+  },
   computed: {
     rebootRequired(): boolean {
       return autopilot_data.reboot_required
