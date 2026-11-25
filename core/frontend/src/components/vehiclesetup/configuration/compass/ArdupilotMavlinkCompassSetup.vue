@@ -220,6 +220,7 @@ import { Dictionary } from '@/types/common'
 import decode, { deviceId } from '@/utils/deviceid_decoder'
 
 import CompassLearn from './CompassLearn.vue'
+import { compassPrioritySlot } from './compassPriority'
 import FullCompassCalibrator from './FullCompassCalibrator.vue'
 import LargeVehicleCompassCalibrator from './LargeVehicleCompassCalibrator.vue'
 
@@ -287,24 +288,10 @@ export default Vue.extend({
     },
     compass_description(): Dictionary<string> {
       const results = {} as Dictionary<string>
-      for (const [index, compass] of this.reordered_compasses.entries()) {
-        // First we check the priority for this device
-        let priority = 'Unused'
-        // while we used tpo check PRIO_ID, we now use DEV_ID, as all changes
-        // to PRIO_ID are reflected in DEV_ID after a reboot, which we request
-        switch (index) {
-          case 0:
-            priority = '1st'
-            break
-          case 1:
-            priority = '2nd'
-            break
-          case 2:
-            priority = '3rd'
-            break
-          default:
-            priority = 'Unused'
-        }
+      for (const compass of this.compasses) {
+        // First we check the priority slot for this device, the same one the calibration mask picker uses
+        const slot = compassPrioritySlot(compass)
+        const priority = slot === undefined ? 'Unused' : ['1st', '2nd', '3rd'][slot]
         // Then we check if it is internal or external
         const extern_param_name = compass.deviceIdNumber === 1
           ? 'COMPASS_EXTERNAL' : `COMPASS_EXTERN${compass.deviceIdNumber}`
@@ -408,22 +395,14 @@ export default Vue.extend({
       }
       return results
     },
-    // COMPASS_USEn is indexed by priority slot (COMPASS_PRIOn_ID), not by DEV_ID slot:
-    // see _use_for_yaw in libraries/AP_Compass/AP_Compass.h and use_for_yaw(i) in libraries/AP_Compass/AP_Compass.cpp.
-    // Firmwares older than 4.1 and single-compass builds have no COMPASS_PRIOn_ID, so COMPASS_USEn follows DEV_ID.
+    // COMPASS_USEn is indexed by priority slot, see compassPriority.ts
     compass_use_param(): Dictionary<Parameter | undefined> {
       const results = {} as Dictionary<Parameter | undefined>
-      const prio_params = [1, 2, 3].map((i) => autopilot_data.parameter(`COMPASS_PRIO${i}_ID`))
-      const has_priority = prio_params.some((param) => param !== undefined)
       for (const compass of this.compasses) {
-        let slot: number | undefined = compass.deviceIdNumber
-        if (has_priority) {
-          const index = prio_params.findIndex((param) => param?.value === compass.paramValue)
-          slot = index === -1 ? undefined : index + 1
-        }
+        const slot = compassPrioritySlot(compass)
         results[compass.param] = slot === undefined
           ? undefined
-          : autopilot_data.parameter(slot === 1 ? 'COMPASS_USE' : `COMPASS_USE${slot}`)
+          : autopilot_data.parameter(slot === 0 ? 'COMPASS_USE' : `COMPASS_USE${slot + 1}`)
       }
       return results
     },
@@ -440,13 +419,10 @@ export default Vue.extend({
     },
   },
   mounted() {
-    const prio_order = [1, 2, 3].map((i) => autopilot_data.parameter(`COMPASS_PRIO${i}_ID`)?.value)
-    this.reordered_compasses = [...this.compasses].sort((a, b) => {
-      const a_prio = prio_order.indexOf(a.paramValue)
-      const b_prio = prio_order.indexOf(b.paramValue)
-      // Compasses not in any PRIO slot go to the end
-      return (a_prio === -1 ? Infinity : a_prio) - (b_prio === -1 ? Infinity : b_prio)
-    })
+    // Compasses not in any PRIO slot go to the end
+    this.reordered_compasses = [...this.compasses].sort(
+      (a, b) => (compassPrioritySlot(a) ?? Infinity) - (compassPrioritySlot(b) ?? Infinity),
+    )
   },
   methods: {
     printParam,
