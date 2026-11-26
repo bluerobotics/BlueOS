@@ -61,6 +61,31 @@ async def test_v1_board_without_running_board(monkeypatch: pytest.MonkeyPatch) -
     assert await get_v1_board(monkeypatch, None) is None
 
 
+@pytest.mark.parametrize(
+    "platform, legacy_name",
+    [
+        (Platform(name="Navigator", platform_type=PlatformType.Linux), "navigator"),
+        (Platform(name="Navigator64", platform_type=PlatformType.Linux), "navigator64"),
+        (Platform(name="Argonot", platform_type=PlatformType.Linux), "argonot"),
+        (Platform(name="Manual", platform_type=PlatformType.Manual), "Manual"),
+        (Platform.SITL(), Platform.SITL().name),
+        (Platform(name="Pixhawk1", platform_type=PlatformType.Serial), "Pixhawk1"),
+        (Platform(name="Pixhawk4", platform_type=PlatformType.Serial), "Pixhawk4"),
+        (Platform(name="Pixhawk6X", platform_type=PlatformType.Serial), "Pixhawk6X"),
+        (Platform(name="Pixhawk6C", platform_type=PlatformType.Serial), "Pixhawk6C"),
+        (Platform(name="CubeOrange", platform_type=PlatformType.Serial), "CubeOrange"),
+        (Platform(name="GenericSerial", platform_type=PlatformType.Serial), "GenericSerial"),
+        (Platform(name="MatekH743", platform_type=PlatformType.Serial), "GenericSerial"),
+        (Platform(name="CubeOrangePlus", platform_type=PlatformType.Serial), "GenericSerial"),
+    ],
+)
+async def test_v1_board_uses_legacy_platform_names(
+    monkeypatch: pytest.MonkeyPatch, platform: Platform, legacy_name: str
+) -> None:
+    board = FlightController(name="Board", platform=platform)
+    assert (await get_v1_board(monkeypatch, board))["platform"] == legacy_name
+
+
 async def test_target_board_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
     available_boards = AsyncMock(return_value=[CUBE_BL, MATEK])
     monkeypatch.setattr(index, "autopilot", SimpleNamespace(current_board=MATEK, available_boards=available_boards))
@@ -110,7 +135,7 @@ async def test_v1_available_boards_keep_old_shape(client: httpx.AsyncClient, fak
         {
             "name": "MatekH743",
             "manufacturer": "ArduPilot",
-            "platform": "MatekH743",
+            "platform": "GenericSerial",
             "ardupilot_board_id": 1013,
             "path": "/dev/ttyACM1",
             "flags": [],

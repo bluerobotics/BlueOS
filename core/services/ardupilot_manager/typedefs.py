@@ -127,6 +127,36 @@ class Parameters(BaseModel):
     params: Dict[str, float]
 
 
+# Platforms used to be a string enum, these are the values that may still be on saved settings
+LEGACY_PLATFORMS = {
+    "Pixhawk1": Platform(name="Pixhawk1", platform_type=PlatformType.Serial),
+    "Pixhawk4": Platform(name="Pixhawk4", platform_type=PlatformType.Serial),
+    "Pixhawk6X": Platform(name="Pixhawk6X", platform_type=PlatformType.Serial),
+    "Pixhawk6C": Platform(name="Pixhawk6C", platform_type=PlatformType.Serial),
+    "CubeOrange": Platform(name="CubeOrange", platform_type=PlatformType.Serial),
+    "GenericSerial": Platform(name="GenericSerial", platform_type=PlatformType.Serial),
+    "navigator": Platform(name="Navigator", platform_type=PlatformType.Linux),
+    "navigator64": Platform(name="Navigator64", platform_type=PlatformType.Linux),
+    "argonot": Platform(name="Argonot", platform_type=PlatformType.Linux),
+    "Manual": Platform(name="Manual", platform_type=PlatformType.Manual),
+}
+
+
+def platform_to_legacy(platform: Platform) -> str:
+    """Name a platform like the former platform enum did, serial platforms it didn't know are "GenericSerial"."""
+    if platform.platform_type == PlatformType.SITL:
+        return platform.name
+    for legacy_name, legacy_platform in LEGACY_PLATFORMS.items():
+        if (
+            legacy_platform.platform_type == platform.platform_type
+            and legacy_platform.name.lower() == platform.name.lower()
+        ):
+            return legacy_name
+    if platform.platform_type == PlatformType.Serial:
+        return "GenericSerial"
+    return platform.name
+
+
 class FlightController(BaseModel):
     """Flight-controller board."""
 
@@ -136,6 +166,17 @@ class FlightController(BaseModel):
     ardupilot_board_id: Optional[int] = None
     path: Optional[str] = None
     flags: List[FlightControllerFlags] = []
+
+    @field_validator("platform", mode="before")
+    @classmethod
+    def accept_legacy_platform(cls: Any, value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+        if value.startswith("SITL_"):
+            return Platform(name=value, platform_type=PlatformType.SITL)
+        if value in LEGACY_PLATFORMS:
+            return LEGACY_PLATFORMS[value]
+        raise ValueError(f"Unknown platform: {value}")
 
     @property
     def type(self) -> PlatformType:
@@ -160,7 +201,7 @@ class FlightControllerV1(BaseModel):
         return cls(
             name=board.name,
             manufacturer=board.manufacturer,
-            platform=board.platform.name,
+            platform=platform_to_legacy(board.platform),
             ardupilot_board_id=board.ardupilot_board_id,
             path=board.path,
             flags=board.flags,
