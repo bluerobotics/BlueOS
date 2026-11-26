@@ -337,6 +337,7 @@ import {
 } from '@/types/autopilot'
 import { autopilot_service } from '@/types/frontend_services'
 import back_axios from '@/utils/api'
+import { sleep } from '@/utils/helper_functions'
 
 const notifier = new Notifier(autopilot_service)
 
@@ -388,6 +389,8 @@ export default Vue.extend({
       install_result_message: '',
       chosen_platform: null as (string | null),
       install_logs: [] as FirmwareInstallLog[],
+      // Stops following installs once the page is left, the backend keeps installing
+      install_stream_abort_controller: new AbortController(),
       rebootOnBoardComputer,
       requestOnBoardComputerReboot,
     }
@@ -594,6 +597,9 @@ export default Vue.extend({
     this.attachToRunningInstall()
     this.all_param_sets = await fetchParamSets().catch(() => ({}))
   },
+  beforeDestroy(): void {
+    this.install_stream_abort_controller.abort()
+  },
   methods: {
     openVehicleDocs(): void {
       window.open(this.vehicle_docs_url, '_blank', 'noopener,noreferrer')
@@ -714,36 +720,78 @@ export default Vue.extend({
 
       autopilot.setInstallingFirmware(true)
       try {
-        const response = await fetch(url, requestOptions)
-        if (!response.ok) {
-          throw new Error(await this.installHttpErrorMessage(response))
+        let response: Response
+        try {
+          response = await fetch(url, requestOptions)
+        } catch (error) {
+          // fetch rejects with a TypeError on network failures, like Chrome's net::ERR_UPLOAD_FILE_CHANGED
+          if (!(error instanceof TypeError)) {
+            this.failInstall(error.message)
+          } else if (this.upload_type === UploadType.File) {
+            this.failInstall(t`Upload fail. If the file was changed, clean the form and re-select it.`)
+          } else {
+            this.failInstall(t`Could not communicate with the autopilot manager.`)
+          }
+          return
         }
-        this.finishInstall(await readFirmwareInstallStream(response, this.appendInstallLogs))
-      } catch (error) {
-        // fetch rejects with a TypeError on network failures, like Chrome's net::ERR_UPLOAD_FILE_CHANGED
-        if (!(error instanceof TypeError)) {
-          this.failInstall(error.message)
-        } else if (this.upload_type === UploadType.File) {
-          this.failInstall(t`Upload fail. If the file was changed, clean the form and re-select it.`)
-        } else {
-          this.failInstall(t`Could not communicate with the autopilot manager.`)
+        if (!response.ok) {
+          this.failInstall(await this.installHttpErrorMessage(response))
+          return
+        }
+        try {
+          const { signal } = this.install_stream_abort_controller
+          this.finishInstall(await readFirmwareInstallStream(response, this.appendInstallLogs, signal))
+        } catch (error) {
+          // The install keeps running on the backend when the connection drops, follow it again
+          await this.followInstallAfterDisconnect()
         }
       } finally {
         autopilot.setInstallingFirmware(false)
       }
     },
+    async followInstallAfterDisconnect(): Promise<void> {
+      const { signal } = this.install_stream_abort_controller
+      for (let attempt = 0; attempt < 5 && !signal.aborted; attempt += 1) {
+        await sleep(2000)
+        const response = await fetch(`${autopilot.API_URL_V2}/install_firmware_progress`, { signal })
+          .catch(() => null)
+        // 404 means no installation is running anymore, and finished installs are not replayed
+        if (response?.status === 404) {
+          this.failInstall(
+            t`Lost connection to the autopilot manager, check the firmware version after the autopilot restarts.`,
+          )
+          return
+        }
+        if (response?.ok) {
+          // The progress stream replays the whole install log
+          this.install_logs = []
+          const logs = await readFirmwareInstallStream(response, this.appendInstallLogs, signal).catch(() => null)
+          if (logs !== null) {
+            this.finishInstall(logs)
+            return
+          }
+        } else {
+          response?.body?.cancel().catch(() => undefined)
+        }
+      }
+      if (!signal.aborted) {
+        this.failInstall(t`Could not communicate with the autopilot manager.`)
+      }
+    },
     // Re-attaches to an installation started before this page was (re)loaded
     async attachToRunningInstall(): Promise<void> {
-      const response = await fetch(`${autopilot.API_URL_V2}/install_firmware_progress`).catch(() => null)
+      const { signal } = this.install_stream_abort_controller
+      const response = await fetch(`${autopilot.API_URL_V2}/install_firmware_progress`, { signal }).catch(() => null)
       // 404 means no installation is running
       if (!response?.ok || this.install_status === InstallStatus.Installing) {
+        response?.body?.cancel().catch(() => undefined)
         return
       }
       this.install_status = InstallStatus.Installing
       this.install_logs = []
       autopilot.setInstallingFirmware(true)
       try {
-        this.finishInstall(await readFirmwareInstallStream(response, this.appendInstallLogs))
+        this.finishInstall(await readFirmwareInstallStream(response, this.appendInstallLogs, signal))
       } catch (error) {
         await this.followInstallAfterDisconnect()
       } finally {
