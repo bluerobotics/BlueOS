@@ -719,7 +719,11 @@ export default Vue.extend({
 
       return availableFirmwares(vehicle)
         .then((firmwares: Firmware[]) => {
-          const found: Firmware | undefined = firmwares.find((firmware) => firmware.name.includes('STABLE'))
+          // The backend lists the preferred platform for the board first
+          const preferred_platform = firmwares.first()?.platform
+          const found: Firmware | undefined = firmwares
+            .filter((firmware) => firmware.platform === preferred_platform)
+            .find((firmware) => firmware.name.includes('STABLE'))
           if (found === undefined) {
             return `Failed to find a stable version for vehicle (${vehicle})`
           }
