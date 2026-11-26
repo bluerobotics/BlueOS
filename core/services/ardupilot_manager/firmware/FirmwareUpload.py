@@ -8,10 +8,8 @@ from typing import Awaitable, Callable, Optional
 
 import serial
 from exceptions import FirmwareUploadFail, InvalidUploadTool, UploadToolNotFound
+from flight_controller_detector.bootloader.px4_bootloader import BOOT_COMMAND
 from loguru import logger
-
-# PROTO_BOOT followed by PROTO_EOC, from ArduPilot's bootloader protocol
-BOOTLOADER_BOOT_COMMAND = b"\x30\x20"
 
 
 class SharedActivityTracker:
@@ -139,7 +137,7 @@ class FirmwareUploader:
 
     def boot_existing_firmware(self) -> None:
         with serial.Serial(str(self._autopilot_port), self._baudrate_bootloader) as port:
-            port.write(BOOTLOADER_BOOT_COMMAND)
+            port.write(BOOT_COMMAND)
 
     async def _send_control_message(
         self,
