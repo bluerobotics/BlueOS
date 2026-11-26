@@ -1,12 +1,17 @@
+import asyncio
+import json
+from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Optional
-from unittest.mock import AsyncMock
+from typing import Any, List, Optional
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
 from autopilot_manager import AutoPilotManager
 from commonwealth.utils.Singleton import Singleton
+from exceptions import InvalidFirmwareFile
 from fastapi import APIRouter, FastAPI
+from firmware.install_job import FirmwareInstallJobManager, OutputCallback
 from pydantic import TypeAdapter
 from typedefs import FlightController, FlightControllerFlags, Platform, PlatformType
 
@@ -103,9 +108,19 @@ async def test_target_board_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(name="fake_autopilot")
-def fixture_fake_autopilot(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    fake = SimpleNamespace(current_board=MATEK, available_boards=AsyncMock(return_value=[CUBE_BL, MATEK]))
+def fixture_fake_autopilot(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
+    fake = SimpleNamespace(
+        current_board=MATEK,
+        settings=SimpleNamespace(firmware_folder=tmp_path),
+        available_boards=AsyncMock(return_value=[CUBE_BL, MATEK]),
+        firmware_manager=MagicMock(),
+        install_firmware_from_url=AsyncMock(),
+        install_firmware_from_file=AsyncMock(),
+        restore_default_firmware=AsyncMock(),
+        change_board=AsyncMock(),
+    )
     monkeypatch.setattr(index, "autopilot", fake)
+    monkeypatch.setattr(index, "install_jobs", FirmwareInstallJobManager())
     return fake
 
 
@@ -118,6 +133,17 @@ def router_client(router: APIRouter) -> httpx.AsyncClient:
 @pytest.fixture(name="client")
 def fixture_client() -> httpx.AsyncClient:
     return router_client(index.index_router_v1)
+
+
+@pytest.fixture(name="client_v2")
+def fixture_client_v2() -> httpx.AsyncClient:
+    return router_client(index_v2.index_router_v2)
+
+
+@pytest.fixture(name="install_client", params=["v1", "v2"])
+def fixture_install_client(request: pytest.FixtureRequest) -> httpx.AsyncClient:
+    """Install requests are validated the same way by the blocking v1 routes and the streaming v2 ones."""
+    return router_client(index.index_router_v1 if request.param == "v1" else index_v2.index_router_v2)
 
 
 async def test_v1_available_boards_keep_old_shape(client: httpx.AsyncClient, fake_autopilot: SimpleNamespace) -> None:
@@ -170,3 +196,123 @@ async def test_v2_available_boards(monkeypatch: pytest.MonkeyPatch, fake_autopil
         },
     ]
     fake_autopilot.available_boards.assert_awaited_once_with(True)
+
+
+def stream_lines(response: httpx.Response) -> List[List[str]]:
+    return [[entry["stream"], entry["data"]] for entry in map(json.loads, response.text.splitlines())]
+
+
+async def test_install_from_url_unknown_board(
+    install_client: httpx.AsyncClient, fake_autopilot: SimpleNamespace
+) -> None:
+    response = await install_client.post(
+        "/install_firmware_from_url", params={"url": "https://fw", "board_name": "Nope"}
+    )
+    assert response.status_code == 404
+    fake_autopilot.install_firmware_from_url.assert_not_awaited()
+
+
+async def test_install_from_file_invalid_firmware(
+    install_client: httpx.AsyncClient, fake_autopilot: SimpleNamespace
+) -> None:
+    fake_autopilot.firmware_manager.validate_firmware.side_effect = InvalidFirmwareFile("Expected board_id 1013")
+    response = await install_client.post(
+        "/install_firmware_from_file", params={"board_name": "MatekH743"}, files={"binary": ("fw.apj", b"{}")}
+    )
+    assert response.status_code == 415
+    assert not (fake_autopilot.settings.firmware_folder / "custom_firmware").exists()
+    fake_autopilot.install_firmware_from_file.assert_not_awaited()
+
+
+async def test_restore_without_default_firmware(
+    install_client: httpx.AsyncClient, fake_autopilot: SimpleNamespace
+) -> None:
+    fake_autopilot.firmware_manager.is_default_firmware_available.return_value = False
+    response = await install_client.post("/restore_default_firmware", params={"board_name": "MatekH743"})
+    assert response.status_code == 404
+    fake_autopilot.restore_default_firmware.assert_not_awaited()
+
+
+async def test_install_routes_are_locked_while_busy(
+    install_client: httpx.AsyncClient, fake_autopilot: SimpleNamespace
+) -> None:
+    with index.install_jobs.reserve():
+        responses = [
+            await install_client.post("/install_firmware_from_url", params={"url": "https://fw"}),
+            await install_client.post("/install_firmware_from_file", files={"binary": ("fw.apj", b"{}")}),
+            await install_client.post("/restore_default_firmware"),
+        ]
+    assert [response.status_code for response in responses] == [423, 423, 423]
+    assert not (fake_autopilot.settings.firmware_folder / "custom_firmware").exists()
+
+
+async def test_progress_without_running_install(client_v2: httpx.AsyncClient, fake_autopilot: SimpleNamespace) -> None:
+    assert (await client_v2.get("/install_firmware_progress")).status_code == 404
+    fake_autopilot.restore_default_firmware.assert_not_awaited()
+
+
+async def test_install_from_file_streams_job(client_v2: httpx.AsyncClient, fake_autopilot: SimpleNamespace) -> None:
+    custom_firmware = fake_autopilot.settings.firmware_folder / "custom_firmware"
+
+    async def install(firmware: Path, *_args: Any, output_callback: OutputCallback) -> None:
+        assert firmware.read_bytes() == b"{}"
+        await output_callback("stdout", "flashing")
+
+    fake_autopilot.install_firmware_from_file.side_effect = install
+    response = await client_v2.post(
+        "/install_firmware_from_file", params={"board_name": "MatekH743"}, files={"binary": ("fw.apj", b"{}")}
+    )
+    assert response.status_code == 200
+    assert stream_lines(response) == [
+        ["stdout", "Stopping autopilot"],
+        ["stdout", "flashing"],
+        ["stdout", "Autopilot restarted"],
+        ["stdout", "Cleaned up temporary firmware file"],
+        ["control", "done"],
+    ]
+    assert not custom_firmware.exists()
+
+
+async def test_progress_replays_running_install(client_v2: httpx.AsyncClient, fake_autopilot: SimpleNamespace) -> None:
+    release = asyncio.Event()
+
+    async def restore(*_args: Any, output_callback: OutputCallback) -> None:
+        await output_callback("stdout", "flashing")
+        await release.wait()
+
+    fake_autopilot.restore_default_firmware.side_effect = restore
+    install = asyncio.create_task(client_v2.post("/restore_default_firmware", params={"board_name": "MatekH743"}))
+    while index.install_jobs.running_job is None:
+        await asyncio.sleep(0.01)
+    progress = asyncio.create_task(client_v2.get("/install_firmware_progress"))
+    await asyncio.sleep(0.05)
+    release.set()
+
+    install_response, progress_response = await install, await progress
+    assert progress_response.status_code == 200
+    assert stream_lines(progress_response) == stream_lines(install_response)
+    assert stream_lines(progress_response)[:2] == [["stdout", "Stopping autopilot"], ["stdout", "flashing"]]
+    assert stream_lines(progress_response)[-1] == ["control", "done"]
+    assert (await client_v2.get("/install_firmware_progress")).status_code == 404
+
+
+async def test_v1_install_from_file_waits_for_the_job(
+    client: httpx.AsyncClient, fake_autopilot: SimpleNamespace
+) -> None:
+    custom_firmware = fake_autopilot.settings.firmware_folder / "custom_firmware"
+    response = await client.post(
+        "/install_firmware_from_file", params={"board_name": "MatekH743"}, files={"binary": ("fw.apj", b"{}")}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() is None
+    fake_autopilot.install_firmware_from_file.assert_awaited_once()
+    assert not custom_firmware.exists()
+    assert index.install_jobs.running_job is None
+
+
+async def test_v1_install_failure_is_an_http_error(client: httpx.AsyncClient, fake_autopilot: SimpleNamespace) -> None:
+    fake_autopilot.restore_default_firmware.side_effect = RuntimeError("Program CRC failed")
+    response = await client.post("/restore_default_firmware", params={"board_name": "MatekH743"})
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Error: Program CRC failed"
+    assert index.install_jobs.running_job is None
