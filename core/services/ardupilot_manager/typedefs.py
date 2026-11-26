@@ -142,6 +142,14 @@ LEGACY_PLATFORMS = {
 }
 
 
+def platform_from_legacy(value: str) -> Platform:
+    if value.startswith("SITL_"):
+        return Platform(name=value, platform_type=PlatformType.SITL)
+    if value in LEGACY_PLATFORMS:
+        return LEGACY_PLATFORMS[value]
+    raise ValueError(f"Unknown platform: {value}")
+
+
 def platform_to_legacy(platform: Platform) -> str:
     """Name a platform like the former platform enum did, serial platforms it didn't know are "GenericSerial"."""
     if platform.platform_type == PlatformType.SITL:
@@ -172,11 +180,7 @@ class FlightController(BaseModel):
     def accept_legacy_platform(cls: Any, value: Any) -> Any:
         if not isinstance(value, str):
             return value
-        if value.startswith("SITL_"):
-            return Platform(name=value, platform_type=PlatformType.SITL)
-        if value in LEGACY_PLATFORMS:
-            return LEGACY_PLATFORMS[value]
-        raise ValueError(f"Unknown platform: {value}")
+        return platform_from_legacy(value)
 
     @property
     def type(self) -> PlatformType:
@@ -190,10 +194,10 @@ class FlightControllerV1(BaseModel):
     """Flight-controller board."""
 
     name: str  # Whatever we get on the usb description
-    manufacturer: Optional[str]  # Whatever we get on the usb description
+    manufacturer: Optional[str] = None  # Whatever we get on the usb description
     platform: str  # The platform of the board according to the ardupilot's manifest.
-    ardupilot_board_id: Optional[int]
-    path: Optional[str]
+    ardupilot_board_id: Optional[int] = None
+    path: Optional[str] = None
     flags: List[FlightControllerFlags] = []
 
     @classmethod
