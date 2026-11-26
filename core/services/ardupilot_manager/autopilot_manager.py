@@ -15,6 +15,7 @@ from config import SERVICE_NAME
 from elftools.elf.elffile import ELFFile
 from exceptions import (
     AutoPilotProcessKillFail,
+    FirmwareInstallFail,
     NoDefaultFirmwareAvailable,
     NoPreferredBoardSet,
 )
@@ -38,6 +39,9 @@ from typedefs import (
     TLogMode,
     Vehicle,
 )
+
+# A probe pass runs in a thread that can't be cancelled, a serial open hanging there must not hold installs forever
+PROBE_IDLE_TIMEOUT_SECONDS = 30
 
 
 def board_matches_preferred(preferred: FlightController, detected: FlightController) -> bool:
@@ -887,6 +891,14 @@ class AutoPilotManager(metaclass=Singleton):
                 BoardDetector.invalidate_caches()
                 # Probing a port, bootloaders above all, while the uploader talks to the board can break the flash
                 with BoardDetector.pause_probing():
+                    try:
+                        async with asyncio.timeout(PROBE_IDLE_TIMEOUT_SECONDS):
+                            await BoardDetector.wait_for_idle()
+                    except TimeoutError as error:
+                        raise FirmwareInstallFail(
+                            f"A serial port probe is still running after {PROBE_IDLE_TIMEOUT_SECONDS} seconds,"
+                            " the board was not flashed."
+                        ) from error
                     await self._kill_ardupilot_locked()
                     yield
             finally:

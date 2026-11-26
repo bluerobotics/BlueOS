@@ -1,10 +1,12 @@
 import asyncio
+from functools import partial
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Iterator, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from autopilot_manager import AutoPilotManager
+from firmware.install_job import FirmwareInstallJobManager
 from flight_controller_detector.Detector import Detector
 from mavlink_proxy.Endpoint import Endpoint, EndpointType
 from mavlink_proxy.Manager import Manager
@@ -119,6 +121,44 @@ async def test_install_pauses_serial_probing_until_flashed(
     # The autopilot restart must detect the freshly flashed board again
     assert paused == {"install": True, "start": False}
     assert not Detector.is_probing_paused()
+
+
+async def test_install_waits_for_probe_in_flight(
+    manager: AutoPilotManager, lifecycle: Lifecycle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    probing_lock = asyncio.Lock()
+    monkeypatch.setattr(Detector, "_probing_lock", probing_lock)
+    await probing_lock.acquire()
+    install = asyncio.create_task(manager.install_firmware_from_file(Path("firmware"), SITL))
+    await asyncio.sleep(0.05)
+    assert Detector.is_probing_paused()
+    assert not lifecycle.calls, "the autopilot must not be stopped while a port is being probed"
+
+    probing_lock.release()
+    await install
+    assert lifecycle.calls == ["kill", "start"]
+    cast(AsyncMock, manager.firmware_manager).install_firmware_from_file.assert_awaited_once()
+
+
+async def test_install_gives_up_on_a_probe_that_never_ends(
+    manager: AutoPilotManager, lifecycle: Lifecycle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    probing_lock = asyncio.Lock()
+    monkeypatch.setattr(Detector, "_probing_lock", probing_lock)
+    monkeypatch.setattr("autopilot_manager.PROBE_IDLE_TIMEOUT_SECONDS", 0.05)
+    await probing_lock.acquire()
+
+    job = FirmwareInstallJobManager().start(partial(manager.install_firmware_from_file, Path("firmware"), SITL))
+    log = [entry async for entry in job.follow()]
+
+    assert log[-2:] == [
+        ("stderr", "Error: A serial port probe is still running after 0.05 seconds, the board was not flashed."),
+        ("control", "error"),
+    ]
+    assert lifecycle.calls == ["start"], "the autopilot must not be stopped"
+    cast(AsyncMock, manager.firmware_manager).install_firmware_from_file.assert_not_awaited()
+    assert not Detector.is_probing_paused()
+    assert not manager._lifecycle_lock.locked()
 
 
 class FakeRouterManager:
