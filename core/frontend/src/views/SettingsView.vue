@@ -243,6 +243,18 @@
                   {{ t`Manage logs and system data` }}
                 </div>
               </div>
+              <v-spacer />
+              <v-btn
+                color="primary"
+                small
+                data-testid="settings-download-logs"
+                @click="openLogDownload()"
+              >
+                <v-icon left small>
+                  mdi-folder-zip
+                </v-icon>
+                {{ t`Download logs` }}
+              </v-btn>
             </v-card-title>
             <v-divider />
             <v-card-text>
@@ -349,7 +361,7 @@
                     outlined
                     small
                     :disabled="deletion_in_progress"
-                    @click="download_mavlink_log_files"
+                    @click="openLogDownload(['telemetry', 'streamed_binlogs'])"
                   >
                     <v-icon left small>
                       mdi-download
@@ -501,6 +513,11 @@
         @confirm="onConfirmClearLogs"
       />
 
+      <log-download-dialog
+        v-model="show_log_download_dialog"
+        :initial-categories="log_download_categories"
+      />
+
       <v-dialog width="400" :value="show_reset_dialog" persistent @input="show_reset_dialog = false">
         <v-card>
           <v-card-title class="text-h6">
@@ -533,14 +550,14 @@ import Vue from 'vue'
 import SpinningLogo from '@/components/common/SpinningLogo.vue'
 import WarningDialog from '@/components/common/WarningDialog.vue'
 import ThemeCustomization from '@/components/customization/ThemeCustomization.vue'
+import LogDownloadDialog from '@/components/logs/LogDownloadDialog.vue'
 import { available_languages, resolveLocale } from '@/i18n'
-import filebrowser from '@/libs/filebrowser'
 import Notifier from '@/libs/notifier'
 import settings from '@/libs/settings'
 import { OneMoreTime } from '@/one-more-time'
 import bag from '@/store/bag'
 import commander from '@/store/commander'
-import { ShutdownType } from '@/types/commander'
+import { LogCategory, ShutdownType } from '@/types/commander'
 import { commander_service } from '@/types/frontend_services'
 import back_axios from '@/utils/api'
 import { prettifySize } from '@/utils/helper_functions'
@@ -552,6 +569,7 @@ export default Vue.extend({
   name: 'SettingsView',
 
   components: {
+    LogDownloadDialog,
     ThemeCustomization,
     SpinningLogo,
     WarningDialog,
@@ -568,6 +586,8 @@ export default Vue.extend({
       show_reset_dialog: false,
       show_reset_warning: false,
       show_log_clear_confirm: false,
+      show_log_download_dialog: false,
+      log_download_categories: undefined as LogCategory[] | undefined,
       pending_log_clear_type: null as null | 'service' | 'mavlink',
       show_error: false,
       operation_in_progress: false,
@@ -623,6 +643,10 @@ export default Vue.extend({
   },
 
   methods: {
+    openLogDownload(categories?: LogCategory[]): void {
+      this.log_download_categories = categories
+      this.show_log_download_dialog = true
+    },
     prepare_operation(description: string): void {
       this.operation_error = undefined
       this.operation_in_progress = true
@@ -644,11 +668,6 @@ export default Vue.extend({
       } finally {
         this.downloading = false
       }
-    },
-
-    async download_mavlink_log_files(): Promise<void> {
-      const folder = await filebrowser.fetchFolder('ardupilot_logs/logs')
-      await filebrowser.downloadFolder(folder)
     },
 
     async get_log_folder_size(): Promise<void> {
