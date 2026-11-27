@@ -737,12 +737,18 @@ class Extension:
         extension._save_settings(temp_settings)
         cls.temp_extension_activity[temp_tag] = (now, now)
 
-        # Tag the loaded image with the temp_tag for reference
+        # The entry must exist before the tag: the cleaner deletes temporary tags that no entry lists
         async with DockerCtx() as client:
             try:
                 await client.images.tag(image_name, f"{docker}:{temp_tag}")
             except Exception as error:
-                logger.warning(f"Failed to tag image with temp tag: {error}")
+                logger.error(f"Failed to tag uploaded image {image_name} as {docker}:{temp_tag}: {error}")
+                # Pop before the save: a failing save must not leave the activity record behind
+                cls.temp_extension_activity.pop(temp_tag, None)
+                extension._save_settings()
+                raise ExtensionPullFailed(
+                    f"Failed to tag uploaded image {image_name} as {docker}:{temp_tag}: {error}"
+                ) from error
 
         return extension
 
