@@ -76,6 +76,19 @@ def deletion_stream_response(path: Path) -> StreamingResponse:
     )
 
 
+async def refresh_filebrowser_token() -> None:
+    try:
+        # Fresh token every download so a cached JWT cannot expire mid-stream.
+        # Fail before StreamingResponse so auth errors return 502, not a broken zip.
+        await filebrowser.update_filebrowser_token()
+    except Exception as error:
+        logger.exception(f"Failed to authenticate with filebrowser: {error}")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Failed to authenticate with filebrowser: {error}",
+        ) from error
+
+
 @app.post("/command/host", status_code=status.HTTP_200_OK)
 @version(1, 0)
 async def command_host(command: str, i_know_what_i_am_doing: bool = False) -> Any:
@@ -250,16 +263,7 @@ async def download_system_logs() -> StreamingResponse:
     except Exception as error:
         logger.exception(f"Failed to prepare system logs diagnostics: {error}")
 
-    try:
-        # Fresh token every download so a cached JWT cannot expire mid-stream.
-        # Fail before StreamingResponse so auth errors return 502, not a broken zip.
-        await filebrowser.update_filebrowser_token()
-    except Exception as error:
-        logger.exception(f"Failed to authenticate with filebrowser: {error}")
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Failed to authenticate with filebrowser: {error}",
-        ) from error
+    await refresh_filebrowser_token()
 
     filename = time.strftime("blueos-system-logs-%Y%m%d-%H%M%S.zip", time.gmtime())
     return StreamingResponse(
