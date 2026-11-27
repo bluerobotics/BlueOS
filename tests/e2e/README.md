@@ -37,13 +37,13 @@ Build the core image from this checkout and point the tests to it:
 docker build --platform linux/amd64 \
   --build-arg GIT_DESCRIBE_TAGS=$(git describe --tags --long --always) \
   --build-arg VITE_APP_GIT_DESCRIBE=$(git describe --long --always --dirty --all) \
-  --tag blueos-core:dev --file core/Dockerfile core
+  --tag local/blueos-core:dev --file core/Dockerfile core
 ```
 
 Run it from the repository root. Then set it in `tests/e2e/.env`:
 
 ```
-E2E_CORE_IMAGE=blueos-core:dev
+E2E_CORE_IMAGE=local/blueos-core:dev
 ```
 
 ## Run the VM only
