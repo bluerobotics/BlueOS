@@ -1,14 +1,42 @@
 import contextlib
+from typing import TypedDict
 
 from blueos.cable_guy import CableGuy
+from blueos.helper import Helper
 from blueos.http import request
 from utils.retry import wait_until
+
+
+# Mirrors core/services/versionchooser/utils/chooser.py
+class LocalVersion(TypedDict):
+    repository: str
+    tag: str
+    last_modified: str
+    sha: str
+    parent_sha: str | None
+
+
+# Mirrors TagMetadata in core/services/versionchooser/utils/dockerhub.py
+class RemoteVersion(TypedDict):
+    repository: str
+    image: str
+    tag: str
+    last_modified: str
+    sha: str | None
+    digest: str
+
+
+class AvailableVersions(TypedDict):
+    local: list[LocalVersion]
+    remote: list[RemoteVersion]
+    error: str | None
 
 
 class BlueOS:
     def __init__(self, base_url: str) -> None:
         self.base_url = base_url
         self.cable_guy = CableGuy(base_url)
+        self.helper = Helper(base_url)
 
     def wait_ready(self, timeout: float = 600) -> None:
         wait_until(self.version, timeout, errors=(OSError, RuntimeError), description=f"BlueOS at {self.base_url}")
@@ -16,6 +44,12 @@ class BlueOS:
     def version(self) -> dict[str, str]:
         version: dict[str, str] = request("GET", f"{self.base_url}/version-chooser/v1.0/version/current")
         return version
+
+    def available_versions(self, repository: str) -> AvailableVersions:
+        versions: AvailableVersions = request(
+            "GET", f"{self.base_url}/version-chooser/v1.0/version/available/{repository}"
+        )
+        return versions
 
     def restart(self) -> None:
         """Restarts the core like the UI does, returns once it is back"""
