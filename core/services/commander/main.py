@@ -6,7 +6,7 @@ import subprocess
 import time
 from enum import Enum
 from pathlib import Path
-from typing import Any, AsyncGenerator
+from typing import Any, AsyncGenerator, Awaitable
 
 import appdirs
 import uvicorn
@@ -18,14 +18,17 @@ from commonwealth.utils.streaming import streamer
 from fastapi import FastAPI, HTTPException, status
 from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi_versioning import VersionedFastAPI, version
-from filebrowser.filebrowser import filebrowser
+from filebrowser.filebrowser import FilebrowserDownload, filebrowser
 from loguru import logger
+from starlette.background import BackgroundTask
 
 from dump_host_logs import prepare_system_logs
 
 SERVICE_NAME = "commander"
 LOG_FOLDER_PATH = os.environ.get("BLUEOS_LOG_FOLDER_PATH", "/var/logs/blueos")
 MAVLINK_LOG_FOLDER_PATH = os.environ.get("BLUEOS_MAVLINK_LOG_FOLDER_PATH", "/shortcuts/ardupilot_logs/logs/")
+# Stops nginx from spooling multi-GB downloads to disk when the client is slower than the source
+NO_BUFFERING_HEADERS = {"X-Accel-Buffering": "no"}
 
 logging.basicConfig(handlers=[InterceptHandler()], level=0)
 init_logger(SERVICE_NAME)
@@ -87,6 +90,23 @@ async def refresh_filebrowser_token() -> None:
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Failed to authenticate with filebrowser: {error}",
         ) from error
+
+
+async def checked_download(request: Awaitable[FilebrowserDownload]) -> FilebrowserDownload:
+    try:
+        return await request
+    except Exception as error:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(error)) from error
+
+
+def zip_stream_response(download: FilebrowserDownload, filename: str) -> StreamingResponse:
+    return StreamingResponse(
+        download.body(),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', **NO_BUFFERING_HEADERS},
+        # Closes the upstream connection even if the client leaves before the body is iterated
+        background=BackgroundTask(download.close),
+    )
 
 
 @app.post("/command/host", status_code=status.HTTP_200_OK)
@@ -265,12 +285,8 @@ async def download_system_logs() -> StreamingResponse:
 
     await refresh_filebrowser_token()
 
-    filename = time.strftime("blueos-system-logs-%Y%m%d-%H%M%S.zip", time.gmtime())
-    return StreamingResponse(
-        filebrowser.download_folder("system_root/var/logs/blueos"),
-        media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+    download = await checked_download(filebrowser.open_folder_zip("system_root/var/logs/blueos"))
+    return zip_stream_response(download, time.strftime("blueos-system-logs-%Y%m%d-%H%M%S.zip", time.gmtime()))
 
 
 @app.get("/services/check_mavlink_log_folder_size", status_code=status.HTTP_200_OK)
