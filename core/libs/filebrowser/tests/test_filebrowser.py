@@ -2,6 +2,7 @@ import asyncio
 import sys
 from pathlib import Path
 from typing import List, Tuple
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
 from aiohttp import web
@@ -16,6 +17,19 @@ def test_folder_zip_relative_url() -> None:
     url = Filebrowser().folder_zip_relative_url("system_root/var/logs/blueos/")
 
     assert url == f"{FILEBROWSER_URL}/raw/system_root/var/logs/blueos/?algo=zip"
+
+
+def test_files_zip_relative_url_survives_filebrowser_decoding() -> None:
+    paths = ["ardupilot_logs/logs/a,b.tlog", "/system_root/var/logs/blueos/x+y %.log"]
+
+    url = urlsplit(Filebrowser().files_zip_relative_url(paths))
+
+    assert url.path == "/api/raw/"
+    query = parse_qs(url.query)
+    assert query["algo"] == ["zip"]
+    # Same decoding as filebrowser: query string decode, split on ',', then unescape each name
+    names = [unquote(name) for name in query["files"][0].split(",")]
+    assert names == ["ardupilot_logs/logs/a,b.tlog", "system_root/var/logs/blueos/x+y %.log"]
 
 
 async def download_from(status: int, body: bytes) -> Tuple[bytes, List[str], bool]:
