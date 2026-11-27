@@ -341,7 +341,7 @@
                         {{ t`MAVLink Logs` }}
                       </div>
                       <div class="text-caption text--secondary">
-                        {{ t`Autopilot flight logs` }}
+                        {{ t`Telemetry recorded by BlueOS` }}
                         <v-chip
                           v-if="mavlink_log_folder_size"
                           x-small
@@ -621,7 +621,7 @@ export default Vue.extend({
     },
     log_clear_confirm_message(): string {
       if (this.pending_log_clear_type === 'mavlink') {
-        return 'All MAVLink (autopilot flight) logs will be permanently deleted. This action cannot be undone.'
+        return 'All MAVLink telemetry logs will be permanently deleted. This action cannot be undone.'
       }
       return 'All BlueOS service logs will be permanently deleted. This action cannot be undone.'
     },
