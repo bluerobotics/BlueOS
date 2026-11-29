@@ -1097,6 +1097,17 @@ def test_network_manager_conf_with_a_single_quote_is_passed_through_verbatim() -
     )
 
 
+def test_network_manager_conf_with_a_percent_sign_is_passed_through_verbatim() -> None:
+    changed, commands = configure_network_manager_on("[main]\nplugins=ifupdown,keyfile\n\n[device]\nwifi.foo=100%\n")
+
+    assert changed
+    assert written_content(commands) == (
+        "[main]\nplugins=ifupdown,keyfile\ndns=none\n\n"
+        "[device]\nwifi.foo=100%\n\n"
+        "[keyfile]\nunmanaged-devices=interface-name:eth0;interface-name:usb0\n\n"
+    )
+
+
 # NetworkManager keys are case-sensitive, so a miscased key is ignored by NM and left alone here (existing behavior).
 def test_network_manager_conf_keys_are_case_sensitive_for_the_migration() -> None:
     changed, commands = configure_network_manager_on(

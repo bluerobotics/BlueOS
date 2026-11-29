@@ -769,7 +769,7 @@ def configure_network_manager() -> bool:
     logger.info("Configuring NetworkManager settings...")
     file_path = "/etc/NetworkManager/NetworkManager.conf"
 
-    config = configparser.ConfigParser()
+    config = configparser.ConfigParser(interpolation=None)
 
     # Try to read existing file
     result = run_command(f"test -f {file_path} && cat {file_path}", check=False)
