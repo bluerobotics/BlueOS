@@ -3,7 +3,7 @@ import pathlib
 import sys
 from dataclasses import asdict
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, AsyncIterator, Dict, List, Optional, Tuple, Union
 
 import aiodocker
 import aiohttp
@@ -83,11 +83,11 @@ class VersionChooser:
         }
         return web.json_response(output)
 
-    async def load(self, data: bytes) -> web.Response:
+    async def load(self, data: AsyncIterator[bytes]) -> web.Response:
         """Load a docker image file.
 
         Args:
-            data (bytes): Tar file from `docker save` output
+            data (AsyncIterator[bytes]): Chunks of the tar file from `docker save` output
 
         Returns:
             web.Response:
