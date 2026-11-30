@@ -69,6 +69,9 @@ Here is an example of how to use the interactive prompt:
 >>> from blueos.core import BlueOS
 >>> BlueOS(target.base_url).version()
 >>> print(target.shell("sudo docker ps"))
+>>> from features.network import Router, WifiNetwork
+>>> with target.feature(Router).access_point(WifiNetwork("MyWifi", "12345678"), channel=6):
+...     input("broadcasting MyWifi, press enter to stop it")
 ```
 
 Changes made inside the VM are lost when it stops.
