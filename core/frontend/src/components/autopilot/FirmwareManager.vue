@@ -788,18 +788,13 @@ export default Vue.extend({
       this.install_logs.push(...logs.filter((log) => log.stream !== 'control'))
     },
     finishInstall(logs: FirmwareInstallLog[]): void {
-      const result = firmwareInstallResult(logs)
-      const last_error = lastFirmwareInstallError(logs)
-      // Backends without a final control line: the re-plug message is not an error,
-      // but is thrown to stderr to get user's attention
-      const legacy_success = result === null && last_error?.includes('re-plug the USB connector')
-      if (result === 'done' || legacy_success) {
+      if (firmwareInstallResult(logs) === 'done') {
         this.install_status = InstallStatus.Succeeded
         this.install_result_message = t`Successfully installed new firmware`
         autopilot_data.reset()
         return
       }
-      this.failInstall(last_error ?? t`Firmware installation did not complete.`)
+      this.failInstall(lastFirmwareInstallError(logs) ?? t`Firmware installation did not complete.`)
     },
     failInstall(reason: string): void {
       this.install_status = InstallStatus.Failed
