@@ -213,15 +213,15 @@ async def test_detect_serial_board_follows_the_port(monkeypatch: pytest.MonkeyPa
 
 
 async def test_detect_serial_board_skips_ports_without_board(monkeypatch: pytest.MonkeyPatch) -> None:
-    arduino = fake_port("/dev/ttyACM0")
-    vars(arduino).update(
-        vid=0x2341,
-        product="Arduino Uno",
-        manufacturer="Arduino (www.arduino.cc)",
+    silent = fake_port("/dev/ttyACM0")
+    vars(silent).update(
+        vid=0x1209,
+        product="MatekH743",
+        manufacturer="ArduPilot",
         serial_number="A",
         usb_device_path="/sys/devices/usb1/1-2",
     )
-    ports = [arduino, fake_port("/dev/ttyACM1")]
+    ports = [silent, fake_port("/dev/ttyACM1")]
     probed: List[str] = []
 
     async def get_board_id(device: str) -> Optional[int]:
