@@ -90,6 +90,7 @@ class FirmwareInstaller:
             firm_board = BoardType(firm_decoder.fwversion.board_type)
             firm_sub_board = BoardSubType(firm_decoder.fwversion.board_subtype)
             current_decoder_platform = get_correspondent_decoder_platform(platform)
+            logger.debug(f"ELF board: {firm_board}, sub board: {firm_sub_board}, expected: {current_decoder_platform}")
             if current_decoder_platform not in [firm_board, firm_sub_board]:
                 raise InvalidFirmwareFile(
                     (
