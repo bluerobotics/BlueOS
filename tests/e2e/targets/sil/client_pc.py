@@ -46,7 +46,7 @@ class SilClientPcDriver(ClientPc):
 
     def http_get(self, url: str) -> str:
         # The tests run outside the VM, so the request must come from inside the client PC container
-        return self._run(f"curl -sS --fail {shlex.quote(url)}")
+        return self._run(f"curl -sS --fail --max-time 30 {shlex.quote(url)}")
 
     def scan_wifi(self) -> list[str]:
         logger.info("scanning wifi from the client PC")
