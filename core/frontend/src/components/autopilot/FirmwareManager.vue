@@ -672,13 +672,13 @@ export default Vue.extend({
           url: this.chosen_firmware_url?.toString() ?? '',
           board_name: this.target_board?.platform.name ?? '',
         })
-        url = `${autopilot.API_URL}/install_firmware_from_url?${params}`
+        url = `${autopilot.API_URL_V2}/install_firmware_from_url?${params}`
       } else if (this.upload_type === UploadType.Restore) {
         // Populate request with data for restore install
         const params = new URLSearchParams({
           board_name: this.target_board?.platform.name ?? '',
         })
-        url = `${autopilot.API_URL}/restore_default_firmware?${params}`
+        url = `${autopilot.API_URL_V2}/restore_default_firmware?${params}`
       } else {
         // Populate request with data for file install
         if (!this.firmware_file) {
@@ -691,7 +691,7 @@ export default Vue.extend({
         const params = new URLSearchParams({
           board_name: this.target_board?.platform.name ?? '',
         })
-        url = `${autopilot.API_URL}/install_firmware_from_file?${params}`
+        url = `${autopilot.API_URL_V2}/install_firmware_from_file?${params}`
         requestOptions = {
           method: 'POST',
           body: form_data,
@@ -731,7 +731,7 @@ export default Vue.extend({
     async followInstallAfterDisconnect(): Promise<void> {
       for (let attempt = 0; attempt < 5; attempt += 1) {
         await sleep(2000)
-        const response = await fetch(`${autopilot.API_URL}/install_firmware_progress`).catch(() => null)
+        const response = await fetch(`${autopilot.API_URL_V2}/install_firmware_progress`).catch(() => null)
         // 404 means no installation is running anymore, and finished installs are not replayed
         if (response?.status === 404) {
           this.failInstall(
@@ -755,7 +755,7 @@ export default Vue.extend({
     },
     // Re-attaches to an installation started before this page was (re)loaded
     async attachToRunningInstall(): Promise<void> {
-      const response = await fetch(`${autopilot.API_URL}/install_firmware_progress`).catch(() => null)
+      const response = await fetch(`${autopilot.API_URL_V2}/install_firmware_progress`).catch(() => null)
       // 404 means no installation is running
       if (!response?.ok || this.install_status === InstallStatus.Installing) {
         response?.body?.cancel().catch(() => undefined)
