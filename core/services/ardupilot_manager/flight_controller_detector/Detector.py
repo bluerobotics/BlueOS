@@ -179,7 +179,8 @@ class Detector:
             manufacturer=port.manufacturer,
             platform=Platform(name=serial_platform_name(port.product), platform_type=PlatformType.Serial),
             path=port.device,
-            ardupilot_board_id=board_id,
+            # PX4 reports its USB PID as board_version, which leaves no ArduPilot board id in the upper 16 bits
+            ardupilot_board_id=board_id or None,
             flags=[FlightControllerFlags.is_bootloader] if is_bootloader else [],
         )
 
