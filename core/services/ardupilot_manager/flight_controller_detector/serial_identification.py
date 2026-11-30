@@ -18,7 +18,7 @@ AUTOPILOT_USB_VIDS = {
 
 # Identifiers BlueOS used before boards were identified by their ArduPilot board id
 LEGACY_PRODUCTS = ["Pixhawk1", "FMU v2.x", "FMU v3.x", "Pixhawk4", "FMU v5.x", "FMU v6X.x", "FMU v6C.x", "CubeOrange"]
-LEGACY_MANUFACTURERS = ["ArduPilot", "Arduino", "3D Robotics", "Hex/ProfiCNC", "Holybro", "CubePilot"]
+LEGACY_MANUFACTURERS = ["ArduPilot", "3D Robotics", "Hex/ProfiCNC", "Holybro", "CubePilot"]
 
 # PX4 firmware and bootloaders report the FMU version instead of the ArduPilot platform name
 PX4_PRODUCT_PLATFORMS = {

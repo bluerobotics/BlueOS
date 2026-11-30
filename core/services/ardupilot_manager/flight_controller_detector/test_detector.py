@@ -88,6 +88,14 @@ async def test_unrelated_usb_devices_are_not_probed(probes: FakeProbes) -> None:
     probes.ports = [
         FakePort("/dev/ttyUSB0", product="FT232R USB UART", manufacturer="FTDI", vid=0x0403, pid=0x6001),
         FakePort(
+            "/dev/ttyACM1",
+            product="Arduino Uno",
+            manufacturer="Arduino (www.arduino.cc)",
+            vid=0x2341,
+            pid=0x0043,
+            usb_device_path="/sys/devices/usb1/1-3",
+        ),
+        FakePort(
             "/dev/ttyACM0",
             product="CUAV CAN Babel",
             manufacturer="CUAV",
@@ -331,8 +339,7 @@ def age_ports() -> None:
 
 
 async def test_ports_without_board_are_not_probed_again(probes: FakeProbes) -> None:
-    port = FakePort("/dev/ttyACM0", product="Arduino Uno", manufacturer="Arduino (www.arduino.cc)", vid=0x2341)
-    probes.ports = [port]
+    probes.ports = [FakePort("/dev/ttyACM0", product="CubeOrange")]
     assert not await redetect()
     age_ports()
     assert not await redetect()
