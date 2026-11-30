@@ -1,11 +1,11 @@
 // Tests for the BlueOS Parameters page. They write SERVO_RATE and LOG_BITMASK on the vehicle and restore them.
 // How to run: BLUEOS_URL=http://<ip> bun --cwd e2e e2e parameters.spec.ts
-import { Locator, Page } from '@playwright/test'
+import { Page } from '@playwright/test'
 
 import {
   LOAD_TIMEOUT, parameterRow, parameterValue, readParameter, searchParameter, waitParameters,
 } from '@/fixtures/parameters'
-import { openSelect } from '@/fixtures/ui'
+import { openSelect, setChecked } from '@/fixtures/ui'
 import { expect, test } from '@/fixtures/vehicle'
 
 // Set by a scenario after it writes on the vehicle, so a failure still puts the original value back
@@ -34,13 +34,6 @@ async function reloadAndSearch(page: Page, search: string): Promise<void> {
   await page.reload()
   await waitParameters(page)
   await searchParameter(page, search)
-}
-
-// Vuetify draws its ripple over the checkbox input, so the click has to go through it
-async function setChecked(checkbox: Locator, checked: boolean): Promise<void> {
-  // A forced click does not wait for the editor to finish opening
-  await (await checkbox.elementHandle())?.waitForElementState('stable')
-  await checkbox.setChecked(checked, { force: true })
 }
 
 // Writes a number through the editor, bitmasks and options go through Custom

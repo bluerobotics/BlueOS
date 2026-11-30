@@ -11,6 +11,13 @@ export async function openSelect(page: Page, testId: string): Promise<Locator> {
   return menu
 }
 
+// Vuetify draws its ripple over the checkbox input, so the click has to go through it
+export async function setChecked(checkbox: Locator, checked: boolean): Promise<void> {
+  // A forced click does not wait for the editor to finish opening
+  await (await checkbox.elementHandle())?.waitForElementState('stable')
+  await checkbox.setChecked(checked, { force: true })
+}
+
 // Escape only reaches a dialog when something in it has the focus
 export async function closeDialog(page: Page, opened: Locator, title: string): Promise<void> {
   await opened.getByTestId(title).click()
