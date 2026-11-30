@@ -27,8 +27,8 @@ FROM base AS install-services-and-libs
 
 RUN apt update && apt install -y --no-install-recommends g++
 
-# UV installation
-ADD https://astral.sh/uv/install.sh /uv-installer.sh
+# UV installation. Pinned: uv writes its version into the virtualenv (pyvenv.cfg), so a new release changes that layer.
+ADD https://astral.sh/uv/0.13.10/install.sh /uv-installer.sh
 RUN sh /uv-installer.sh && rm /uv-installer.sh
 ENV PATH="/root/.local/bin/:$PATH"
 
