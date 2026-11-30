@@ -6,6 +6,7 @@ End-to-end tests that run a full BlueOS (bootstrap + core) in different targets 
 
 - `docker`, `qemu-system-x86_64`, `ssh`, `sshpass`
 - `uv`
+- Chromium for the browser scenarios, installed with `uv run playwright install chromium`
 - `/dev/kvm` (without it the VM runs, but very slowly)
 
 ## Release branches
