@@ -207,7 +207,7 @@ export async function installFirmwareFromUrl(
 ): Promise<void> {
   const response: AxiosResponse<string> = await back_axios({
     method: 'post',
-    url: `${autopilot.API_URL}/install_firmware_from_url`,
+    url: `${autopilot.API_URL_V2}/install_firmware_from_url`,
     // Flashing a serial board alone can take up to 180 s, then the autopilot is restarted
     timeout: 300000,
     // The response is NDJSON, which must not go through axios' JSON parsing

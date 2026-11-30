@@ -157,6 +157,89 @@ def stream_install_job(job: FirmwareInstallJob) -> StreamingResponse:
     )
 
 
+async def wait_install_job(job: FirmwareInstallJob) -> None:
+    """Wait for the job to finish, raising its errors as HTTP 500 like the blocking v1 install routes always did."""
+    log = [entry async for entry in job.follow()]
+    if log[-1] != ("control", "done"):
+        errors = [line for stream, line in log if stream == "stderr"]
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="\n".join(errors) or "Firmware install failed."
+        )
+
+
+async def start_install_from_url(
+    url: str,
+    board_name: Optional[str],
+    make_default: bool,
+    parameters: Optional[Parameters],
+    auto_switch_board: bool,
+) -> FirmwareInstallJob:
+    with install_job_slot():
+        board = await install_target_board(board_name)
+
+        async def switch_board(output_callback: OutputCallback) -> None:
+            current = autopilot.current_board
+            if not auto_switch_board or current is None or FlightControllerFlags.is_bootloader in board.flags:
+                return
+            # The flashed build can rename the board it runs on (e.g. "MatekH743" -> "MatekH743-bdshot"), the
+            # restart already picked it up under its new name
+            if is_same_hardware(board, current):
+                autopilot.set_preferred_board(current)
+                return
+            # In some cases user might install a firmware that implies in a board change but this is not reflected,
+            # so if the board is different from the current one, we change it.
+            if current.name != board.name:
+                # Switch to the board as detected after the flash, which may have been renamed by the new build
+                detected_boards = await autopilot.available_boards()
+                target = next(
+                    (detected for detected in detected_boards if board_matches_preferred(board, detected)),
+                    next((detected for detected in detected_boards if is_same_hardware(board, detected)), board),
+                )
+                await autopilot.change_board(target)
+                await output_callback("stdout", f"Switched to board {target.name}")
+
+        return install_jobs.start(
+            partial(autopilot.install_firmware_from_url, url, board, make_default, parameters),
+            post_success_steps=[switch_board],
+        )
+
+
+async def start_install_from_file(
+    binary: UploadFile, board_name: Optional[str], parameters: Optional[Parameters]
+) -> FirmwareInstallJob:
+    with install_job_slot():
+        custom_firmware = Path.joinpath(autopilot.settings.firmware_folder, "custom_firmware")
+
+        async def remove_custom_firmware(output_callback: OutputCallback) -> None:
+            custom_firmware.unlink(missing_ok=True)
+            await output_callback("stdout", "Cleaned up temporary firmware file")
+
+        try:
+            try:
+                with open(custom_firmware, "wb") as buffer:
+                    shutil.copyfileobj(binary.file, buffer)
+            finally:
+                binary.file.close()
+
+            board = await install_target_board(board_name)
+            autopilot.firmware_manager.validate_firmware(custom_firmware, board)
+            return install_jobs.start(
+                partial(autopilot.install_firmware_from_file, custom_firmware, board, parameters),
+                cleanup_steps=[remove_custom_firmware],
+            )
+        except BaseException:
+            custom_firmware.unlink(missing_ok=True)
+            raise
+
+
+async def start_restore_default_firmware(board_name: Optional[str]) -> FirmwareInstallJob:
+    with install_job_slot():
+        board = await install_target_board(board_name)
+        if not autopilot.firmware_manager.is_default_firmware_available(board.platform):
+            raise NoDefaultFirmwareAvailable(f"Default firmware not available for '{board.name}'.")
+        return install_jobs.start(partial(autopilot.restore_default_firmware, board))
+
+
 @index_router_v1.put("/serials", status_code=status.HTTP_200_OK)
 @index_to_http_exception
 def update_serials(serials: List[Serial] = Body(...)) -> Any:
@@ -247,35 +330,7 @@ async def install_firmware_from_url(
     parameters: Optional[Parameters] = None,
     auto_switch_board: bool = True,
 ) -> Any:
-    with install_job_slot():
-        board = await install_target_board(board_name)
-
-        async def switch_board(output_callback: OutputCallback) -> None:
-            current = autopilot.current_board
-            if not auto_switch_board or current is None or FlightControllerFlags.is_bootloader in board.flags:
-                return
-            # The flashed build can rename the board it runs on (e.g. "MatekH743" -> "MatekH743-bdshot"), the
-            # restart already picked it up under its new name
-            if is_same_hardware(board, current):
-                autopilot.set_preferred_board(current)
-                return
-            # In some cases user might install a firmware that implies in a board change but this is not reflected,
-            # so if the board is different from the current one, we change it.
-            if current.name != board.name:
-                # Switch to the board as detected after the flash, which may have been renamed by the new build
-                detected_boards = await autopilot.available_boards()
-                target = next(
-                    (detected for detected in detected_boards if board_matches_preferred(board, detected)),
-                    next((detected for detected in detected_boards if is_same_hardware(board, detected)), board),
-                )
-                await autopilot.change_board(target)
-                await output_callback("stdout", f"Switched to board {target.name}")
-
-        job = install_jobs.start(
-            partial(autopilot.install_firmware_from_url, url, board, make_default, parameters),
-            post_success_steps=[switch_board],
-        )
-    return stream_install_job(job)
+    await wait_install_job(await start_install_from_url(url, board_name, make_default, parameters, auto_switch_board))
 
 
 @index_router_v1.post("/install_firmware_from_file", summary="Install firmware from user file.")
@@ -285,30 +340,7 @@ async def install_firmware_from_file(
     board_name: Optional[str] = None,
     parameters: Optional[Parameters] = None,
 ) -> Any:
-    with install_job_slot():
-        custom_firmware = Path.joinpath(autopilot.settings.firmware_folder, "custom_firmware")
-
-        async def remove_custom_firmware(output_callback: OutputCallback) -> None:
-            custom_firmware.unlink(missing_ok=True)
-            await output_callback("stdout", "Cleaned up temporary firmware file")
-
-        try:
-            try:
-                with open(custom_firmware, "wb") as buffer:
-                    shutil.copyfileobj(binary.file, buffer)
-            finally:
-                binary.file.close()
-
-            board = await install_target_board(board_name)
-            autopilot.firmware_manager.validate_firmware(custom_firmware, board)
-            job = install_jobs.start(
-                partial(autopilot.install_firmware_from_file, custom_firmware, board, parameters),
-                cleanup_steps=[remove_custom_firmware],
-            )
-        except BaseException:
-            custom_firmware.unlink(missing_ok=True)
-            raise
-    return stream_install_job(job)
+    await wait_install_job(await start_install_from_file(binary, board_name, parameters))
 
 
 @index_router_v1.get(
@@ -385,25 +417,7 @@ async def stop() -> Any:
 @index_router_v1.post("/restore_default_firmware", summary="Restore default firmware.")
 @index_to_http_exception
 async def restore_default_firmware(board_name: Optional[str] = None) -> Any:
-    with install_job_slot():
-        board = await install_target_board(board_name)
-        if not autopilot.firmware_manager.is_default_firmware_available(board.platform):
-            raise NoDefaultFirmwareAvailable(f"Default firmware not available for '{board.name}'.")
-        job = install_jobs.start(partial(autopilot.restore_default_firmware, board))
-    return stream_install_job(job)
-
-
-@index_router_v1.get("/install_firmware_progress", summary="Follow the firmware install currently running.")
-@index_to_http_exception
-async def install_firmware_progress() -> Any:
-    """Stream the log of the running firmware install from its start, ending with its final control line.
-
-    Finished installs are not replayed, so a client never mistakes an old result for a live install.
-    """
-    job = install_jobs.running_job
-    if job is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No firmware install running.")
-    return stream_install_job(job)
+    await wait_install_job(await start_restore_default_firmware(board_name))
 
 
 @index_router_v1.get(
