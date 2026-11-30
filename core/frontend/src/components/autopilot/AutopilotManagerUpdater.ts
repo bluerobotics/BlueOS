@@ -37,32 +37,48 @@ export function lastFirmwareInstallError(logs: FirmwareInstallLog[]): string | u
   return logs.filter((log) => log.stream === 'stderr').last()?.data
 }
 
+// Aborting `signal` only stops reading, the install keeps running on the backend
 export async function readFirmwareInstallStream(
   response: Response,
   on_logs: (logs: FirmwareInstallLog[]) => void,
+  signal?: AbortSignal,
 ): Promise<FirmwareInstallLog[]> {
   const reader = response.body?.getReader()
   if (!reader) {
     throw new Error('No response body')
   }
+  function cancel(): void {
+    reader?.cancel().catch(() => undefined)
+  }
+  if (signal?.aborted) {
+    cancel()
+  }
+  signal?.addEventListener('abort', cancel)
   const decoder = new TextDecoder()
   const all_logs: FirmwareInstallLog[] = []
   let buffer = ''
-  // eslint-disable-next-line no-constant-condition
-  while (true) {
-    const { done, value } = await reader.read()
-    buffer += done ? decoder.decode() : decoder.decode(value, { stream: true })
-    const lines = buffer.split('\n')
-    // Keep the last incomplete line in the buffer until the stream ends
-    buffer = done ? '' : lines.pop() ?? ''
-    const logs = parseFirmwareInstallLines(lines)
-    if (logs.length > 0) {
-      all_logs.push(...logs)
-      on_logs(logs)
+  try {
+    // eslint-disable-next-line no-constant-condition
+    while (true) {
+      const { done, value } = await reader.read()
+      if (signal?.aborted) {
+        throw new Error('Stopped reading the firmware install stream')
+      }
+      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      // Keep the last incomplete line in the buffer until the stream ends
+      buffer = done ? '' : lines.pop() ?? ''
+      const logs = parseFirmwareInstallLines(lines)
+      if (logs.length > 0) {
+        all_logs.push(...logs)
+        on_logs(logs)
+      }
+      if (done) {
+        return all_logs
+      }
     }
-    if (done) {
-      return all_logs
-    }
+  } finally {
+    signal?.removeEventListener('abort', cancel)
   }
 }
 
