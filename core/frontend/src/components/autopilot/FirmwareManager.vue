@@ -389,6 +389,8 @@ export default Vue.extend({
       install_result_message: '',
       chosen_platform: null as (string | null),
       install_logs: [] as FirmwareInstallLog[],
+      // Stops following installs once the page is left, the backend keeps installing
+      install_stream_abort_controller: new AbortController(),
       rebootOnBoardComputer,
       requestOnBoardComputerReboot,
     }
@@ -588,6 +590,9 @@ export default Vue.extend({
     this.attachToRunningInstall()
     this.all_param_sets = await fetchParamSets().catch(() => ({}))
   },
+  beforeDestroy(): void {
+    this.install_stream_abort_controller.abort()
+  },
   methods: {
     openVehicleDocs(): void {
       window.open(this.vehicle_docs_url, '_blank', 'noopener,noreferrer')
@@ -721,7 +726,8 @@ export default Vue.extend({
           return
         }
         try {
-          this.finishInstall(await readFirmwareInstallStream(response, this.appendInstallLogs))
+          const { signal } = this.install_stream_abort_controller
+          this.finishInstall(await readFirmwareInstallStream(response, this.appendInstallLogs, signal))
         } catch (error) {
           // The install keeps running on the backend when the connection drops, follow it again
           await this.followInstallAfterDisconnect()
@@ -731,9 +737,11 @@ export default Vue.extend({
       }
     },
     async followInstallAfterDisconnect(): Promise<void> {
-      for (let attempt = 0; attempt < 5; attempt += 1) {
+      const { signal } = this.install_stream_abort_controller
+      for (let attempt = 0; attempt < 5 && !signal.aborted; attempt += 1) {
         await sleep(2000)
-        const response = await fetch(`${autopilot.API_URL_V2}/install_firmware_progress`).catch(() => null)
+        const response = await fetch(`${autopilot.API_URL_V2}/install_firmware_progress`, { signal })
+          .catch(() => null)
         // 404 means no installation is running anymore, and finished installs are not replayed
         if (response?.status === 404) {
           this.failInstall(
@@ -744,7 +752,7 @@ export default Vue.extend({
         if (response?.ok) {
           // The progress stream replays the whole install log
           this.install_logs = []
-          const logs = await readFirmwareInstallStream(response, this.appendInstallLogs).catch(() => null)
+          const logs = await readFirmwareInstallStream(response, this.appendInstallLogs, signal).catch(() => null)
           if (logs !== null) {
             this.finishInstall(logs)
             return
@@ -753,11 +761,14 @@ export default Vue.extend({
           response?.body?.cancel().catch(() => undefined)
         }
       }
-      this.failInstall(t`Could not communicate with the autopilot manager.`)
+      if (!signal.aborted) {
+        this.failInstall(t`Could not communicate with the autopilot manager.`)
+      }
     },
     // Re-attaches to an installation started before this page was (re)loaded
     async attachToRunningInstall(): Promise<void> {
-      const response = await fetch(`${autopilot.API_URL_V2}/install_firmware_progress`).catch(() => null)
+      const { signal } = this.install_stream_abort_controller
+      const response = await fetch(`${autopilot.API_URL_V2}/install_firmware_progress`, { signal }).catch(() => null)
       // 404 means no installation is running
       if (!response?.ok || this.install_status === InstallStatus.Installing) {
         response?.body?.cancel().catch(() => undefined)
@@ -767,7 +778,7 @@ export default Vue.extend({
       this.install_logs = []
       autopilot.setInstallingFirmware(true)
       try {
-        this.finishInstall(await readFirmwareInstallStream(response, this.appendInstallLogs))
+        this.finishInstall(await readFirmwareInstallStream(response, this.appendInstallLogs, signal))
       } catch (error) {
         await this.followInstallAfterDisconnect()
       } finally {
