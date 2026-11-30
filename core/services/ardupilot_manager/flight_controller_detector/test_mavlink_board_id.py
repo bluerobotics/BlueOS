@@ -123,15 +123,6 @@ class FakeSerial:
         del self.response[:size]
         return data
 
-    def reset_input_buffer(self) -> None:
-        pass
-
-    def reset_output_buffer(self) -> None:
-        pass
-
-    def flush(self) -> None:
-        pass
-
 
 def test_get_board_id_returns_board_type(monkeypatch: pytest.MonkeyPatch) -> None:
     fake = FakeSerial(v2_frame(autopilot_version_payload(CUBE_ORANGE_BOARD_VERSION)))
