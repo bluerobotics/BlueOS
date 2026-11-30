@@ -33,3 +33,7 @@ class Target(ABC):
     @abstractmethod
     def shell(self, command: str) -> str:
         ...
+
+    @abstractmethod
+    def reboot(self) -> None:
+        """Reboots the vehicle's computer, returns once BlueOS answers again"""

@@ -1,3 +1,4 @@
+import contextlib
 import logging
 import shutil
 import socket
@@ -12,6 +13,7 @@ from targets.sil.router import SilRouterDriver
 from targets.sil.vm.qemu import Qemu
 from targets.sil.vm.ssh import Ssh
 from targets.target import Target
+from utils.retry import wait_until
 
 E2E_DIR = Path(__file__).resolve().parents[2]
 logger = logging.getLogger(__name__)
@@ -62,3 +64,16 @@ class SilTarget(Target):
 
     def shell(self, command: str) -> str:
         return self.ssh.run(command)
+
+    def reboot(self) -> None:
+        logger.debug("rebooting vm")
+        boot = self.shell("cat /proc/sys/kernel/random/boot_id")
+        # The vm drops the connection before ssh returns
+        with contextlib.suppress(RuntimeError):
+            self.shell("sudo systemctl reboot")
+
+        def rebooted() -> None:
+            assert self.shell("cat /proc/sys/kernel/random/boot_id") != boot
+
+        wait_until(rebooted, 300, errors=(AssertionError, RuntimeError), description="the vm rebooting")
+        BlueOS(self.base_url).wait_ready()
