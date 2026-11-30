@@ -4,7 +4,7 @@ import {
 
 import Notifier from '@/libs/notifier'
 import store from '@/store'
-import { ReturnStruct, ShutdownType } from '@/types/commander'
+import { RaspiCameraLegacyResponse, ReturnStruct, ShutdownType } from '@/types/commander'
 import { commander_service } from '@/types/frontend_services'
 import back_axios, { isBackendOffline } from '@/utils/api'
 import { DynamicModule as Module } from '@/utils/vuex'
@@ -110,13 +110,13 @@ class CommanderStore extends VuexModule {
   }
 
   @Action
-  async getRaspiCameraLegacy(): Promise<boolean | undefined> {
+  async getRaspiCameraLegacy(): Promise<RaspiCameraLegacyResponse | undefined> {
     return back_axios({
       method: 'get',
       url: `${this.API_URL}/raspi_config/camera_legacy`,
       timeout: 5000,
     })
-      .then((response) => response.data?.enabled)
+      .then((response) => response.data)
       .catch((error) => {
         if (isBackendOffline(error)) {
           return undefined
