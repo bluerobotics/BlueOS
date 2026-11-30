@@ -88,7 +88,7 @@ def parse_autopilot_version_board_id(data: bytes) -> Optional[int]:
     return None
 
 
-def _get_board_id_sync(port_path: str, baudrate: int = 115200) -> Optional[int]:
+def _get_board_id_sync(port_path: str) -> Optional[int]:
     """
     Synchronous implementation of board_id retrieval.
     Internal function - use get_board_id() instead.
@@ -97,18 +97,16 @@ def _get_board_id_sync(port_path: str, baudrate: int = 115200) -> Optional[int]:
     """
     try:
         # Set a short timeout for individual reads
-        with serial.Serial(port_path, baudrate, timeout=0.2, exclusive=True, write_timeout=0) as ser:
+        with serial.Serial(port_path, 115200, timeout=0.2, exclusive=True, write_timeout=0) as ser:
             # Send the hardcoded request message
             ser.write(REQUEST_AUTOPILOT_VERSION_MSG)
             # Read response with a maximum wait time of 200ms
             response_data = b""
-            start_time = time.time()
-            max_wait_time = 0.2  # 200ms
-            while time.time() - start_time < max_wait_time:
+            deadline = time.monotonic() + 0.2
+            while time.monotonic() < deadline:
                 # Only read what's available in the buffer to avoid blocking
                 if ser.in_waiting > 0:
-                    chunk = ser.read(ser.in_waiting)
-                    response_data += chunk
+                    response_data += ser.read(ser.in_waiting)
                     # Try parsing what we have so far
                     board_id = parse_autopilot_version_board_id(response_data)
                     if board_id is not None:
@@ -116,15 +114,7 @@ def _get_board_id_sync(port_path: str, baudrate: int = 115200) -> Optional[int]:
                         return board_id >> BOARD_ID_SHIFT
                 else:
                     time.sleep(0.01)
-            # Final attempt to parse all collected data
-            board_id = parse_autopilot_version_board_id(response_data)
-            if board_id is not None:
-                # Return board type ID (upper 16 bits)
-                return board_id >> BOARD_ID_SHIFT
             logger.debug(f"no board id found on {port_path}")
-            ser.reset_input_buffer()
-            ser.reset_output_buffer()
-            ser.flush()
             return None
 
     except serial.SerialException as e:
@@ -135,7 +125,7 @@ def _get_board_id_sync(port_path: str, baudrate: int = 115200) -> Optional[int]:
         return None
 
 
-async def get_board_id(port_path: str, baudrate: int = 115200) -> Optional[int]:
+async def get_board_id(port_path: str) -> Optional[int]:
     """
     Connect to serial port, request AUTOPILOT_VERSION, and extract board_id.
 
@@ -147,13 +137,12 @@ async def get_board_id(port_path: str, baudrate: int = 115200) -> Optional[int]:
 
     Args:
         port_path: Serial port path (e.g., '/dev/ttyUSB0', '/dev/ttyACM0')
-        baudrate: Baud rate for serial communication (default: 115200)
 
     Returns:
         Board type ID (upper 16 bits of board_id) as integer, or None if failed
     """
     start = time.time()
-    board_id = await asyncio.to_thread(_get_board_id_sync, port_path, baudrate)
+    board_id = await asyncio.to_thread(_get_board_id_sync, port_path)
     end = time.time()
     logger.debug(f"get_board_id to port {port_path} took {end - start} seconds")
     return board_id
