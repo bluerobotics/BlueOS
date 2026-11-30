@@ -320,4 +320,5 @@ class ManifestManager:
             ext.versions.get(tag)
             or ext.versions.get(f"v{tag}")
             or (ext.versions.get(tag[1:]) if tag.startswith("v") else None)
+            or ext.unstable_versions.get(tag)
         )
