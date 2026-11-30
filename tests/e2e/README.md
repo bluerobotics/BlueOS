@@ -12,7 +12,8 @@ End-to-end tests that run a full BlueOS (bootstrap + core) in different targets 
 ## Release branches
 
 The CI of the release branches (like `1.4-dev`) also runs these tests, against their own images. Tests must pass on
-them too.
+them too. A scenario that needs a frontend change they lack can skip when it detects the older frontend, like
+`scenarios/vehicle_setup/test_compass_priority.py`.
 
 ## Build the VM image
 
