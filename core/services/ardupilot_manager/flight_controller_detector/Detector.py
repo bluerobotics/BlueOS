@@ -1,7 +1,7 @@
 import asyncio
 import time
 from contextlib import contextmanager
-from typing import Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 import serial
 from commonwealth.utils.decorators import temporary_cache
@@ -19,8 +19,6 @@ from serial.tools.list_ports_linux import SysFS, comports
 from typedefs import FlightController, FlightControllerFlags, Platform, PlatformType
 
 BOOTLOADER_CACHE_SECONDS = 60
-# Short enough to pick up a board that was still booting on its first probe
-NO_BOARD_CACHE_SECONDS = 15
 # A board that just showed up may still be booting, its ports are probed on every pass for this long
 NEW_PORT_SECONDS = 10
 
@@ -36,8 +34,8 @@ class ProbingPaused(Exception):
 class Detector:
     # (device, USB serial number) -> (time of the probe, board id)
     _bootloader_cache: Dict[Tuple[str, Optional[str]], Tuple[float, int]] = {}
-    # (device, USB identity) -> time of the probe that found no board there
-    _no_board_cache: Dict[Tuple[str, UsbIdentity], float] = {}
+    # (device, USB identity) of ports where a probe found no board
+    _no_board_cache: Set[Tuple[str, UsbIdentity]] = set()
     # (device, USB identity) -> time it was first seen by a probe pass
     _first_seen: Dict[Tuple[str, UsbIdentity], float] = {}
     # Device path -> identity of the USB device last probed there. Kept by invalidate_caches(), since the running
@@ -152,10 +150,10 @@ class Detector:
             if known_board is not None:
                 return known_board
 
-        # Opening a port may reset the device (e.g. Arduinos) and an unresponsive bootloader takes seconds to give up
+        # Cleared when the device leaves or invalidate_caches() runs (installs): opening a port can reset the device and
+        # an unresponsive bootloader takes seconds to give up
         no_board_key = (port.device, Detector._usb_identity(port))
-        probed_at = Detector._no_board_cache.get(no_board_key)
-        if probed_at is not None and time.monotonic() - probed_at < NO_BOARD_CACHE_SECONDS:
+        if no_board_key in Detector._no_board_cache:
             return None
 
         board_id = None
@@ -169,10 +167,10 @@ class Detector:
         if board_id is None:
             now = time.monotonic()
             if now - Detector._first_seen.get(no_board_key, now) > NEW_PORT_SECONDS:
-                Detector._no_board_cache[no_board_key] = now
+                Detector._no_board_cache.add(no_board_key)
             return None
 
-        Detector._no_board_cache.pop(no_board_key, None)
+        Detector._no_board_cache.discard(no_board_key)
         Detector._port_identities[port.device] = Detector._usb_identity(port)
         return FlightController(
             name=port.product or port.name,
@@ -220,8 +218,7 @@ class Detector:
                 usb_devices.setdefault(port.usb_device_path, []).append(port)
 
         present = {(port.device, Detector._usb_identity(port)) for ports in usb_devices.values() for port in ports}
-        for key in set(Detector._no_board_cache) - present:
-            del Detector._no_board_cache[key]
+        Detector._no_board_cache &= present
         for key in set(Detector._first_seen) - present:
             del Detector._first_seen[key]
         now = time.monotonic()
