@@ -8,3 +8,8 @@ export interface ReturnStruct {
   stderr: string
   return_code: number
 }
+
+export interface RaspiCameraLegacyResponse {
+  enabled: boolean
+  configurable: boolean
+}
