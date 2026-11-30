@@ -64,6 +64,7 @@
 
         <v-card-actions class="d-flex flex-column justify-space-around align-center pb-6">
           <v-switch
+            v-if="configurable"
             v-model="legacy_mode"
             :label="t`Raspberry legacy camera support`"
             @change="toggleLegacyMode"
@@ -114,6 +115,7 @@ export default Vue.extend({
     return {
       show_settings_dialog: false,
       legacy_mode: false,
+      configurable: false,
     }
   },
   computed: {
@@ -166,7 +168,9 @@ export default Vue.extend({
   },
   methods: {
     async updateCameraLegacy(): Promise<void> {
-      this.legacy_mode = await commander.getRaspiCameraLegacy() === true
+      const response = await commander.getRaspiCameraLegacy()
+      this.configurable = response?.configurable === true
+      this.legacy_mode = response?.enabled === true
     },
     async setCameraLegacy(enable: boolean): Promise<void> {
       await commander.setRaspiCameraLegacy(enable)
