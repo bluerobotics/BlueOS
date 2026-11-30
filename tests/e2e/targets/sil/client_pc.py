@@ -31,9 +31,26 @@ class SilClientPcDriver(ClientPc):
             # Ignores errors because the connection is missing if "connection add" failed above
             self._run("nmcli connection delete cable || true")
 
+    @contextmanager
+    def connected_to_wifi(self, ssid: str, passphrase: str) -> Iterator[Lease]:
+        logger.info("connecting the client PC to %s", ssid)
+        password = f"password {shlex.quote(passphrase)}" if passphrase else ""
+        try:
+            # Returns once DHCP gave the client PC an address
+            self._run(f"nmcli device wifi connect {shlex.quote(ssid)} {password} ifname wlan1 name wifi")
+            yield self._lease("wlan1")
+        finally:
+            logger.info("disconnecting the client PC from %s", ssid)
+            # Ignores errors because the connection is missing if "wifi connect" failed above
+            self._run("nmcli connection delete wifi || true")
+
     def http_get(self, url: str) -> str:
         # The tests run outside the VM, so the request must come from inside the client PC container
         return self._run(f"curl -sS --fail {shlex.quote(url)}")
+
+    def scan_wifi(self) -> list[str]:
+        logger.info("scanning wifi from the client PC")
+        return self._run("nmcli -g SSID device wifi list ifname wlan1 --rescan yes").splitlines()
 
     def _lease(self, interface: str) -> Lease:
         output = self._run(f"nmcli -t -f DHCP4.OPTION device show {interface}")

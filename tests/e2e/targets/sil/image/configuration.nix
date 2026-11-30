@@ -1,4 +1,4 @@
-{ modulesPath, pkgs, ... }:
+{ modulesPath, ... }:
 {
   imports = [
     (modulesPath + "/profiles/qemu-guest.nix")
@@ -9,15 +9,6 @@
   networking.hostName = "blueos";
   boot.kernelParams = [ "console=ttyS0" ];
   virtualisation.diskSize = 8 * 1024;
-
-  # Enable the mac80211_hwsim module to simulate wifi radios
-  boot.kernelModules = [ "mac80211_hwsim" ];
-  boot.extraModprobeConfig = ''
-    options mac80211_hwsim radios=6 channels=2
-    options cfg80211 ieee80211_regdom=US
-  '';
-  hardware.wirelessRegulatoryDatabase = true;
-  environment.systemPackages = with pkgs; [ dnsmasq hostapd iw ];
 
   networking.networkmanager.enable = true;
   networking.networkmanager.unmanaged = [

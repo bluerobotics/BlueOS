@@ -57,10 +57,13 @@ in
   networking.nameservers = [ "10.0.2.3" ];
 
   systemd = lib.mkMerge [
-    # Router netns
+    # Router netns, with the radios of its access points
     {
       services."container@router".postStart = lib.mkAfter ''
         ${pkgs.iproute2}/bin/ip netns attach router "$(${pkgs.systemd}/bin/machinectl show router -p Leader --value)"
+        for wlan in wlan2 wlan3 wlan4 wlan5; do
+          ${pkgs.iw}/bin/iw phy "$(cat "/sys/class/net/$wlan/phy80211/name")" set netns name router
+        done
       '';
     }
     (forward 22)
