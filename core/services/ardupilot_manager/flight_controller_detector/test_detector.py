@@ -302,6 +302,14 @@ async def test_legacy_px4_products_use_legacy_platform(probes: FakeProbes) -> No
     assert FlightControllerFlags.is_bootloader in bootloader.flags
 
 
+async def test_px4_firmware_has_no_ardupilot_board_id(probes: FakeProbes) -> None:
+    probes.ports = [FakePort("/dev/ttyACM0", product="PX4 FMU v6C.x", manufacturer="Auterion", vid=0x3185)]
+    probes.mavlink = {"/dev/ttyACM0": 0}
+    (board,) = await detect()
+    assert board.platform == Platform(name="Pixhawk6C", platform_type=PlatformType.Serial)
+    assert board.ardupilot_board_id is None
+
+
 async def test_port_without_board_id_is_skipped(probes: FakeProbes) -> None:
     probes.ports = [FakePort("/dev/ttyACM0", product="CubeOrange")]
     assert not await detect()
