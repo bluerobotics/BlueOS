@@ -122,7 +122,7 @@ class CommanderStore extends VuexModule {
           return undefined
         }
         const message = 'Could not get Raspberry legacy camera configuration:'
-          + ` ${error.response?.data ?? error.message}.`
+          + ` ${error.response?.data?.detail ?? error.message}.`
         notifier.pushError('COMMANDER_GET_CAMERA_LEGACY_FAIL', message, true)
         return undefined
       })
