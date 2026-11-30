@@ -771,9 +771,8 @@ def configure_network_manager() -> bool:
 
     config = configparser.ConfigParser(interpolation=None)
 
-    # Try to read existing file
-    result = run_command(f"test -f {file_path} && cat {file_path}", check=False)
-    if result.returncode != 0:
+    exists_result = run_command(f"sudo test -f {shlex.quote(file_path)}", check=False)
+    if exists_result.returncode != 0:
         # File doesn't exist, create with template
         content = """[main]
 plugins=ifupdown,keyfile
@@ -789,6 +788,11 @@ wifi.scan-rand-mac-address=no
 unmanaged-devices=interface-name:eth0;interface-name:usb0
 """
         return write_network_manager_conf(file_path, content, backup=False)
+
+    result = run_command(f"sudo cat {shlex.quote(file_path)}", check=False)
+    if result.returncode != 0:
+        logger.error(f"Unable to read {file_path}, leaving it unchanged: {result.stderr}")
+        return False
 
     # "interface:" is not a valid NetworkManager device spec
     migrated = re.sub(

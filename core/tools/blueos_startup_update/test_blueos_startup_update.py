@@ -917,17 +917,24 @@ def test_overlay_that_is_not_compiled_is_not_configured(distribution: Distributi
 
 NM_CONF = "/etc/NetworkManager/NetworkManager.conf"
 NM_BACKUP = f"{NM_CONF}.before_networkmanager_fix.bak"
+NM_EXISTS_CMD = f"sudo test -f {NM_CONF}"
+NM_READ_CMD = f"sudo cat {NM_CONF}"
+NM_READ_ONLY = [NM_EXISTS_CMD, NM_READ_CMD]
 
 
 def configure_network_manager_on(
-    existing: Optional[str], write_fails: bool = False, backup_fails: bool = False
+    existing: Optional[str], write_fails: bool = False, backup_fails: bool = False, read_fails: bool = False
 ) -> Tuple[bool, List[str]]:
     commands: List[str] = []
 
     def run_command(command: str, **_kwargs: Any) -> "subprocess.CompletedProcess[str]":
         commands.append(command)
-        if command.startswith("test -f"):
-            return subprocess.CompletedProcess(command, 0 if existing is not None else 1, existing or "", "")
+        if command == NM_EXISTS_CMD:
+            return subprocess.CompletedProcess(command, 0 if existing is not None else 1, "", "")
+        if command == NM_READ_CMD:
+            if existing is None or read_fails:
+                return subprocess.CompletedProcess(command, 1, "", "cat: permission denied")
+            return subprocess.CompletedProcess(command, 0, existing, "")
         failed = (write_fails and "sudo tee" in command) or (backup_fails and command.startswith("sudo cp"))
         return subprocess.CompletedProcess(command, 1 if failed else 0, "", "boom" if failed else "")
 
@@ -951,12 +958,29 @@ def backups(commands: List[str]) -> List[str]:
     return [command for command in commands if command.startswith("sudo cp")]
 
 
-def test_network_manager_conf_uses_valid_device_specs() -> None:
+def test_missing_network_manager_conf_writes_template_with_valid_device_specs() -> None:
     changed, commands = configure_network_manager_on(None)
 
     assert changed
     assert "unmanaged-devices=interface-name:eth0;interface-name:usb0" in written_content(commands)
     assert not backups(commands)
+
+
+def test_network_manager_conf_that_exists_but_cannot_be_read_is_not_overwritten() -> None:
+    messages: List[str] = []
+    sink_id = blueos_startup_update.logger.add(
+        lambda message: messages.append(str(message)), filter=lambda record: record["level"].name == "ERROR"
+    )
+    try:
+        changed, commands = configure_network_manager_on(
+            "[main]\ndns=none\n[keyfile]\nunmanaged-devices=interface:eth0\n", read_fails=True
+        )
+    finally:
+        blueos_startup_update.logger.remove(sink_id)
+
+    assert not changed
+    assert commands == NM_READ_ONLY
+    assert any("Unable to read" in message and "leaving it unchanged" in message for message in messages)
 
 
 def test_network_manager_conf_with_the_old_device_specs_is_fixed_after_a_backup() -> None:
@@ -1033,7 +1057,7 @@ def test_network_manager_conf_with_the_right_device_specs_is_left_alone() -> Non
     )
 
     assert not changed
-    assert len(commands) == 1 and commands[0].startswith("test -f")
+    assert commands == NM_READ_ONLY
 
 
 @pytest.mark.parametrize("existing", [None, "[main]\ndns=none\n\n[keyfile]\nunmanaged-devices=interface:eth0\n"])
@@ -1115,4 +1139,4 @@ def test_network_manager_conf_keys_are_case_sensitive_for_the_migration() -> Non
     )
 
     assert not changed
-    assert len(commands) == 1
+    assert commands == NM_READ_ONLY
