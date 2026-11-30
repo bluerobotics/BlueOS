@@ -769,7 +769,7 @@ export default Vue.extend({
       try {
         this.finishInstall(await readFirmwareInstallStream(response, this.appendInstallLogs))
       } catch (error) {
-        this.failInstall(t`Could not communicate with the autopilot manager.`)
+        await this.followInstallAfterDisconnect()
       } finally {
         autopilot.setInstallingFirmware(false)
       }
