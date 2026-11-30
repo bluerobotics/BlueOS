@@ -465,6 +465,11 @@ export default Vue.extend({
       }
       return autopilot.current_board
     },
+    // Without a board name the backend targets the running board, the board is only chosen among bootloaders
+    target_board_params(): Record<string, string> {
+      const board_name = this.only_bootloader_boards_available ? this.chosen_board?.name : undefined
+      return board_name ? { board_name } : {}
+    },
     available_boards(): {value: FlightController, text: string}[] {
       return this.no_sitl_boards.map(
         (board) => ({
@@ -631,7 +636,7 @@ export default Vue.extend({
         method: 'get',
         url: `${autopilot.API_URL}/available_firmwares`,
         timeout: 30000,
-        params: { vehicle, board_name: this.target_board?.platform.name },
+        params: { vehicle, ...this.target_board_params },
       })
         .then((response) => {
           // A newer request was made for another vehicle, this response is stale
@@ -668,14 +673,12 @@ export default Vue.extend({
         // Populate request with data for cloud install
         const params = new URLSearchParams({
           url: this.chosen_firmware_url?.toString() ?? '',
-          board_name: this.target_board?.platform.name ?? '',
+          ...this.target_board_params,
         })
         url = `${autopilot.API_URL_V2}/install_firmware_from_url?${params}`
       } else if (this.upload_type === UploadType.Restore) {
         // Populate request with data for restore install
-        const params = new URLSearchParams({
-          board_name: this.target_board?.platform.name ?? '',
-        })
+        const params = new URLSearchParams(this.target_board_params)
         url = `${autopilot.API_URL_V2}/restore_default_firmware?${params}`
       } else {
         // Populate request with data for file install
@@ -686,9 +689,7 @@ export default Vue.extend({
         }
         const form_data = new FormData()
         form_data.append('binary', this.firmware_file)
-        const params = new URLSearchParams({
-          board_name: this.target_board?.platform.name ?? '',
-        })
+        const params = new URLSearchParams(this.target_board_params)
         url = `${autopilot.API_URL_V2}/install_firmware_from_file?${params}`
         requestOptions = {
           method: 'POST',
