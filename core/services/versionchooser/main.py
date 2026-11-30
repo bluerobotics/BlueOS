@@ -74,8 +74,7 @@ async def set_bootstrap_version(request: web.Request) -> Any:
 
 
 async def load(request: web.Request) -> Any:
-    data = await request.read()
-    return await versionChooser.load(data)
+    return await versionChooser.load(request.content.iter_chunked(1024 * 1024))
 
 
 async def restart() -> Any:
@@ -103,6 +102,9 @@ def docker_accounts() -> Any:
 if __name__ == "__main__":
     maximum_number_of_bytes = 2 * (2**30)  # 2 GBs
     app = connexion.AioHttpApp(__name__, specification_dir="openapi/")
+    # Connexion reads the whole body before calling the handler, so the upload goes through aiohttp to be streamed.
+    # Added before add_api to win over the connexion route, which is kept for the documentation.
+    app.app.router.add_post("/v1.0/version/load/", load)
     app.add_api("versionchooser.yaml", arguments={"title": "BlueOS Version Chooser"}, pass_context_arg_name="request")
     app.app._client_max_size = maximum_number_of_bytes
     app.app.router.add_static("/static/", path=str(STATIC_FOLDER))
