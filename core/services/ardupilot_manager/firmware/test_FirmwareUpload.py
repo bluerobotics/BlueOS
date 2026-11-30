@@ -42,6 +42,7 @@ def install_fake_uploader(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatc
     uploader_path.write_text(header + body, encoding="utf-8")
     uploader_path.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setattr(upload_module, "BOARD_REBOOT_SECONDS", 0)
 
 
 @pytest.mark.timeout(30)
@@ -74,7 +75,6 @@ def test_upload_reports_uploader_failure(tmp_path: pathlib.Path, monkeypatch: py
 @pytest.mark.timeout(30)
 def test_upload_detects_mismatch_after_silence(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     install_fake_uploader(tmp_path, monkeypatch, SILENT_THEN_MISMATCHED_UPLOADER)
-    monkeypatch.setattr(upload_module, "BOARD_REBOOT_SECONDS", 0)
     bootloader, autopilot_port = pty.openpty()
     uploader = FirmwareUploader()
     uploader.set_autopilot_port(pathlib.Path(os.ttyname(autopilot_port)))
@@ -90,7 +90,6 @@ def test_upload_detects_mismatch_after_silence(tmp_path: pathlib.Path, monkeypat
 @pytest.mark.timeout(30)
 def test_upload_survives_non_utf8_output(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     install_fake_uploader(tmp_path, monkeypatch, NON_UTF8_UPLOADER)
-    monkeypatch.setattr(upload_module, "BOARD_REBOOT_SECONDS", 0)
     output: List[Tuple[str, str]] = []
 
     async def collect(stream: str, line: str) -> None:
