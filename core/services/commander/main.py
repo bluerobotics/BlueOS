@@ -123,6 +123,9 @@ async def shutdown(shutdown_type: ShutdownType, i_know_what_i_am_doing: bool = F
 @app.get("/raspi_config/camera_legacy", status_code=status.HTTP_200_OK)
 @version(1, 0)
 async def raspi_config_camera_legacy() -> Any:
+    which_output = await command_host("command -v raspi-config", True)
+    if which_output["return_code"] != 0:
+        return {"enabled": False, "configurable": False}
     output = await command_host("raspi-config nonint get_legacy", True)
     logger.debug(f"raspi-config get_legacy: {output}")
     if output["return_code"] != 0:
@@ -133,7 +136,7 @@ async def raspi_config_camera_legacy() -> Any:
     stdout_result = (
         bytes(output["stdout"], encoding="raw_unicode_escape").decode("unicode_escape").replace("'", "").strip()
     )
-    return {"enabled": stdout_result == "0"}
+    return {"enabled": stdout_result == "0", "configurable": True}
 
 
 @app.post("/raspi_config/camera_legacy", status_code=status.HTTP_200_OK)
