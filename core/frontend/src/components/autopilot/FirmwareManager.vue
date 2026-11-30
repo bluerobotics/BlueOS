@@ -113,7 +113,6 @@
           :items="available_boards"
           :label="t`Board`"
           class="ma-1 pa-0"
-          @change="clearFirmwareSelection()"
         />
         <div
           v-if="upload_type === UploadType.Cloud"
@@ -382,6 +381,7 @@ export default Vue.extend({
       chosen_vehicle: null as (Vehicle | null),
       chosen_firmware_url: null as (URL | null),
       available_firmwares: [] as Firmware[],
+      available_firmwares_board_name: undefined as (string | undefined),
       all_param_sets: {} as ParamSets,
       show_untested_warning: false,
       skip_untested_warning_next_time: false,
@@ -566,6 +566,15 @@ export default Vue.extend({
       },
       immediate: true,
     },
+    // The board may be unknown when firmwares are first fetched, and a failed board poll briefly clears it
+    'target_board.name': {
+      handler(new_value: string | undefined): void {
+        const board_changed = new_value !== undefined && new_value !== this.available_firmwares_board_name
+        if (this.chosen_vehicle !== null && board_changed) {
+          this.updateAvailableFirmwares()
+        }
+      },
+    },
     platforms_available(new_value: string[]): void {
       // The backend lists the preferred platform for the board first
       this.chosen_platform = new_value.first() ?? null
@@ -611,11 +620,6 @@ export default Vue.extend({
       this.chosen_firmware_url = null
       this.cloud_firmware_options_status = CloudFirmwareOptionsStatus.FetchSucceeded
     },
-    clearFirmwareSelection(): void {
-      this.chosen_firmware_url = null
-      this.chosen_platform = null
-      this.available_firmwares = []
-    },
     setFirstNoSitlBoard(): void {
       const [first_board] = this.no_sitl_boards
       this.chosen_board = first_board
@@ -630,8 +634,15 @@ export default Vue.extend({
       this.chosen_firmware_url = null
       this.chosen_platform = null
       this.available_firmwares = []
-      this.cloud_firmware_options_status = CloudFirmwareOptionsStatus.Fetching
       const vehicle = this.chosen_vehicle
+      if (vehicle === null) {
+        this.cloud_firmware_options_status = CloudFirmwareOptionsStatus.NotFetched
+        return
+      }
+      this.cloud_firmware_options_status = CloudFirmwareOptionsStatus.Fetching
+      const board_name = this.target_board?.name
+      this.available_firmwares_board_name = board_name
+      const is_stale = (): boolean => vehicle !== this.chosen_vehicle || board_name !== this.target_board?.name
       await back_axios({
         method: 'get',
         url: `${autopilot.API_URL}/available_firmwares`,
@@ -639,15 +650,15 @@ export default Vue.extend({
         params: { vehicle, ...this.target_board_params },
       })
         .then((response) => {
-          // A newer request was made for another vehicle, this response is stale
-          if (vehicle !== this.chosen_vehicle) {
+          // A newer request was made for another vehicle or board, this response is stale
+          if (is_stale()) {
             return
           }
           this.available_firmwares = response.data
           this.cloud_firmware_options_status = CloudFirmwareOptionsStatus.FetchSucceeded
         })
         .catch((error) => {
-          if (vehicle !== this.chosen_vehicle) {
+          if (is_stale()) {
             return
           }
           this.cloud_firmware_options_status = CloudFirmwareOptionsStatus.FetchFailed
