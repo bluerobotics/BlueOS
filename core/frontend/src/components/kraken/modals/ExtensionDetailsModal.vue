@@ -59,10 +59,10 @@
           </v-tooltip>
         </template>
       </v-select>
-      <v-tooltip :disabled="extension.is_compatible" bottom>
+      <v-tooltip :disabled="extension.is_compatible || is_version_compatible" bottom>
         <template #activator="{ on, attrs }">
           <v-btn
-            :disabled="!extension.is_compatible || !is_version_compatible || isInstalling"
+            :disabled="!is_version_compatible || isInstalling"
             :loading="isInstalling"
             width="120px"
             height="40px"
@@ -77,6 +77,14 @@
         <span>{{ t`No versions available for this architecture` }}</span>
       </v-tooltip>
     </div>
+    <v-checkbox
+      v-if="unstable_tags.length"
+      v-model="show_unstable"
+      :label="t`Show unstable versions`"
+      class="px-4 mt-0"
+      dense
+      hide-details
+    />
     <v-divider />
     <v-expansion-panels>
       <v-expansion-panel>
@@ -183,11 +191,15 @@
 <script lang="ts">
 import { marked } from 'marked'
 import { compare } from 'semver'
+import { t } from 'ttag'
 import Vue, { PropType } from 'vue'
 
 import JsonEditor from '@/components/common/JsonEditor.vue'
+import { getVersion } from '@/components/kraken/Utils'
 import { JSONValue } from '@/types/common'
 import { ExtensionData, InstalledExtensionData, Version } from '@/types/kraken'
+
+type TagItem = { text: string, value: string, active: boolean }
 
 export default Vue.extend({
   name: 'ExtensionModal',
@@ -219,11 +231,12 @@ export default Vue.extend({
       selected_version: '' as string | undefined,
       editing_permissions: '' as string | JSONValue,
       custom_permissions: {} as Record<string, JSONValue>,
+      show_unstable: false,
     }
   },
   computed: {
     selected(): Version | null {
-      return this.selected_version ? this.extension.versions[this.selected_version] : null
+      return this.selected_version ? getVersion(this.extension, this.selected_version) ?? null : null
     },
     compiled_markdown(): string {
       if (!this.selected?.readme) {
@@ -232,14 +245,22 @@ export default Vue.extend({
       // TODO: make sure we sanitize this
       return marked(this.selected.readme)
     },
-    available_tags(): {text: string, value: string, active: boolean}[] {
-      const tags = this.getSortedTags().map((tag) => ({
-        text: tag,
+    available_tags(): TagItem[] {
+      const toTagItem = (tag: string, text: string): TagItem => ({
+        text,
         value: tag,
-        active: this.extension?.versions[tag].images.some((image) => image.compatible),
-      }))
-
-      return tags
+        active: getVersion(this.extension, tag)?.images.some((image) => image.compatible) ?? false,
+      })
+      const unstable = this.show_unstable ? this.unstable_tags : []
+      return [
+        ...this.getSortedTags().map((tag) => toTagItem(tag, tag)),
+        ...unstable.map((tag) => toTagItem(tag, t`${tag} (unstable)`)),
+      ]
+    },
+    unstable_tags(): string[] {
+      return Object.keys(this.extension.unstable_versions ?? {})
+        .filter((tag) => !(tag in this.extension.versions))
+        .sort()
     },
     is_installed(): boolean {
       return this.selected_version === this.installed
@@ -264,17 +285,23 @@ export default Vue.extend({
     },
   },
   watch: {
-    extension() {
-      this.selected_version = this.getLatestTag()
-      this.editing_permissions = this.getVersionPermissions()
-      this.custom_permissions = {}
+    extension: {
+      handler() {
+        this.show_unstable = this.unstable_tags.includes(this.installed)
+        this.selected_version = this.getLatestTag()
+        this.editing_permissions = this.getVersionPermissions()
+        this.custom_permissions = {}
+      },
+      immediate: true,
     },
     selected_version() {
       this.editing_permissions = this.getVersionPermissions()
     },
-  },
-  mounted() {
-    this.selected_version = this.getLatestTag()
+    show_unstable(show: boolean) {
+      if (!show && this.unstable_tags.includes(this.selected_version ?? '')) {
+        this.selected_version = this.getLatestTag()
+      }
+    },
   },
   methods: {
     getSortedTags(): string[] {
