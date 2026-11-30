@@ -1,6 +1,7 @@
 { lib, pkgs, ... }:
 let
   wan = "ens3";
+  wanAddress = "10.0.2.15";
   # Proxies port from the router netns, where the qemu hostfwd lands, to the VM
   forward = port: {
     sockets."router-${toString port}" = {
@@ -9,8 +10,11 @@ let
       bindsTo = [ "container@router.service" ];
       # Otherwise it is ordered before the container, through sockets.target
       unitConfig.DefaultDependencies = false;
+      # Only on the qemu nic, so the LAN does not reach BlueOS through the router. The container sets the address
+      # after the socket starts, hence the free bind
       socketConfig = {
-        ListenStream = port;
+        ListenStream = "${wanAddress}:${toString port}";
+        FreeBind = true;
         NetworkNamespacePath = "/run/netns/router";
       };
     };
@@ -30,7 +34,7 @@ in
     config = {
       system.stateVersion = "26.05";
       environment.systemPackages = [ pkgs.iptables ];
-      networking.interfaces.${wan}.ipv4.addresses = [ { address = "10.0.2.15"; prefixLength = 24; } ];
+      networking.interfaces.${wan}.ipv4.addresses = [ { address = wanAddress; prefixLength = 24; } ];
       networking.bridges.br0.interfaces = [ "eth0" "client" ];
       networking.interfaces.br0.ipv4.addresses = [ { address = "192.168.1.1"; prefixLength = 24; } ];
       networking.defaultGateway = "10.0.2.2";
