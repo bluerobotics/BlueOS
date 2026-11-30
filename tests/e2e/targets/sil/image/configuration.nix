@@ -25,6 +25,32 @@
   };
   security.sudo.wheelNeedsPassword = false;
   services.openssh.enable = true;
+  # The Pi's own avahi, as BlueOS' install/network/avahi.sh sets it up, answering on every interface next to beacon
+  services.avahi = {
+    enable = true;
+    hostName = "blueos-avahi";
+    wideArea = true;
+    publish.enable = true;
+    publish.addresses = true;
+    # A copy of install/network/blueos.service, out of the image build's reach
+    extraServiceFiles.blueos = ''
+      <?xml version="1.0" standalone='no'?>
+      <!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+
+      <service-group>
+        <name replace-wildcards="yes">%h</name>
+        <service>
+          <type>_http._tcp</type>
+          <port>80</port>
+        </service>
+        <service>
+          <type>_mavlink._udp</type>
+          <port>14550</port>
+          <txt-record>name=ArduSub</txt-record>
+        </service>
+      </service-group>
+    '';
+  };
 
   virtualisation.docker.enable = true;
   virtualisation.docker.daemon.settings.features.containerd-snapshotter = false;

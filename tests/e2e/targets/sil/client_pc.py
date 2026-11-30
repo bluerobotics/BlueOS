@@ -52,6 +52,11 @@ class SilClientPcDriver(ClientPc):
         logger.info("scanning wifi from the client PC")
         return self._run("nmcli -g SSID device wifi list ifname wlan1 --rescan yes").splitlines()
 
+    def resolve_mdns(self, name: str) -> str:
+        # Ignores errors because avahi fails when nobody answers, leaving the address empty
+        output = self._run(f"avahi-resolve-host-name -4 {name} || true")
+        return output.rpartition("\t")[2].strip()
+
     def _lease(self, interface: str) -> Lease:
         output = self._run(f"nmcli -t -f DHCP4.OPTION device show {interface}")
 

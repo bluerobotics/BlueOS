@@ -47,3 +47,6 @@ class ClientPc(Protocol):
 
     def scan_wifi(self) -> list[str]:
         """The ssids the PC sees"""
+
+    def resolve_mdns(self, name: str) -> str:
+        """The address of a .local name, through mdns, empty when nobody answers"""

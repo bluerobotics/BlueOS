@@ -15,6 +15,11 @@
         enable = true;
         settings.main.no-auto-default = "*";
       };
+      services.avahi = {
+        enable = true;
+        hostName = "client-pc";
+        publish.enable = false;
+      };
     };
   };
 
