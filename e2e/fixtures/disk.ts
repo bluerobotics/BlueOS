@@ -23,8 +23,8 @@ export interface SpeedPoint {
   total_tests: number
 }
 
-// Header reads "<path>  (<number> <unit>)", e.g. "/var  (1000.0 MB)", the units come from prettifySize
-const HEADER = /^(?<path>\/.*?)\s+\((?<size>\d+(\.\d+)?) (?<unit>kB|MB|GB)\)$/
+// Header reads "<path>  (<number> <unit>)", e.g. "/var  (1000.0 MiB)", the units come from prettifySize
+const HEADER = /^(?<path>\/.*?)\s+\((?<size>\d+(\.\d+)?) (?<unit>KiB|MiB|GiB)\)$/
 
 // Does not wait for the header, it is gone while the page lists a folder
 async function headerText(page: Page): Promise<string> {
