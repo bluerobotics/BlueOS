@@ -4,6 +4,7 @@ from typing import TypedDict
 from blueos.cable_guy import CableGuy
 from blueos.helper import Helper
 from blueos.http import request
+from blueos.wifi import Wifi
 from utils.retry import wait_until
 
 
@@ -37,6 +38,7 @@ class BlueOS:
         self.base_url = base_url
         self.cable_guy = CableGuy(base_url)
         self.helper = Helper(base_url)
+        self.wifi = Wifi(base_url)
 
     def wait_ready(self, timeout: float = 600) -> None:
         wait_until(self.version, timeout, errors=(OSError, RuntimeError), description=f"BlueOS at {self.base_url}")
