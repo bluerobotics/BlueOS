@@ -1,7 +1,7 @@
 import semver from 'semver'
 import stable from 'semver-stable'
 
-import { Version } from '@/types/kraken'
+import { ExtensionData, Version } from '@/types/kraken'
 
 export function getSortedVersions(versions: Record<string, Version>): Version[] {
   return Object.values(versions).sort((a, b) => semver.compare(a.tag, b.tag))
@@ -21,6 +21,10 @@ export function getLatestVersion(versions: Record<string, Version>, beta = true)
   return values.reduce(
     (a: Version, b: Version) => (semver.compare(a.tag, b.tag) > 0 ? a : b),
   )
+}
+
+export function getVersion(extension: ExtensionData, tag: string): Version | undefined {
+  return extension.versions[tag] ?? extension.unstable_versions?.[tag]
 }
 
 export function isStable(version: string): boolean {
@@ -43,6 +47,7 @@ export function updateAvailableTag(
 export default {
   getSortedVersions,
   getLatestVersion,
+  getVersion,
   isStable,
   updateAvailableTag,
 }

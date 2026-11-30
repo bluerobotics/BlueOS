@@ -53,6 +53,7 @@ export interface ExtensionData {
     description: string
     docker: string
     versions: Dictionary<Version>
+    unstable_versions?: Dictionary<Version>
     extension_logo?: string
     company_logo: string
     is_compatible?: boolean

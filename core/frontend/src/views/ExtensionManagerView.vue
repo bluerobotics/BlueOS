@@ -417,6 +417,7 @@ import ExtensionCreationModal from '@/components/kraken/modals/ExtensionCreation
 import ExtensionDetailsModal from '@/components/kraken/modals/ExtensionDetailsModal.vue'
 import ExtensionLogsModal from '@/components/kraken/modals/ExtensionLogsModal.vue'
 import ExtensionSettingsModal from '@/components/kraken/modals/ExtensionSettingsModal.vue'
+import { getVersion } from '@/components/kraken/Utils'
 import PullProgress from '@/components/utils/PullProgress.vue'
 import Notifier from '@/libs/notifier'
 import settings from '@/libs/settings'
@@ -1007,7 +1008,7 @@ export default Vue.extend({
         docker: this.selected_extension?.docker,
         tag,
         enabled: true,
-        permissions: JSON.stringify(this.selected_extension?.versions[tag].permissions),
+        permissions: JSON.stringify(getVersion(this.selected_extension, tag)?.permissions),
         user_permissions: permissions ?? '',
       })
     },
