@@ -11,12 +11,15 @@
               <div
                 v-if="calibration_slots[device.param] === undefined"
                 v-tooltip="t`Move this compass into the top 3 priorities on the compass page to calibrate it.`"
+                data-testid="compass-mask-tooltip"
               >
                 <v-checkbox
                   :input-value="false"
                   dense
                   disabled
                   :label="device.deviceName"
+                  data-testid="compass-mask-checkbox-disabled"
+                  :data-compass-param="device.param"
                 />
               </div>
               <v-checkbox
@@ -26,6 +29,9 @@
                 :label="device.deviceName"
                 :value="device.param"
                 :background-color="getCompassColor(calibration_slots[device.param])"
+                data-testid="compass-mask-checkbox"
+                :data-compass-param="device.param"
+                :data-priority-slot="calibration_slots[device.param]"
               />
             </div>
           </v-col>
