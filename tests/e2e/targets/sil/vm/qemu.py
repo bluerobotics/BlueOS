@@ -29,7 +29,7 @@ class Qemu:
             f"file:{self.serial_log}",
         ]
         if os.access("/dev/kvm", os.W_OK):
-            self.args += ["-enable-kvm", "-cpu", "host"]
+            self.args += ["-enable-kvm", "-cpu", "host,migratable=no,+invtsc"]
         else:
             logger.warning("/dev/kvm is not available, the vm will run without acceleration and be very slow")
         self.args += [
