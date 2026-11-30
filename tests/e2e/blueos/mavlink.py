@@ -15,6 +15,7 @@ PARAM_ID_LENGTH = 16
 PARAM_INDEX_BY_ID = -1
 PARAM_SET_TIMEOUT_S = 60
 PARAM_READ_TIMEOUT_S = 10
+COMPASS_PRIORITIES = [f"COMPASS_PRIO{index}_ID" for index in range(1, 4)]
 
 
 def param_id(name: str) -> list[str]:
