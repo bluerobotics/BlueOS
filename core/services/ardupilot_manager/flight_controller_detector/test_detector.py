@@ -1,5 +1,7 @@
 import asyncio
+import time
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Dict, Iterator, List, Optional
 
 import flight_controller_detector.Detector as detector_module
@@ -391,18 +393,19 @@ async def test_ports_without_board_are_probed_again_when_the_device_changes(prob
     assert len(await redetect()) == 1
 
 
-async def test_ports_without_board_are_probed_again_after_a_while(probes: FakeProbes) -> None:
+async def test_ports_without_board_are_not_probed_again_after_a_while(
+    probes: FakeProbes, monkeypatch: pytest.MonkeyPatch
+) -> None:
     probes.ports = [FakePort("/dev/ttyACM0", product="CubeOrange")]
     assert not await redetect()
     age_ports()
     assert not await redetect()
-    assert not await redetect()
     assert probes.probed == ["/dev/ttyACM0"] * 2
 
-    for key in Detector._no_board_cache:
-        Detector._no_board_cache[key] -= detector_module.NO_BOARD_CACHE_SECONDS
+    later = time.monotonic() + 3600
+    monkeypatch.setattr(detector_module, "time", SimpleNamespace(monotonic=lambda: later))
     assert not await redetect()
-    assert probes.probed == ["/dev/ttyACM0"] * 3
+    assert probes.probed == ["/dev/ttyACM0"] * 2
 
 
 async def test_only_successful_bootloader_probes_are_cached(probes: FakeProbes) -> None:
