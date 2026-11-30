@@ -78,7 +78,8 @@
             <v-expansion-panel-header>
               {{ t`Firmware update` }}
             </v-expansion-panel-header>
-            <v-expansion-panel-content>
+            <!-- Eager so a firmware install still running is followed without opening the panel -->
+            <v-expansion-panel-content eager>
               <firmware-manager />
             </v-expansion-panel-content>
           </v-expansion-panel>
