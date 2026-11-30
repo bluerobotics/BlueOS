@@ -124,13 +124,14 @@ export function prettifySize(size_kb: number): string {
   if (Number.isNaN(size_kb)) {
     return 'N/A'
   }
+  // Steps of 1024 are binary units, kB/MB/GB would mean steps of 1000
   if (size_kb < 1024) {
-    return `${size_kb.toFixed(1)} kB`
+    return `${size_kb.toFixed(1)} KiB`
   }
   const size_mb = size_kb / 1024
   if (size_mb < 1024) {
-    return `${size_mb.toFixed(1)} MB`
+    return `${size_mb.toFixed(1)} MiB`
   }
   const size_gb = size_mb / 1024
-  return `${size_gb.toFixed(1)} GB`
+  return `${size_gb.toFixed(1)} GiB`
 }
