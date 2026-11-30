@@ -113,7 +113,7 @@
           :items="available_boards"
           :label="t`Board`"
           class="ma-1 pa-0"
-          @change="clearFirmwareSelection()"
+          @change="updateAvailableFirmwares"
         />
         <div
           v-if="upload_type === UploadType.Cloud"
@@ -613,11 +613,6 @@ export default Vue.extend({
       this.chosen_firmware_url = null
       this.cloud_firmware_options_status = CloudFirmwareOptionsStatus.FetchSucceeded
     },
-    clearFirmwareSelection(): void {
-      this.chosen_firmware_url = null
-      this.chosen_platform = null
-      this.available_firmwares = []
-    },
     setFirstNoSitlBoard(): void {
       const [first_board] = this.no_sitl_boards
       this.chosen_board = first_board
@@ -632,8 +627,14 @@ export default Vue.extend({
       this.chosen_firmware_url = null
       this.chosen_platform = null
       this.available_firmwares = []
-      this.cloud_firmware_options_status = CloudFirmwareOptionsStatus.Fetching
       const vehicle = this.chosen_vehicle
+      if (vehicle === null) {
+        this.cloud_firmware_options_status = CloudFirmwareOptionsStatus.NotFetched
+        return
+      }
+      this.cloud_firmware_options_status = CloudFirmwareOptionsStatus.Fetching
+      const board_name = this.target_board?.name
+      const is_stale = (): boolean => vehicle !== this.chosen_vehicle || board_name !== this.target_board?.name
       await back_axios({
         method: 'get',
         url: `${autopilot.API_URL}/available_firmwares`,
@@ -641,15 +642,15 @@ export default Vue.extend({
         params: { vehicle, ...this.target_board_params },
       })
         .then((response) => {
-          // A newer request was made for another vehicle, this response is stale
-          if (vehicle !== this.chosen_vehicle) {
+          // A newer request was made for another vehicle or board, this response is stale
+          if (is_stale()) {
             return
           }
           this.available_firmwares = response.data
           this.cloud_firmware_options_status = CloudFirmwareOptionsStatus.FetchSucceeded
         })
         .catch((error) => {
-          if (vehicle !== this.chosen_vehicle) {
+          if (is_stale()) {
             return
           }
           this.cloud_firmware_options_status = CloudFirmwareOptionsStatus.FetchFailed
