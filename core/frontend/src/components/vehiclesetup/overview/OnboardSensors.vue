@@ -169,11 +169,10 @@ export default Vue.extend({
       for (const compass of ardupilot_sensors.compasses) {
         // First we check the priority for this device
         let priority = 'Unused'
-        let number_in_parameter = 0
         for (const param of autopilot_data.parameterRegex('^COMPASS_PRIO.*_ID')) {
           if (param.value === compass.paramValue) {
             const number_in_parameter_as_string = param.name.match(/\d+/g)?.[0] ?? '1'
-            number_in_parameter = parseInt(number_in_parameter_as_string, 10)
+            const number_in_parameter = parseInt(number_in_parameter_as_string, 10)
             switch (number_in_parameter) {
               case 1:
                 priority = '1st'
@@ -189,9 +188,9 @@ export default Vue.extend({
             }
           }
         }
-        // Then we check if it is internal or external
-        const extern_param_name = number_in_parameter === 1
-          ? 'COMPASS_EXTERNAL' : `COMPASS_EXTERN${number_in_parameter}`
+        // COMPASS_EXTERNn follows the DEV_ID slot, not the PRIO slot
+        const extern_param_name = compass.deviceIdNumber === 1
+          ? 'COMPASS_EXTERNAL' : `COMPASS_EXTERN${compass.deviceIdNumber}`
         const external = autopilot_data.parameter(extern_param_name)?.value === 1 ?? false
         const external_string = external ? 'external' : 'internal'
         results[compass.param] = `${priority} Compass (${external_string})`
