@@ -38,6 +38,8 @@ import mavlink_store_get from '@/utils/mavlink'
 
 import BatteryCard from './BatteryCard.vue'
 
+const BATT_MONITOR_ANALOG_VOLTAGE_AND_CURRENT = 4
+
 export default Vue.extend({
   name: 'PowerConfiguration',
   components: {
@@ -51,8 +53,14 @@ export default Vue.extend({
       const voltage_microvolts = mavlink_store_get(mavlink, 'SYS_STATUS.messageData.message.voltage_battery') as number
       return voltage_microvolts / 1000
     },
-    battery_current(): number {
-      const current_centiampere = mavlink_store_get(mavlink, 'SYS_STATUS.messageData.message.current_battery') as number
+    battery_current(): number | undefined {
+      const current_centiampere = mavlink_store_get(mavlink, 'SYS_STATUS.messageData.message.current_battery') as
+        number | undefined
+      if (current_centiampere == null) return undefined
+      // ArduPilot sends -1 both for "current not measured" and for a real -0.01 A reading.
+      // The analog voltage and current monitor always measures current, so -1 is a real reading there.
+      const measures_current = this.parameter('BATT_MONITOR')?.value === BATT_MONITOR_ANALOG_VOLTAGE_AND_CURRENT
+      if (current_centiampere === -1 && !measures_current) return undefined
       return current_centiampere / 100
     },
   },
