@@ -191,7 +191,7 @@ export default Vue.extend({
         // COMPASS_EXTERNn follows the DEV_ID slot, not the PRIO slot
         const extern_param_name = compass.deviceIdNumber === 1
           ? 'COMPASS_EXTERNAL' : `COMPASS_EXTERN${compass.deviceIdNumber}`
-        const external = autopilot_data.parameter(extern_param_name)?.value === 1 ?? false
+        const external = (autopilot_data.parameter(extern_param_name)?.value ?? 0) !== 0
         const external_string = external ? 'external' : 'internal'
         results[compass.param] = `${priority} Compass (${external_string})`
       }
