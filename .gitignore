@@ -19,3 +19,6 @@ core/compose/workspace/
 
 # macOS filesystem tracking
 .DS_Store
+
+# Local files of the e2e tests, which live on master
+tests/e2e/
