@@ -199,6 +199,16 @@ async def test_delete_refuses_protected_path(root: Path, monkeypatch: pytest.Mon
     "output, expected",
     [
         (DISKTEST_OUTPUT, (19.7, 86.7, "abc123")),
+        (
+            "Done. Wrote 100.0 MiB (104.9 MB, 104857600 bytes) @ 512.0 MiB/s.\n"
+            "Done. Verified 100.0 MiB (104.9 MB, 104857600 bytes) @ 1.50 GiB/s.\n",
+            (512.0, 1536.0, None),
+        ),
+        (
+            "Done. Wrote 10.0 MiB (10.5 MB, 10485760 bytes) @ 999.0 kiB/s.\n"
+            "Done. Verified 10.0 MiB (10.5 MB, 10485760 bytes) @ 512.0 kiB/s.\n",
+            (999 / 1024, 0.5, None),
+        ),
         ("The generated --seed is: xyz\n", (None, None, "xyz")),
         ("", (None, None, None)),
     ],
