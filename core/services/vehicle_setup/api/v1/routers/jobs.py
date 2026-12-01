@@ -2,7 +2,7 @@ from typing import Any
 
 from calibration.job import calibrate
 from calibration.typedefs import ConfirmPosition, StartCalibration
-from clients.mavlink import is_armed, open_autopilot_link
+from clients.mavlink import open_autopilot_link, read_vehicle
 from commonwealth.jobs.bus import ZenohBus
 from commonwealth.jobs.job import Cancel, JobRef, Refused
 from commonwealth.jobs.kernel import Kernel, UnknownJob
@@ -20,7 +20,7 @@ jobs_router_v1 = APIRouter(
 )
 
 bus = ZenohBus(SERVICE_NAME)
-kernel = Kernel(bus, {"Calibrate": calibrate(open_autopilot_link, is_armed)})
+kernel = Kernel(bus, {"Calibrate": calibrate(open_autopilot_link, read_vehicle)})
 
 
 def signal(job: JobRef) -> JobRef:

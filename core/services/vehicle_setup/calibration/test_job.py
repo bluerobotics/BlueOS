@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Tuple, Union
 
 import pytest
+from calibration import ardupilot
 from calibration.job import (
     VEHICLE_WRITE_LOCK,
     Connect,
@@ -16,14 +17,9 @@ from calibration.job import (
     Heard,
     Send,
     calibrate,
-    on_message,
-    snapshot,
-    start_calibration,
-    timeout_for,
 )
 from calibration.typedefs import (
     CalibrationKind,
-    CalibrationStatus,
     ConfirmPosition,
     PoseKey,
     StartCalibration,
@@ -68,44 +64,15 @@ def test_bad_start_requests(body: Dict[str, Any]) -> None:
         StartCalibration(**body)
 
 
-@pytest.mark.parametrize(
-    "request_, command",
-    [
-        (StartCalibration(calibration=CalibrationKind.GYROSCOPE), "MAV_CMD_PREFLIGHT_CALIBRATION"),
-        (StartCalibration(calibration=CalibrationKind.BOARD_LEVEL), "MAV_CMD_PREFLIGHT_CALIBRATION"),
-        (StartCalibration(calibration=CalibrationKind.COMPASS, compass_mask=3), "MAV_CMD_DO_START_MAG_CAL"),
-        (
-            StartCalibration(
-                calibration=CalibrationKind.LARGE_VEHICLE_COMPASS, compass_mask=1, latitude=-27.6, longitude=-48.5
-            ),
-            "MAV_CMD_FIXED_MAG_CAL_YAW",
-        ),
-    ],
-)
-def test_start_calibration_dispatches(request_: StartCalibration, command: str) -> None:
-    state, commands = start_calibration(request_)
-    assert state.status == CalibrationStatus.RUNNING
-    assert [sent.command for sent in commands] == [command]
-
-
-def test_compass_snapshot_progress_and_fitness() -> None:
-    state, _ = start_calibration(StartCalibration(calibration=CalibrationKind.COMPASS, compass_mask=0b11))
-    assert snapshot("1", CalibrationKind.COMPASS, state).progress == 0
+def test_ardupilot_compass_snapshot_progress_and_fitness() -> None:
+    state, _ = ardupilot.start(StartCalibration(calibration=CalibrationKind.COMPASS, compass_mask=0b11))
+    assert ardupilot.snapshot("1", CalibrationKind.COMPASS, state).progress == 0
     for message in (mag_progress(0, 40), mag_progress(1, 20)):
-        state, _ = on_message(state, message)
-    assert snapshot("1", CalibrationKind.COMPASS, state).progress == 30
-    state, _ = on_message(state, mag_report(0, 12.5))
-    current = snapshot("1", CalibrationKind.COMPASS, state)
+        state, _ = ardupilot.on_message(state, message)
+    assert ardupilot.snapshot("1", CalibrationKind.COMPASS, state).progress == 30
+    state, _ = ardupilot.on_message(state, mag_report(0, 12.5))
+    current = ardupilot.snapshot("1", CalibrationKind.COMPASS, state)
     assert (current.job_id, current.progress, current.fitness, current.position) == ("1", 60, {0: 12.5}, None)
-
-
-def test_timeouts_only_while_running() -> None:
-    compass_timeout = timeout_for(CalibrationKind.COMPASS, CalibrationStatus.RUNNING)
-    gyro_timeout = timeout_for(CalibrationKind.GYROSCOPE, CalibrationStatus.RUNNING)
-    assert compass_timeout is not None and gyro_timeout is not None and compass_timeout > gyro_timeout
-    for status in CalibrationStatus:
-        if status != CalibrationStatus.RUNNING:
-            assert timeout_for(CalibrationKind.ACCELEROMETER, status) is None
 
 
 class StubLink:
@@ -151,18 +118,24 @@ async def settle() -> None:
         await asyncio.sleep(0)
 
 
+ARDUPILOT = "MAV_AUTOPILOT_ARDUPILOTMEGA"
+
+
 class Vehicle:
-    def __init__(self, armed: Union[bool, Exception] = False, link: Optional[StubLink] = None) -> None:
+    def __init__(
+        self, armed: Union[bool, Exception] = False, link: Optional[StubLink] = None, autopilot: str = ARDUPILOT
+    ) -> None:
         self.armed = armed
+        self.autopilot = autopilot
         self.link = link or StubLink()
         self.bus = FakeBus()
-        self.kernel = Kernel(self.bus, {"Calibrate": calibrate(self.link.open_io, self.is_armed)})
+        self.kernel = Kernel(self.bus, {"Calibrate": calibrate(self.link.open_io, self.read_vehicle)})
         self.job_id = ""
 
-    async def is_armed(self) -> bool:
+    async def read_vehicle(self) -> Tuple[bool, Optional[str]]:
         if isinstance(self.armed, Exception):
             raise self.armed
-        return self.armed
+        return self.armed, self.autopilot
 
     async def start(self, **request: Any) -> None:
         self.job_id = (await self.kernel.submit("Calibrate", StartCalibration(**request))).job_id
@@ -234,6 +207,14 @@ async def test_armed_or_unknown_is_refused(armed: Union[bool, Exception]) -> Non
     with pytest.raises(Refused):
         await vehicle.start(calibration="gyroscope")
     assert not vehicle.link.requests and vehicle.released()
+
+
+@pytest.mark.asyncio
+async def test_an_autopilot_without_a_calibrator_is_refused() -> None:
+    vehicle = Vehicle(autopilot="MAV_AUTOPILOT_PX4")
+    with pytest.raises(Refused, match="calibration isn't supported on MAV_AUTOPILOT_PX4"):
+        await vehicle.start(calibration="gyroscope")
+    assert not vehicle.link.requests and vehicle.bus.calibrations == [] and vehicle.released()
 
 
 @pytest.mark.asyncio
@@ -317,7 +298,7 @@ async def test_a_raising_job_ends_failed() -> None:
     await vehicle.start(calibration="accelerometer")
     await vehicle.feed(ack("MAV_CMD_PREFLIGHT_CALIBRATION", "MAV_RESULT_ACCEPTED"))
     await vehicle.feed(vehicle_pos(1.0))
-    await vehicle.feed({"type": "COMMAND_ACK", "command": None})  # a malformed message the state machine trips on
+    await vehicle.feed({**vehicle_pos(2.0), "param1": "x"})  # a malformed message the parsing trips on
     assert vehicle.bus.published[-1][0] == "calibration/accelerometer"
     assert vehicle.last()["status"] == "failed" and vehicle.last()["position"] == PoseKey.LEVEL.value
     assert vehicle.last()["reason"].startswith("internal error: ") and vehicle.last()["job_id"] == vehicle.job_id

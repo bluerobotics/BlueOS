@@ -55,6 +55,11 @@ def vehicle_heartbeat(text: str) -> Optional[Tuple[int, Dict[str, Any]]]:
     return (system_id, message) if isinstance(system_id, int) else None
 
 
+def autopilot_type(heartbeat: Dict[str, Any]) -> Optional[str]:
+    autopilot = heartbeat.get("autopilot")
+    return autopilot.get("type") if isinstance(autopilot, dict) else None
+
+
 def armed(heartbeat: Dict[str, Any]) -> bool:
     base_mode = heartbeat.get("base_mode")
     if not isinstance(base_mode, str):
@@ -90,9 +95,9 @@ async def next_heartbeat() -> Tuple[int, Dict[str, Any]]:
         subscriber.undeclare()  # type: ignore[no-untyped-call]
 
 
-async def is_armed() -> bool:
+async def read_vehicle() -> Tuple[bool, Optional[str]]:
     _, heartbeat = await next_heartbeat()
-    return armed(heartbeat)
+    return armed(heartbeat), autopilot_type(heartbeat)
 
 
 @asynccontextmanager
