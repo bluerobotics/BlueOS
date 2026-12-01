@@ -1,0 +1,13 @@
+name: PR labeler (compute)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  compute:
+    uses: bluerobotics/BlueOS/.github/workflows/pr-labeler.yml@master
