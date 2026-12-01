@@ -1,14 +1,16 @@
 import asyncio
+import errno
 import time
 from dataclasses import dataclass
 from types import SimpleNamespace
-from typing import Dict, Iterator, List, Optional
+from typing import Dict, Iterator, List, Optional, Set
 
 import flight_controller_detector.Detector as detector_module
 import pytest
 import serial
 from flight_controller_detector.Detector import Detector
 from flight_controller_detector.serial_identification import (
+    SerialPortBusy,
     is_plausible_autopilot,
     serial_platform_name,
 )
@@ -36,11 +38,13 @@ class FakePort:  # pylint: disable=too-many-instance-attributes
 
 
 class FakeProbes:
-    """Board ids answered on each device, by MAVLink and by the bootloader protocol."""
+    """Board ids answered on each device, by MAVLink and by the bootloader protocol, and devices held by another
+    process."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.mavlink: Dict[str, int] = {}
         self.bootloader: Dict[str, int] = {}
+        self.busy: Set[str] = set()
         self.probed: List[str] = []
         self.ports: List[FakePort] = []
         monkeypatch.setattr(detector_module, "comports", lambda: self.ports)
@@ -49,10 +53,14 @@ class FakeProbes:
 
     async def get_board_id(self, device: str) -> Optional[int]:
         self.probed.append(device)
+        if device in self.busy:
+            raise SerialPortBusy(device)
         return self.mavlink.get(device)
 
     def ask_bootloader(self, device: str) -> Optional[int]:
         self.probed.append(device)
+        if device in self.busy:
+            raise SerialPortBusy(device)
         return self.bootloader.get(device)
 
 
@@ -60,6 +68,7 @@ class FakeProbes:
 def fixture_probes(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeProbes]:
     Detector.invalidate_caches()
     monkeypatch.setattr(Detector, "_port_identities", {})
+    monkeypatch.setattr(Detector, "_board_ids_by_serial", {})
     monkeypatch.setattr(Detector, "_last_serial_boards", [])
     # A lock that ever waited is bound to the event loop of that test
     monkeypatch.setattr(Detector, "_probing_lock", asyncio.Lock())
@@ -426,6 +435,91 @@ async def test_only_successful_bootloader_probes_are_cached(probes: FakeProbes) 
 
     Detector.invalidate_caches()
     assert await Detector.ask_bootloader_for_board_id(port) is None  # type: ignore[arg-type]
+
+
+async def test_busy_bootloader_is_listed_with_the_board_id_of_its_firmware(probes: FakeProbes) -> None:
+    probes.ports = [FakePort("/dev/ttyACM0", product="KakuteH7", manufacturer="Holybro")]
+    probes.mavlink = {"/dev/ttyACM0": 1048}
+    (running,) = await detect()
+    probes.probed.clear()
+
+    # The running board reboots into its bootloader on the same path and the router opens it again
+    probes.ports = [FakePort("/dev/ttyACM0", product="KakuteH7-BL", manufacturer="Holybro")]
+    probes.busy = {"/dev/ttyACM0"}
+    expected = FlightController(
+        name="KakuteH7-BL",
+        manufacturer="Holybro",
+        platform=Platform(name="KakuteH7", platform_type=PlatformType.Serial),
+        path="/dev/ttyACM0",
+        ardupilot_board_id=1048,
+        flags=[FlightControllerFlags.is_bootloader],
+    )
+    assert await detect(running) == [expected]
+    age_ports()
+    assert await redetect() == [expected]
+    assert not Detector._no_board_cache
+    assert probes.probed == ["/dev/ttyACM0"] * 2
+
+    probes.busy = set()
+    probes.bootloader = {"/dev/ttyACM0": 1048}
+    assert await redetect() == [expected]
+    assert probes.probed == ["/dev/ttyACM0"] * 3
+
+
+async def test_busy_bootloader_uses_its_last_bootloader_probe(probes: FakeProbes) -> None:
+    probes.ports = [FakePort("/dev/ttyACM0", product="KakuteH7-BL")]
+    probes.bootloader = {"/dev/ttyACM0": 1048}
+    assert len(await detect()) == 1
+    Detector._board_ids_by_serial.clear()
+    for key, (probed_at, board_id) in Detector._bootloader_cache.items():
+        Detector._bootloader_cache[key] = (probed_at - detector_module.BOOTLOADER_CACHE_SECONDS - 1, board_id)
+
+    probes.busy = {"/dev/ttyACM0"}
+    (board,) = await redetect()
+    assert board.ardupilot_board_id == 1048
+    assert probes.probed == ["/dev/ttyACM0"] * 2
+
+
+async def test_busy_bootloader_never_seen_is_listed_without_board_id(probes: FakeProbes) -> None:
+    probes.ports = [FakePort("/dev/ttyACM0", product="KakuteH7-BL", manufacturer="Holybro")]
+    probes.busy = {"/dev/ttyACM0"}
+    (board,) = await detect()
+    assert board.ardupilot_board_id is None
+    assert board.platform == Platform(name="KakuteH7", platform_type=PlatformType.Serial)
+    assert board.path == "/dev/ttyACM0"
+    assert board.flags == [FlightControllerFlags.is_bootloader]
+    assert not Detector._bootloader_cache
+
+
+async def test_busy_port_is_probed_again_once_free(probes: FakeProbes) -> None:
+    probes.ports = [FakePort("/dev/ttyACM0", product="CubeOrange")]
+    probes.mavlink = {"/dev/ttyACM0": 140}
+    probes.busy = {"/dev/ttyACM0"}
+    assert not await redetect()
+    age_ports()
+    assert not await redetect()
+    assert not Detector._no_board_cache
+
+    probes.busy = set()
+    assert len(await redetect()) == 1
+    assert probes.probed == ["/dev/ttyACM0"] * 3
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        serial.SerialException(errno.EBUSY, "could not open port /dev/ttyACM0: [Errno 16] Device or resource busy"),
+        serial.SerialException(errno.EAGAIN, "Could not exclusively lock port /dev/ttyACM0"),
+        OSError(errno.EBUSY, "Device or resource busy"),
+    ],
+)
+def test_bootloader_probe_reports_busy_port(monkeypatch: pytest.MonkeyPatch, error: OSError) -> None:
+    def busy_serial(*_args: object, **_kwargs: object) -> None:
+        raise error
+
+    monkeypatch.setattr(serial, "Serial", busy_serial)
+    with pytest.raises(SerialPortBusy):
+        REAL_ASK_BOOTLOADER("/dev/ttyACM0")
 
 
 async def test_detection_list_is_cached_until_invalidated(probes: FakeProbes) -> None:

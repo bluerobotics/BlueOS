@@ -10,7 +10,9 @@ from flight_controller_detector.bootloader.px4_bootloader import PX4BootLoader
 from flight_controller_detector.linux.detector import LinuxFlightControllerDetector
 from flight_controller_detector.mavlink_board_id import get_board_id
 from flight_controller_detector.serial_identification import (
+    SerialPortBusy,
     is_plausible_autopilot,
+    is_port_busy_error,
     is_usb_port,
     serial_platform_name,
 )
@@ -41,6 +43,9 @@ class Detector:
     # Device path -> identity of the USB device last probed there. Kept by invalidate_caches(), since the running
     # board's port can't be probed again while the router holds it
     _port_identities: Dict[str, UsbIdentity] = {}
+    # USB serial number -> board id last detected on it. Kept by invalidate_caches(), it lets a bootloader whose port
+    # is held by the router be listed with the board id its firmware reported
+    _board_ids_by_serial: Dict[str, int] = {}
     _probing_pauses = 0
     _probing_lock = asyncio.Lock()
     _last_serial_boards: List[FlightController] = []
@@ -96,9 +101,11 @@ class Detector:
         """
         Synchronous implementation of bootloader board_id retrieval.
         Internal function - use ask_bootloader_for_board_id() instead.
+        Raises SerialPortBusy if another process holds the port.
         """
         try:
-            logger.info(f"asking bootloader for board id on {device}")
+            # Debug only, a port held by the router is asked again on every pass
+            logger.debug(f"asking bootloader for board id on {device}")
             with serial.Serial(device, 115200, timeout=0.2, write_timeout=0, exclusive=True) as ser:
                 bootloader = PX4BootLoader(ser)
                 try:
@@ -106,6 +113,8 @@ class Detector:
                 finally:
                     bootloader.boot()
         except Exception as error:
+            if is_port_busy_error(error):
+                raise SerialPortBusy(device) from error
             # Any device with "BL" on its product name lands here, the probe must never break the detection
             logger.warning(f"Error asking bootloader for board id on {device}: {error}")
             return None
@@ -117,6 +126,9 @@ class Detector:
         if cached is not None and time.monotonic() - cached[0] < BOOTLOADER_CACHE_SECONDS:
             return cached[1]
         board_id = await asyncio.to_thread(cls._ask_bootloader_for_board_id_sync, port.device)
+        # https://github.com/mavlink/qgroundcontrol/blob/f68674f47b0ca03f23a50753280516b6fa129545/src/Vehicle/VehicleSetup/FirmwareUpgradeController.cc#L43
+        if board_id == 255:
+            board_id = 9  # px4_fmu-v3_default edge case
         if board_id is not None:
             cls._bootloader_cache[key] = (time.monotonic(), board_id)
         return board_id
@@ -156,14 +168,20 @@ class Detector:
         if no_board_key in Detector._no_board_cache:
             return None
 
-        board_id = None
-        if is_bootloader:
-            board_id = await Detector.ask_bootloader_for_board_id(port)
-            # https://github.com/mavlink/qgroundcontrol/blob/f68674f47b0ca03f23a50753280516b6fa129545/src/Vehicle/VehicleSetup/FirmwareUpgradeController.cc#L43
-            if board_id == 255:
-                board_id = 9  # px4_fmu-v3_default edge case
-        if board_id is None:
-            board_id = await get_board_id(port.device)
+        try:
+            board_id = await Detector.ask_bootloader_for_board_id(port) if is_bootloader else None
+            if board_id is None:
+                board_id = await get_board_id(port.device)
+        except SerialPortBusy:
+            # Whether it has a board is unknown, so it is never cached as without one. When the running board reboots
+            # into its bootloader the router reopens the port, the bootloader is still listed so it can be flashed
+            logger.debug(f"{port.device} is busy, probing it again on a later pass")
+            return (
+                Detector._serial_flight_controller(port, Detector._known_board_id(port), True)
+                if is_bootloader
+                else None
+            )
+
         if board_id is None:
             now = time.monotonic()
             if now - Detector._first_seen.get(no_board_key, now) > NEW_PORT_SECONDS:
@@ -172,6 +190,20 @@ class Detector:
 
         Detector._no_board_cache.discard(no_board_key)
         Detector._port_identities[port.device] = Detector._usb_identity(port)
+        if port.serial_number is not None:
+            Detector._board_ids_by_serial[port.serial_number] = board_id
+        return Detector._serial_flight_controller(port, board_id, is_bootloader)
+
+    @staticmethod
+    def _known_board_id(port: SysFS) -> Optional[int]:
+        """Board id of the device on this port as known from earlier probes, without opening it."""
+        cached = Detector._bootloader_cache.get((port.device, port.serial_number))
+        if cached is not None:
+            return cached[1]
+        return Detector._board_ids_by_serial.get(port.serial_number) if port.serial_number is not None else None
+
+    @staticmethod
+    def _serial_flight_controller(port: SysFS, board_id: Optional[int], is_bootloader: bool) -> FlightController:
         return FlightController(
             name=port.product or port.name,
             manufacturer=port.manufacturer,
