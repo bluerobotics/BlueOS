@@ -4,6 +4,10 @@ import time
 from typing import Optional
 
 import serial
+from flight_controller_detector.serial_identification import (
+    SerialPortBusy,
+    is_port_busy_error,
+)
 from loguru import logger
 
 # MAVLink protocol constants
@@ -94,6 +98,7 @@ def _get_board_id_sync(port_path: str) -> Optional[int]:
     Internal function - use get_board_id() instead.
 
     Returns the board type ID (upper 16 bits of the full board_id).
+    Raises SerialPortBusy if another process holds the port.
     """
     try:
         # Set a short timeout for individual reads
@@ -118,6 +123,8 @@ def _get_board_id_sync(port_path: str) -> Optional[int]:
             return None
 
     except serial.SerialException as e:
+        if is_port_busy_error(e):
+            raise SerialPortBusy(port_path) from e
         logger.debug(f"Serial port error on {port_path}: {e}")
         return None
     except Exception as e:
@@ -140,6 +147,9 @@ async def get_board_id(port_path: str) -> Optional[int]:
 
     Returns:
         Board type ID (upper 16 bits of board_id) as integer, or None if failed
+
+    Raises:
+        SerialPortBusy: Another process, like the MAVLink router, holds the port, so whether it has a board is unknown
     """
     start = time.time()
     board_id = await asyncio.to_thread(_get_board_id_sync, port_path)
