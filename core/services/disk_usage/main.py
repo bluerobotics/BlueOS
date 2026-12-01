@@ -32,6 +32,7 @@ FILESYSTEM_ROOT = Path("/")
 PORT = 9151
 DEFAULT_DEPTH = 2
 DEFAULT_MIN_SIZE_BYTES = 0
+UNIT_TO_MIB = {"kiB": 1 / 1024, "MiB": 1, "GiB": 1024}
 
 logging.basicConfig(handlers=[InterceptHandler()], level=logging.DEBUG)
 init_logger(SERVICE_NAME)
@@ -282,14 +283,14 @@ def parse_disktest_speed(output: str) -> tuple[Optional[float], Optional[float],
     seed: Optional[str] = None
 
     # Match final write speed: "Done. Wrote 1.00 GiB (1.07 GB, 1073741824 bytes) @ 19.7 MiB/s."
-    write_match = re.search(r"Done\. Wrote .* @ ([\d.]+) MiB/s", output)
+    write_match = re.search(r"Done\. Wrote .* @ ([\d.]+) (kiB|MiB|GiB)/s", output)
     if write_match:
-        write_speed = float(write_match.group(1))
+        write_speed = float(write_match.group(1)) * UNIT_TO_MIB[write_match.group(2)]
 
     # Match final verify speed: "Done. Verified 1.00 GiB (1.07 GB, 1073741824 bytes) @ 86.7 MiB/s."
-    read_match = re.search(r"Done\. Verified .* @ ([\d.]+) MiB/s", output)
+    read_match = re.search(r"Done\. Verified .* @ ([\d.]+) (kiB|MiB|GiB)/s", output)
     if read_match:
-        read_speed = float(read_match.group(1))
+        read_speed = float(read_match.group(1)) * UNIT_TO_MIB[read_match.group(2)]
 
     # Match seed: "Generated --seed sUCObPGeFIRYeW2VnxzpmRLse3Hf3pODoWSpvozJ"
     seed_match = re.search(r"Generated --seed (\S+)", output)
