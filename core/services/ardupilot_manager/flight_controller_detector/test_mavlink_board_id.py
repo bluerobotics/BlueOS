@@ -1,3 +1,4 @@
+import errno
 from typing import Any, List
 
 import pytest
@@ -10,6 +11,7 @@ from flight_controller_detector.mavlink_board_id import (
     parse_autopilot_version_board_id,
     x25_crc,
 )
+from flight_controller_detector.serial_identification import SerialPortBusy
 
 COMMAND_LONG_CRC_EXTRA = 152
 CUBE_ORANGE_BOARD_VERSION = (140 << 16) | 0x1234
@@ -133,4 +135,38 @@ def test_get_board_id_returns_board_type(monkeypatch: pytest.MonkeyPatch) -> Non
 
 def test_get_board_id_without_answer(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(serial, "Serial", FakeSerial(b"\x00" * 10))
+    assert mavlink_board_id._get_board_id_sync("/dev/ttyACM0") is None
+
+
+def failing_serial(error: Exception) -> Any:
+    def open_serial(*_args: Any, **_kwargs: Any) -> None:
+        raise error
+
+    return open_serial
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        serial.SerialException(errno.EBUSY, "could not open port /dev/ttyACM0: [Errno 16] Device or resource busy"),
+        serial.SerialException(errno.EAGAIN, "Could not exclusively lock port /dev/ttyACM0"),
+    ],
+    ids=["open", "flock"],
+)
+def test_get_board_id_reports_busy_port(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
+    monkeypatch.setattr(serial, "Serial", failing_serial(error))
+    with pytest.raises(SerialPortBusy):
+        mavlink_board_id._get_board_id_sync("/dev/ttyACM0")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        serial.SerialException(errno.ENOENT, "could not open port /dev/ttyACM0: [Errno 2] No such file or directory"),
+        serial.SerialException("Could not configure port: (5, 'Input/output error')"),
+    ],
+    ids=["missing", "no-errno"],
+)
+def test_get_board_id_on_other_serial_errors(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
+    monkeypatch.setattr(serial, "Serial", failing_serial(error))
     assert mavlink_board_id._get_board_id_sync("/dev/ttyACM0") is None

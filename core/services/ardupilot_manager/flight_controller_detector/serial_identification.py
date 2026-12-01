@@ -1,3 +1,4 @@
+import errno
 import re
 from typing import Optional
 
@@ -40,6 +41,18 @@ DENIED_PRODUCTS = ["CAN Babel"]
 
 # "-BL", " BL" and signed bootloaders' "-Secure-BL-v10"
 BOOTLOADER_SUFFIX = re.compile(r"[- ](Secure-)?BL(-v\d+)?$")
+
+# EBUSY from opening a port another process holds exclusively, EAGAIN/EWOULDBLOCK from the exclusive flock
+PORT_BUSY_ERRNOS = {errno.EBUSY, errno.EAGAIN, errno.EWOULDBLOCK}
+
+
+class SerialPortBusy(Exception):
+    """The port is held by another process, like the MAVLink router, so whether it has a board is unknown."""
+
+
+def is_port_busy_error(error: BaseException) -> bool:
+    # pyserial's SerialException is an OSError carrying the errno of the failed open or flock
+    return isinstance(error, OSError) and error.errno in PORT_BUSY_ERRNOS
 
 
 def is_usb_port(port: SysFS) -> bool:
