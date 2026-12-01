@@ -8,6 +8,11 @@ End-to-end tests that run a full BlueOS (bootstrap + core) in different targets 
 - `uv`
 - `/dev/kvm` (without it the VM runs, but very slowly)
 
+## Release branches
+
+The CI of the release branches (like `1.4-dev`) also runs these tests, against their own images. Tests must pass on
+them too.
+
 ## Build the VM image
 
 The tests need the VM disk image at `.cache/sil.qcow2`. Build it once, and again whenever `targets/sil/image/` changes:
