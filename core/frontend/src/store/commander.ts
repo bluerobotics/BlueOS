@@ -4,11 +4,24 @@ import {
 
 import Notifier from '@/libs/notifier'
 import store from '@/store'
-import { RaspiCameraLegacyResponse, ReturnStruct, ShutdownType } from '@/types/commander'
+import {
+  LogsDownloadCheck, LogsQuery, LogsSummary, RaspiCameraLegacyResponse, ReturnStruct, ShutdownType,
+} from '@/types/commander'
 import { commander_service } from '@/types/frontend_services'
 import back_axios, { isBackendOffline } from '@/utils/api'
 
 const notifier = new Notifier(commander_service)
+
+function logsQueryParams(query: LogsQuery): Record<string, string> {
+  const params: Record<string, string> = { categories: query.categories.join(',') }
+  if (query.since !== undefined) {
+    params.since = String(Math.floor(query.since))
+  }
+  if (query.max_age !== undefined) {
+    params.max_age = String(Math.floor(query.max_age))
+  }
+  return params
+}
 
 @Module({
   dynamic: true,
@@ -237,6 +250,28 @@ class CommanderStore extends VuexModule {
       })
   }
 
+  @Action({ rawError: true })
+  async getLogsSummary(query: LogsQuery): Promise<LogsSummary> {
+    const response = await back_axios({
+      method: 'get',
+      url: `${this.API_URL}/logs/summary`,
+      timeout: 30000,
+      params: logsQueryParams(query),
+    })
+    return response.data
+  }
+
+  @Action({ rawError: true })
+  async checkLogsDownload(query: LogsQuery): Promise<LogsDownloadCheck> {
+    const response = await back_axios({
+      method: 'get',
+      url: `${this.API_URL}/logs/download/check`,
+      timeout: 30000,
+      params: logsQueryParams(query),
+    })
+    return response.data
+  }
+
   @Action
   requestOnBoardComputerReboot(): void {
     this.setOnBoardComputerRebootRequired(true)
@@ -251,4 +286,9 @@ class CommanderStore extends VuexModule {
 export { CommanderStore }
 
 const commander: CommanderStore = getModule(CommanderStore)
+
+export function logsDownloadUrl(query: LogsQuery): string {
+  return `${commander.API_URL}/logs/download?${new URLSearchParams(logsQueryParams(query))}`
+}
+
 export default commander

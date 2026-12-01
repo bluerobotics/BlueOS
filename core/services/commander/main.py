@@ -1,12 +1,15 @@
 #! /usr/bin/env python3
+import asyncio
 import json
 import logging
 import os
 import subprocess
 import time
+from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any, AsyncGenerator
+from typing import Any, AsyncGenerator, Awaitable, List, Optional
+from urllib.parse import quote
 
 import appdirs
 import uvicorn
@@ -15,17 +18,37 @@ from commonwealth.utils.commands import run_command
 from commonwealth.utils.general import delete_everything, delete_everything_stream
 from commonwealth.utils.logs import InterceptHandler, init_logger
 from commonwealth.utils.streaming import streamer
-from fastapi import FastAPI, HTTPException, status
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from fastapi_versioning import VersionedFastAPI, version
-from filebrowser.filebrowser import filebrowser
+from filebrowser.filebrowser import FilebrowserDownload, filebrowser
 from loguru import logger
+from starlette.background import BackgroundTask
 
 from dump_host_logs import prepare_system_logs
+from log_collection import (
+    SYSTEM,
+    TELEMETRY,
+    InvalidLogCategoryError,
+    LogCollector,
+    LogEntry,
+)
 
 SERVICE_NAME = "commander"
-LOG_FOLDER_PATH = os.environ.get("BLUEOS_LOG_FOLDER_PATH", "/var/logs/blueos")
-MAVLINK_LOG_FOLDER_PATH = os.environ.get("BLUEOS_MAVLINK_LOG_FOLDER_PATH", "/shortcuts/ardupilot_logs/logs/")
+
+log_collector = LogCollector()
+LOG_FOLDER_PATH = log_collector.categories[SYSTEM].directory
+MAVLINK_LOG_FOLDER_PATH = log_collector.categories[TELEMETRY].directory
+
+# 2100-01-01T00:00:00Z, far past any plausible log modification time
+MAX_LOGS_SINCE = 4102444800
+MAX_LOGS_MAX_AGE = 100 * 365 * 24 * 60 * 60
+# Filebrowser runs Go's net/http server with default limits, which rejects requests whose request
+# line plus headers exceed http.DefaultMaxHeaderBytes (1 MiB). Keep the zip URL well below that.
+MAX_FILEBROWSER_URL_LENGTH = 512 * 1024
+# Stops nginx from spooling multi-GB downloads to disk when the client is slower than the source
+NO_BUFFERING_HEADERS = {"X-Accel-Buffering": "no"}
+FILE_CHUNK_SIZE = 64 * 1024
 
 logging.basicConfig(handlers=[InterceptHandler()], level=0)
 init_logger(SERVICE_NAME)
@@ -74,6 +97,130 @@ def deletion_stream_response(path: Path) -> StreamingResponse:
             "X-Accel-Buffering": "no",  # Disable buffering for nginx
         },
     )
+
+
+async def refresh_filebrowser_token() -> None:
+    try:
+        # Fresh token every download so a cached JWT cannot expire mid-stream.
+        # Fail before StreamingResponse so auth errors return 502, not a broken zip.
+        await filebrowser.update_filebrowser_token()
+    except Exception as error:
+        logger.exception(f"Failed to authenticate with filebrowser: {error}")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Failed to authenticate with filebrowser: {error}",
+        ) from error
+
+
+async def checked_download(request: Awaitable[FilebrowserDownload]) -> FilebrowserDownload:
+    try:
+        return await request
+    except Exception as error:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(error)) from error
+
+
+def zip_stream_response(download: FilebrowserDownload, filename: str) -> StreamingResponse:
+    return StreamingResponse(
+        download.body(),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', **NO_BUFFERING_HEADERS},
+        # Closes the upstream connection even if the client leaves before the body is iterated
+        background=BackgroundTask(download.close),
+    )
+
+
+def attachment_disposition(filename: str) -> str:
+    quoted = quote(filename)
+    # RFC 6266: names that need escaping only fit the percent-encoded filename* form
+    return f"attachment; filename*=utf-8''{quoted}" if quoted != filename else f'attachment; filename="{filename}"'
+
+
+async def file_stream_response(entry: LogEntry) -> StreamingResponse:
+    try:
+        file = await asyncio.to_thread(lambda: entry.path.open("rb"))
+    except FileNotFoundError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=f"Log file {entry.path.name} no longer exists."
+        ) from error
+
+    # Logs still being written (.BIN while armed, tlogs) grow after Content-Length is sent, and sending more
+    # than that breaks the connection, so stream exactly the collected size.
+    async def body() -> AsyncGenerator[bytes, None]:
+        remaining = entry.size
+        while remaining > 0:
+            chunk = await asyncio.to_thread(file.read, min(remaining, FILE_CHUNK_SIZE))
+            if not chunk:
+                break
+            remaining -= len(chunk)
+            yield chunk
+
+    return StreamingResponse(
+        body(),
+        media_type="application/octet-stream",
+        headers={
+            "Content-Length": str(entry.size),
+            "Content-Disposition": attachment_disposition(entry.path.name),
+            **NO_BUFFERING_HEADERS,
+        },
+        # Closes the file even if the client leaves before the body is iterated
+        background=BackgroundTask(file.close),
+    )
+
+
+@dataclass
+class LogSelection:
+    categories: List[str]
+    since: Optional[float]
+
+
+def log_selection(
+    categories: str = Query(..., description="Comma separated log categories."),
+    since: Optional[float] = Query(
+        None, ge=0, le=MAX_LOGS_SINCE, description="Only files modified at or after this unix time, in seconds."
+    ),
+    max_age: Optional[float] = Query(
+        None,
+        ge=0,
+        le=MAX_LOGS_MAX_AGE,
+        description="Only files modified in the last `max_age` seconds, according to the vehicle clock.",
+    ),
+) -> LogSelection:
+    try:
+        names = log_collector.parse_categories(categories)
+    except InvalidLogCategoryError as error:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)) from error
+    if since is not None and max_age is not None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Use either `since` or `max_age`, not both."
+        )
+    # Resolved on the vehicle clock, which also wrote the file modification times
+    if max_age is not None:
+        since = time.time() - max_age
+    return LogSelection(names, since)
+
+
+async def collect_logs(selection: LogSelection, allow_empty: bool = False) -> List[LogEntry]:
+    entries = await asyncio.to_thread(log_collector.collect, selection.categories, selection.since)
+    if not entries and not allow_empty:
+        since = selection.since
+        period = (
+            f" modified since {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime(since))}" if since is not None else ""
+        )
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No log files found for {', '.join(selection.categories)}{period}.",
+        )
+    return entries
+
+
+def logs_zip_paths(entries: List[LogEntry]) -> List[str]:
+    paths = [log_collector.filebrowser_path(entry.path) for entry in entries]
+    if len(filebrowser.files_zip_relative_url(paths)) > MAX_FILEBROWSER_URL_LENGTH:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Too many files ({len(paths)}) for one download; choose a shorter time range or fewer log types.",
+        )
+    return paths
 
 
 @app.post("/command/host", status_code=status.HTTP_200_OK)
@@ -207,7 +354,7 @@ async def reset_settings(i_know_what_i_am_doing: bool = False) -> Any:
 @version(1, 0)
 async def remove_log_services(i_know_what_i_am_doing: bool = False) -> Any:
     check_what_i_am_doing(i_know_what_i_am_doing)
-    delete_everything(Path(LOG_FOLDER_PATH))
+    delete_everything(LOG_FOLDER_PATH)
 
 
 @app.post("/services/remove_log_stream", status_code=status.HTTP_200_OK)
@@ -215,14 +362,14 @@ async def remove_log_services(i_know_what_i_am_doing: bool = False) -> Any:
 async def remove_log_services_stream(i_know_what_i_am_doing: bool = False) -> StreamingResponse:
     """Stream the deletion of log files, providing real-time updates about each file being deleted."""
     check_what_i_am_doing(i_know_what_i_am_doing)
-    return deletion_stream_response(Path(LOG_FOLDER_PATH))
+    return deletion_stream_response(LOG_FOLDER_PATH)
 
 
 @app.post("/services/remove_mavlink_log", status_code=status.HTTP_200_OK)
 @version(1, 0)
 async def remove_mavlink_log_services(i_know_what_i_am_doing: bool = False) -> Any:
     check_what_i_am_doing(i_know_what_i_am_doing)
-    delete_everything(Path(MAVLINK_LOG_FOLDER_PATH))
+    delete_everything(MAVLINK_LOG_FOLDER_PATH)
 
 
 @app.post("/services/remove_mavlink_log_stream", status_code=status.HTTP_200_OK)
@@ -230,13 +377,13 @@ async def remove_mavlink_log_services(i_know_what_i_am_doing: bool = False) -> A
 async def remove_mavlink_log_services_stream(i_know_what_i_am_doing: bool = False) -> StreamingResponse:
     """Stream the deletion of MAVLink log files, providing real-time updates about each file being deleted."""
     check_what_i_am_doing(i_know_what_i_am_doing)
-    return deletion_stream_response(Path(MAVLINK_LOG_FOLDER_PATH))
+    return deletion_stream_response(MAVLINK_LOG_FOLDER_PATH)
 
 
 @app.get("/services/check_log_folder_size", status_code=status.HTTP_200_OK)
 @version(1, 0)
 async def check_log_folder_size() -> Any:
-    log_path = Path(LOG_FOLDER_PATH)
+    log_path = LOG_FOLDER_PATH
     # Return the total size in bytes
     return sum(file.stat().st_size for file in log_path.glob("**/*") if file.is_file())
 
@@ -250,29 +397,63 @@ async def download_system_logs() -> StreamingResponse:
     except Exception as error:
         logger.exception(f"Failed to prepare system logs diagnostics: {error}")
 
-    try:
-        # Fresh token every download so a cached JWT cannot expire mid-stream.
-        # Fail before StreamingResponse so auth errors return 502, not a broken zip.
-        await filebrowser.update_filebrowser_token()
-    except Exception as error:
-        logger.exception(f"Failed to authenticate with filebrowser: {error}")
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Failed to authenticate with filebrowser: {error}",
-        ) from error
+    await refresh_filebrowser_token()
+    download = await checked_download(filebrowser.open_folder_zip(log_collector.filebrowser_path(LOG_FOLDER_PATH)))
+    return zip_stream_response(download, time.strftime("blueos-system-logs-%Y%m%d-%H%M%S.zip", time.gmtime()))
 
-    filename = time.strftime("blueos-system-logs-%Y%m%d-%H%M%S.zip", time.gmtime())
-    return StreamingResponse(
-        filebrowser.download_folder("system_root/var/logs/blueos"),
-        media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+
+@app.get("/logs/summary", status_code=status.HTTP_200_OK)
+@version(1, 0)
+async def logs_summary(selection: LogSelection = Depends(log_selection)) -> Any:
+    """Count the log files of each category, in the requested time range and in total."""
+    return await asyncio.to_thread(log_collector.summarize, selection.categories, selection.since)
+
+
+@app.get("/logs/download/check", status_code=status.HTTP_200_OK)
+@version(1, 0)
+async def check_logs_download(selection: LogSelection = Depends(log_selection)) -> Any:
+    """Fail like /logs/download would, without preparing diagnostics or streaming anything."""
+    # Host diagnostics are only generated by the download itself, so system logs are never empty
+    entries = await collect_logs(selection, allow_empty=SYSTEM in selection.categories)
+    if len(entries) > 1:
+        logs_zip_paths(entries)
+    return {"files": len(entries), "bytes": sum(entry.size for entry in entries)}
+
+
+@app.get("/logs/download", status_code=status.HTTP_200_OK)
+@version(1, 0)
+async def download_logs(selection: LogSelection = Depends(log_selection)) -> Response:
+    """Stream a single zip with the log files of each requested category.
+
+    When exactly one file matches, it is sent as is instead of zipped.
+    """
+    if SYSTEM in selection.categories:
+        try:
+            await prepare_system_logs()
+        except Exception as error:
+            logger.exception(f"Failed to prepare system logs diagnostics: {error}")
+
+    entries = await collect_logs(selection)
+
+    # Filebrowser v2.30 names zip entries relative to the files' common prefix, which for a
+    # single file is the file itself, so it writes no entry and returns an empty zip.
+    if len(entries) == 1:
+        return await file_stream_response(entries[0])
+
+    # Zip entries are named relative to the selected files' common prefix, so the layout depends on
+    # the selection: a flat list for one folder, `system_root/...` paths when system logs are included.
+    # Files are zipped by name: one that log_zipper gzips and deletes meanwhile is skipped by filebrowser
+    # (logged as "Failed to archive"), its .gz replacement is only included by the next download.
+    paths = logs_zip_paths(entries)
+    await refresh_filebrowser_token()
+    download = await checked_download(filebrowser.open_files_zip(paths))
+    return zip_stream_response(download, time.strftime("blueos-logs-%Y%m%d-%H%M%S.zip", time.gmtime()))
 
 
 @app.get("/services/check_mavlink_log_folder_size", status_code=status.HTTP_200_OK)
 @version(1, 0)
 async def check_mavlink_log_folder_size() -> Any:
-    log_path = Path(MAVLINK_LOG_FOLDER_PATH)
+    log_path = MAVLINK_LOG_FOLDER_PATH
     # Return the total size in bytes
     return sum(file.stat().st_size for file in log_path.glob("**/*") if file.is_file())
 

@@ -8,6 +8,18 @@
         {{ t`Autopilot logs` }}
         <v-spacer />
         <v-btn
+          class="mr-2"
+          color="primary"
+          small
+          data-testid="log-manager-download-logs"
+          @click="show_download_dialog = true"
+        >
+          <v-icon left small>
+            mdi-folder-zip
+          </v-icon>
+          {{ t`Download logs` }}
+        </v-btn>
+        <v-btn
           v-tooltip="t`Fetch available logs`"
           icon
           @click="fetchAvailableLogs"
@@ -80,6 +92,7 @@
       :confirm-label="t`Delete logs`"
       @confirm="removeLogs"
     />
+    <log-download-dialog v-model="show_download_dialog" />
   </v-container>
 </template>
 
@@ -94,10 +107,12 @@ import { prettifySize } from '@/utils/helper_functions'
 
 import SpinningLogo from '../common/SpinningLogo.vue'
 import WarningDialog from '../common/WarningDialog.vue'
+import LogDownloadDialog from './LogDownloadDialog.vue'
 
 export default Vue.extend({
   name: 'LogManager',
   components: {
+    LogDownloadDialog,
     SpinningLogo,
     WarningDialog,
   },
@@ -109,6 +124,7 @@ export default Vue.extend({
       logs_fetched: false,
       selected_logs: [] as FilebrowserFile[],
       show_delete_confirm: false,
+      show_download_dialog: false,
       deleting: false,
       downloading: false,
       headers: [

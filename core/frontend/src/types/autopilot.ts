@@ -24,11 +24,25 @@ export enum FirmwareVehicleType {
 export enum Platform {
   Pixhawk1 = 'Pixhawk1',
   Pixhawk4 = 'Pixhawk4',
+  Pixhawk6X = 'Pixhawk6X',
+  Pixhawk6C = 'Pixhawk6C',
+  CubeOrange = 'CubeOrange',
   GenericSerial = 'GenericSerial',
   Navigator = 'navigator',
   SITL_X86 = 'SITL_x86_64_linux_gnu',
   SITL_ARM = 'SITL_arm_linux_gnueabihf',
 }
+
+// Mirrors the PlatformType.Serial entries of Platform.type in
+// core/services/ardupilot_manager/typedefs.py
+export const SERIAL_PLATFORMS: Platform[] = [
+  Platform.Pixhawk1,
+  Platform.Pixhawk4,
+  Platform.Pixhawk6X,
+  Platform.Pixhawk6C,
+  Platform.CubeOrange,
+  Platform.GenericSerial,
+]
 
 // Mirrors the SITLFrame enum from
 // core/services/ardupilot_manager/typedefs.py
