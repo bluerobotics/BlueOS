@@ -3,6 +3,7 @@ name: PR labeler (compute)
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
+  workflow_call:
 
 permissions:
   contents: read
