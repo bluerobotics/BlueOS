@@ -19,9 +19,13 @@ from exceptions import (
     NoPreferredBoardSet,
 )
 from firmware.FirmwareManagement import FirmwareManager
+from flight_controller_detector.board_identity import (
+    board_matches_preferred,
+    find_detected_board,
+    is_same_hardware,
+)
 from flight_controller_detector.Detector import Detector as BoardDetector
 from flight_controller_detector.linux.linux_boards import LinuxFlightController
-from flight_controller_detector.serial_identification import GENERIC_SERIAL_PLATFORM
 from loguru import logger
 from mavlink_proxy.Endpoint import Endpoint, EndpointType
 from mavlink_proxy.exceptions import EndpointAlreadyExists
@@ -39,45 +43,6 @@ from typedefs import (
     TLogMode,
     Vehicle,
 )
-
-
-def board_matches_preferred(preferred: FlightController, detected: FlightController) -> bool:
-    """Check if a detected board is the saved one. Path, flags and USB strings can change between sessions."""
-    if preferred.type != detected.type:
-        return False
-    if (
-        preferred.ardupilot_board_id is not None
-        and detected.ardupilot_board_id is not None
-        and preferred.ardupilot_board_id != detected.ardupilot_board_id
-    ):
-        return False
-    # Serial boards saved before board ids existed may only be known by their USB product name, and their saved
-    # platform may not be the manifest one (e.g. "CubeOrange" for a "CubeOrange+"). The v1 API reports serial boards
-    # it has no legacy platform for as "GenericSerial", with their board id.
-    if preferred.type == PlatformType.Serial and (
-        preferred.ardupilot_board_id is None or preferred.platform.name == GENERIC_SERIAL_PLATFORM
-    ):
-        if preferred.name == detected.name:
-            return True
-        if preferred.platform.name == GENERIC_SERIAL_PLATFORM:
-            return False
-    return preferred.platform.name.lower() == detected.platform.name.lower()
-
-
-def is_same_hardware(board: FlightController, other: FlightController) -> bool:
-    """Check if two serial boards are the same hardware, flashing another build renames a board and its platform
-    (e.g. "MatekH743" -> "MatekH743-bdshot")."""
-    if (
-        board.type != PlatformType.Serial
-        or other.type != PlatformType.Serial
-        or board.ardupilot_board_id is None
-        or board.ardupilot_board_id != other.ardupilot_board_id
-    ):
-        return False
-    if board.path is not None and board.path == other.path:
-        return True
-    serial_number = BoardDetector.usb_serial_number(board.path)
-    return serial_number is not None and serial_number == BoardDetector.usb_serial_number(other.path)
 
 
 class AutoPilotManager(metaclass=Singleton):
@@ -628,13 +593,11 @@ class AutoPilotManager(metaclass=Singleton):
         try:
             preferred_board = self.get_preferred_board()
             logger.debug(f"Preferred flight-controller is {preferred_board.name}.")
-            for board in boards:
-                if board_matches_preferred(preferred_board, board):
-                    return board
-            for board in boards:
-                if is_same_hardware(preferred_board, board):
+            board = find_detected_board(preferred_board, boards)
+            if board is not None:
+                if not board_matches_preferred(preferred_board, board):
                     logger.info(f"Flight-controller {preferred_board.name} is now running {board.name}.")
-                    return board
+                return board
             logger.debug(f"Flight-controller {preferred_board.name} not connected.")
         except NoPreferredBoardSet as error:
             logger.warning(error)

@@ -7,8 +7,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import flight_controller_detector.Detector as detector_module
 import psutil
 import pytest
-from autopilot_manager import (
-    AutoPilotManager,
+from autopilot_manager import AutoPilotManager
+from flight_controller_detector.board_identity import (
     board_matches_preferred,
     is_same_hardware,
 )

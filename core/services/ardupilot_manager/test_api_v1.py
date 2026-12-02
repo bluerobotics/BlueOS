@@ -15,13 +15,21 @@ from fastapi import APIRouter, FastAPI
 from firmware.install_job import FirmwareInstallJobManager, OutputCallback
 from flight_controller_detector.Detector import Detector
 from pydantic import TypeAdapter
-from typedefs import FlightController, FlightControllerFlags, Platform, PlatformType
+from typedefs import (
+    Firmware,
+    FlightController,
+    FlightControllerFlags,
+    Platform,
+    PlatformType,
+    Vehicle,
+)
 
 # Importing the routers instantiates the AutoPilotManager singleton, which touches the real settings and folders
 _stub_manager = AutoPilotManager.__new__(AutoPilotManager)
 _stub_manager._current_board = None
 Singleton._instances.setdefault(AutoPilotManager, _stub_manager)
 
+from api import firmware_install  # noqa: E402 pylint: disable=wrong-import-position
 from api.v1.routers import index  # noqa: E402 pylint: disable=wrong-import-position
 from api.v2.routers import (  # noqa: E402 pylint: disable=wrong-import-position
     index as index_v2,
@@ -93,20 +101,25 @@ async def test_v1_board_uses_legacy_platform_names(
     assert (await get_v1_board(monkeypatch, board))["platform"] == legacy_name
 
 
+def use_autopilot(monkeypatch: pytest.MonkeyPatch, autopilot: Any) -> None:
+    for module in (index, index_v2, firmware_install):
+        monkeypatch.setattr(module, "autopilot", autopilot)
+
+
 async def test_target_board_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
     available_boards = AsyncMock(return_value=[CUBE_BL, MATEK])
-    monkeypatch.setattr(index, "autopilot", SimpleNamespace(current_board=MATEK, available_boards=available_boards))
+    use_autopilot(monkeypatch, SimpleNamespace(current_board=MATEK, available_boards=available_boards))
 
-    assert await index.target_board(None) == MATEK
+    assert await firmware_install.target_board(None) == MATEK
     available_boards.assert_not_awaited()
-    assert await index.target_board(None, 140) == CUBE_BL
-    assert await index.target_board("matekh743") == MATEK
-    assert await index.target_board("CubeOrange-BL") == CUBE_BL
-    assert await index.target_board("MatekH743", 1013) == MATEK
+    assert await firmware_install.target_board(None, 140) == CUBE_BL
+    assert await firmware_install.target_board("matekh743") == MATEK
+    assert await firmware_install.target_board("CubeOrange-BL") == CUBE_BL
+    assert await firmware_install.target_board("MatekH743", 1013) == MATEK
     with pytest.raises(ValueError):
-        await index.target_board("MatekH743", 140)
+        await firmware_install.target_board("MatekH743", 140)
     with pytest.raises(ValueError):
-        await index.target_board(None, 9)
+        await firmware_install.target_board(None, 9)
 
 
 @pytest.fixture(name="fake_autopilot")
@@ -121,8 +134,8 @@ def fixture_fake_autopilot(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> S
         restore_default_firmware=AsyncMock(),
         change_board=AsyncMock(),
     )
-    monkeypatch.setattr(index, "autopilot", fake)
-    monkeypatch.setattr(index, "install_jobs", FirmwareInstallJobManager())
+    use_autopilot(monkeypatch, fake)
+    monkeypatch.setattr(firmware_install, "install_jobs", FirmwareInstallJobManager())
     return fake
 
 
@@ -172,8 +185,7 @@ async def test_v1_available_boards_keep_old_shape(client: httpx.AsyncClient, fak
     fake_autopilot.available_boards.assert_awaited_once_with(True)
 
 
-async def test_v2_available_boards(monkeypatch: pytest.MonkeyPatch, fake_autopilot: SimpleNamespace) -> None:
-    monkeypatch.setattr(index_v2, "autopilot", fake_autopilot)
+async def test_v2_available_boards(fake_autopilot: SimpleNamespace) -> None:
     app = FastAPI()
     app.include_router(index_v2.index_router_v2)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
@@ -200,6 +212,28 @@ async def test_v2_available_boards(monkeypatch: pytest.MonkeyPatch, fake_autopil
     fake_autopilot.available_boards.assert_awaited_once_with(True)
 
 
+MATEK_FIRMWARES = [
+    Firmware(board_id=1013, platform="MatekH743", name="OFFICIAL", url="https://fw/MatekH743/official.apj"),
+    Firmware(board_id=1013, platform="MatekH743", name="BETA", url="https://fw/MatekH743/beta.apj"),
+    Firmware(
+        board_id=1013, platform="MatekH743-bdshot", name="OFFICIAL", url="https://fw/MatekH743-bdshot/official.apj"
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "version, expected",
+    [("v1", MATEK_FIRMWARES[:2]), ("v2", MATEK_FIRMWARES)],
+)
+async def test_available_firmwares(fake_autopilot: SimpleNamespace, version: str, expected: List[Firmware]) -> None:
+    fake_autopilot.get_available_firmwares = AsyncMock(return_value=MATEK_FIRMWARES)
+    client = router_client(index.index_router_v1 if version == "v1" else index_v2.index_router_v2)
+    response = await client.get("/available_firmwares", params={"vehicle": "Sub", "board_id": 1013})
+    assert response.status_code == 200, response.text
+    assert [Firmware.model_validate(firmware) for firmware in response.json()] == expected
+    fake_autopilot.get_available_firmwares.assert_awaited_once_with(Vehicle.Sub, MATEK)
+
+
 def stream_lines(response: httpx.Response) -> List[List[str]]:
     return [[entry["stream"], entry["data"]] for entry in map(json.loads, response.text.splitlines())]
 
@@ -224,7 +258,7 @@ async def test_v1_board_round_trip_for_boards_without_legacy_platform(
     monkeypatch.setattr(manager, "available_boards", AsyncMock(return_value=[MATEK]))
     monkeypatch.setattr(manager, "_kill_ardupilot_locked", AsyncMock())
     monkeypatch.setattr(manager, "_start_ardupilot_locked", AsyncMock())
-    monkeypatch.setattr(index, "autopilot", manager)
+    use_autopilot(monkeypatch, manager)
 
     response = await client.post("/board", json=matek)
     assert response.status_code == 200, response.text
@@ -274,8 +308,8 @@ async def test_flashing_another_build_of_the_running_board(
     monkeypatch.setattr(manager, "setup", AsyncMock())
     monkeypatch.setattr(manager, "start_mavlink_manager", AsyncMock())
     monkeypatch.setattr(manager, "_kill_ardupilot_locked", kill)
-    monkeypatch.setattr(index, "autopilot", manager)
-    monkeypatch.setattr(index, "install_jobs", FirmwareInstallJobManager())
+    use_autopilot(monkeypatch, manager)
+    monkeypatch.setattr(firmware_install, "install_jobs", FirmwareInstallJobManager())
 
     await manager.change_board(MATEK)
     assert manager.current_board is not None and manager.current_board.name == "MatekH743"
@@ -351,7 +385,7 @@ async def test_restore_without_default_firmware(
 async def test_install_routes_are_locked_while_busy(
     install_client: httpx.AsyncClient, fake_autopilot: SimpleNamespace
 ) -> None:
-    with index.install_jobs.reserve():
+    with firmware_install.install_jobs.reserve():
         responses = [
             await install_client.post("/install_firmware_from_url", params={"url": "https://fw"}),
             await install_client.post("/install_firmware_from_file", files={"binary": ("fw.apj", b"{}")}),
@@ -397,7 +431,7 @@ async def test_progress_replays_running_install(client_v2: httpx.AsyncClient, fa
 
     fake_autopilot.restore_default_firmware.side_effect = restore
     install = asyncio.create_task(client_v2.post("/restore_default_firmware", params={"board_name": "MatekH743"}))
-    while index.install_jobs.running_job is None:
+    while firmware_install.install_jobs.running_job is None:
         await asyncio.sleep(0.01)
     progress = asyncio.create_task(client_v2.get("/install_firmware_progress"))
     await asyncio.sleep(0.05)
@@ -422,7 +456,7 @@ async def test_v1_install_from_file_waits_for_the_job(
     assert response.json() is None
     fake_autopilot.install_firmware_from_file.assert_awaited_once()
     assert not custom_firmware.exists()
-    assert index.install_jobs.running_job is None
+    assert firmware_install.install_jobs.running_job is None
 
 
 async def test_v1_install_failure_is_an_http_error(client: httpx.AsyncClient, fake_autopilot: SimpleNamespace) -> None:
@@ -430,4 +464,4 @@ async def test_v1_install_failure_is_an_http_error(client: httpx.AsyncClient, fa
     response = await client.post("/restore_default_firmware", params={"board_name": "MatekH743"})
     assert response.status_code == 500
     assert response.json()["detail"] == "Error: Program CRC failed"
-    assert index.install_jobs.running_job is None
+    assert firmware_install.install_jobs.running_job is None
