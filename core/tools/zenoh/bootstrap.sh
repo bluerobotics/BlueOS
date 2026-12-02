@@ -55,6 +55,9 @@ for BINARY in "${BINARIES[@]}"; do
   echo " - Download: ${URL}"
   wget -q "$URL" -O "${DOWNLOAD_FOLDER}/${BINARY}.zip"
 done
+for FILE in LICENSE NOTICE.md; do
+  wget -q "https://github.com/eclipse-zenoh/zenoh/raw/$VERSION/$FILE" -P "${VIRTUAL_ENV:-/usr}/share/licenses/$PROJECT_NAME"
+done
 echo "Downloaded all binaries, now installing to $BINARY_PATH"
 
 cd "$DOWNLOAD_FOLDER"
