@@ -2,6 +2,7 @@ import asyncio
 from functools import wraps
 from typing import Any, Callable, List, Tuple, cast
 
+from commonwealth.utils.apis import GenericErrorHandlingRoute
 from commonwealth.utils.streaming import streamer
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import Response, StreamingResponse
@@ -22,7 +23,7 @@ from manifest.exceptions import ManifestBackendOffline
 extension_router_v2 = APIRouter(
     prefix="/extension",
     tags=["extension_v2"],
-    route_class=versioned_api_route(2, 0),
+    route_class=versioned_api_route(2, 0, GenericErrorHandlingRoute),
     responses={status.HTTP_404_NOT_FOUND: {"description": "Not found"}},
 )
 
@@ -201,29 +202,25 @@ async def upload_tar_file(file: UploadFile = File(...)) -> dict[str, Any]:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File must be a .tar file")
 
     # Read uploaded file content directly - no need for temp file since import_image accepts bytes
-    try:
-        content = await file.read()
+    content = await file.read()
 
-        # Load image from tar file
-        logger.info(f"Loading image from tar file: {file.filename}")
-        image_name = await Extension.load_image_from_tar(content)
-        logger.info(f"Image loaded: {image_name}")
+    # Load image from tar file
+    logger.info(f"Loading image from tar file: {file.filename}")
+    image_name = await Extension.load_image_from_tar(content)
+    logger.info(f"Image loaded: {image_name}")
 
-        # Inspect image to extract metadata
-        metadata = await Extension.inspect_image_labels(image_name)
+    # Inspect image to extract metadata
+    metadata = await Extension.inspect_image_labels(image_name)
 
-        # Create temporary extension
-        temp_extension = await Extension.create_temporary_extension(image_name, metadata)
+    # Create temporary extension
+    temp_extension = await Extension.create_temporary_extension(image_name, metadata)
 
-        # Return metadata for frontend editing
-        return {
-            "temp_tag": temp_extension.tag,
-            "metadata": metadata,
-            "image_name": image_name,
-        }
-    except Exception as error:
-        logger.error(f"Failed to process tar file: {error}")
-        raise
+    # Return metadata for frontend editing
+    return {
+        "temp_tag": temp_extension.tag,
+        "metadata": metadata,
+        "image_name": image_name,
+    }
 
 
 @extension_router_v2.post("/upload/keep-alive", status_code=status.HTTP_204_NO_CONTENT)

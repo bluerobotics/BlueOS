@@ -2,6 +2,7 @@ import uuid
 from functools import wraps
 from typing import Any, Callable, List, Tuple
 
+from commonwealth.utils.apis import GenericErrorHandlingRoute
 from fastapi import APIRouter, Body, HTTPException, status
 from fastapi_versioning import versioned_api_route
 
@@ -12,7 +13,7 @@ from jobs.models import Job, JobMethod
 jobs_router_v2 = APIRouter(
     prefix="/jobs",
     tags=["jobs_v2"],
-    route_class=versioned_api_route(2, 0),
+    route_class=versioned_api_route(2, 0, GenericErrorHandlingRoute),
     responses={status.HTTP_404_NOT_FOUND: {"description": "Not found"}},
 )
 
