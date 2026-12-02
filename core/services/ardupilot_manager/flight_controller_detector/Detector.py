@@ -252,6 +252,7 @@ class Detector:
         return list(boards)
 
     @staticmethod
+    # Only called with _probing_lock held, the cache does not coalesce concurrent async calls
     @temporary_cache(timeout_seconds=5)
     async def _probe_serial_flight_controllers(known_boards: Tuple[FlightController, ...]) -> List[FlightController]:
         usb_devices: Dict[str, List[SysFS]] = {}
