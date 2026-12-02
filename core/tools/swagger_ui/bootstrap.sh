@@ -28,4 +28,12 @@ curl -fsSL "$SWAGGER_UI_JS_URL" -o "$STATIC_FOLDER/swagger-ui-bundle.js"
 curl -fsSL "$SWAGGER_UI_CSS_URL" -o "$STATIC_FOLDER/swagger-ui.css"
 curl -fsSL "$REDOC_JS_URL" -o "$STATIC_FOLDER/redoc.standalone.js"
 
+# The bundles point to their third-party notices in a .LICENSE.txt next to them
+curl -fsSL "$SWAGGER_UI_JS_URL.LICENSE.txt" -o "$STATIC_FOLDER/swagger-ui-bundle.js.LICENSE.txt"
+curl -fsSL "$REDOC_JS_URL.LICENSE.txt" -o "$STATIC_FOLDER/redoc.standalone.js.LICENSE.txt"
+for file in LICENSE NOTICE; do
+    curl -fsSL --create-dirs "https://cdn.jsdelivr.net/npm/swagger-ui-dist@$SWAGGER_UI_VERSION/$file" -o "/usr/share/licenses/swagger-ui/$file"
+done
+curl -fsSL --create-dirs "https://cdn.jsdelivr.net/npm/redoc@$REDOC_VERSION/LICENSE" -o "/usr/share/licenses/redoc/LICENSE"
+
 echo "Finished installing $PROJECT_NAME"
