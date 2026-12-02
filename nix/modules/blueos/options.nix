@@ -132,7 +132,7 @@ in
       };
     };
 
-    docker = {
+    container = {
       tag = mkOption {
         type = types.str;
         default = "master";
@@ -140,7 +140,7 @@ in
         description = ''
           Tag of the BlueOS containers this host runs. It is the only thing that
           decides which BlueOS is installed: the version chooser moves it
-          forward through Docker, not through NixOS generations.
+          forward through the container runtime, not through NixOS generations.
         '';
       };
 
@@ -178,11 +178,11 @@ in
           Images to ship inside the SD card, so a board whose first boot has no
           network can still install BlueOS. Each is loaded before anything pulls
           from a registry, and keeps the tag its archive carries, so the core
-          image here has to be the one `docker.tag` names.
+          image here has to be the one `container.tag` names.
 
           Each archive is a fixed-output derivation pinned to one release, so
-          setting this while leaving `docker.tag` at a moving tag would put two
-          different BlueOS versions on the card.
+          setting this while leaving `container.tag` at a moving tag would put
+          two different BlueOS versions on the card.
         '';
       };
     };
