@@ -22,7 +22,7 @@ from uvicorn import Config, Server
 from api.dns import DnsData
 from api.manager import EthernetManager, NetworkInterface, NetworkInterfaceMetricApi
 from config import SERVICE_NAME
-from typedefs import Route
+from typedefs import PrimaryInterfaces, Route
 
 logging.basicConfig(handlers=[InterceptHandler()], level=0)
 init_logger(SERVICE_NAME)
@@ -61,6 +61,13 @@ async def configure_interface(interface: NetworkInterface = Body(...)) -> Any:
 def retrieve_interfaces() -> Any:
     """REST API endpoint to retrieve the all network interfaces."""
     return manager.get_interfaces()
+
+
+@app.get("/primary_interfaces", response_model=PrimaryInterfaces, summary="Retrieve main ethernet and wifi interfaces.")
+@version(1, 0)
+def retrieve_primary_interfaces() -> Any:
+    """REST API endpoint to retrieve the names of the main ethernet and wifi interfaces."""
+    return manager.get_primary_interfaces()
 
 
 @app.post("/set_interfaces_priority", summary="Set interface priority")
