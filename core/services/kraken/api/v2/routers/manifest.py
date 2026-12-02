@@ -1,6 +1,7 @@
 from functools import wraps
 from typing import Any, Callable, Tuple
 
+from commonwealth.utils.apis import GenericErrorHandlingRoute
 from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import PlainTextResponse
 from fastapi_versioning import versioned_api_route
@@ -25,7 +26,7 @@ from manifest.models import (
 manifest_router_v2 = APIRouter(
     prefix="/manifest",
     tags=["manifest_v2"],
-    route_class=versioned_api_route(2, 0),
+    route_class=versioned_api_route(2, 0, GenericErrorHandlingRoute),
     responses={status.HTTP_404_NOT_FOUND: {"description": "Not found"}},
 )
 

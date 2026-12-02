@@ -1,6 +1,7 @@
 import asyncio
 from typing import Any, List, cast
 
+from commonwealth.utils.apis import GenericErrorHandlingRoute
 from commonwealth.utils.streaming import streamer
 from fastapi import APIRouter, status
 from fastapi.responses import StreamingResponse
@@ -14,7 +15,7 @@ from extension.models import ExtensionInstallSource
 extension_router_v1 = APIRouter(
     prefix="/extension",
     tags=["extension_v1"],
-    route_class=versioned_api_route(1, 0),
+    route_class=versioned_api_route(1, 0, GenericErrorHandlingRoute),
     responses={status.HTTP_404_NOT_FOUND: {"description": "Not found"}},
 )
 

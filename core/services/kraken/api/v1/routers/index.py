@@ -1,5 +1,6 @@
 from typing import Any, List, Optional, cast
 
+from commonwealth.utils.apis import GenericErrorHandlingRoute
 from commonwealth.utils.streaming import streamer, timeout_streamer
 from fastapi import APIRouter, status
 from fastapi.responses import PlainTextResponse, RedirectResponse, StreamingResponse
@@ -15,7 +16,7 @@ from manifest.models import RepositoryEntry
 
 index_router_v1 = APIRouter(
     tags=["index_v1"],
-    route_class=versioned_api_route(1, 0),
+    route_class=versioned_api_route(1, 0, GenericErrorHandlingRoute),
     responses={status.HTTP_404_NOT_FOUND: {"description": "Not found"}},
 )
 
