@@ -84,6 +84,7 @@ import SelfHealthTest from '@/components/health/SelfHealthTest.vue'
 import GenericViewer from '@/components/vehiclesetup/viewers/GenericViewer.vue'
 import VideoThumbnail from '@/components/video-manager/VideoThumbnail.vue'
 import { OneMoreTime } from '@/one-more-time'
+import ethernet from '@/store/ethernet'
 import helper from '@/store/helper'
 import mavlink from '@/store/mavlink'
 import video from '@/store/video'
@@ -125,6 +126,7 @@ export default Vue.extend({
       windowHeight: window.innerHeight,
       windowWidth: window.innerWidth,
       fetch_streams_task: new OneMoreTime({ delay: 10000, disposeWith: this }),
+      fetch_primary_interfaces_task: new OneMoreTime({ delay: 10000, disposeWith: this }),
       lastOrientation: { roll: 0, pitch: 0, yaw: 0 } as Orientation,
     }
   },
@@ -132,6 +134,7 @@ export default Vue.extend({
     apps(): AppItem[] {
       return [
         ...this.baseApps,
+        ...this.networkWidgets,
         ...this.videoStreamWidgets,
       ]
     },
@@ -167,7 +170,13 @@ export default Vue.extend({
             mode: 'graph',
           },
         },
-        {
+      ]
+    },
+    networkWidgets(): AppItem[] {
+      const { ethernet: ethernet_name, wifi: wifi_name } = ethernet.primary_interfaces
+      const widgets: AppItem[] = []
+      if (ethernet_name) {
+        widgets.push({
           icon: 'mdi-ethernet',
           title: t`Ethernet Status`,
           component: Networking,
@@ -176,10 +185,12 @@ export default Vue.extend({
             h: 0.4,
           },
           props: {
-            interface: 'eth0',
+            interface: ethernet_name,
           },
-        },
-        {
+        })
+      }
+      if (wifi_name) {
+        widgets.push({
           icon: 'mdi-wifi',
           title: t`WiFi Status`,
           component: Networking,
@@ -188,10 +199,11 @@ export default Vue.extend({
             h: 0.4,
           },
           props: {
-            interface: 'wlan0',
+            interface: wifi_name,
           },
-        },
-      ]
+        })
+      }
+      return widgets
     },
     videoStreamWidgets(): AppItem[] {
       return this.video_streams.reduce<AppItem[]>((widgets, stream) => {
@@ -257,6 +269,7 @@ export default Vue.extend({
     this.handleResize()
     mavlink.subscribeMessageRefreshRate({ messageName: 'ATTITUDE', refreshRate: 10 })
     this.fetch_streams_task.setAction(video.fetchStreams)
+    this.fetch_primary_interfaces_task.setAction(ethernet.refreshPrimaryInterfaces)
   },
   beforeDestroy() {
     window.removeEventListener('resize', this.handleResize)
