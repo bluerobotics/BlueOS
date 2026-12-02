@@ -29,13 +29,16 @@ enum COMPASS_TYPE {
   IST8308 = 0x10,
   RM3100 = 0x11,
   RM3100_2 = 0x12,
-  MMC5883 = 0x13,
+  MMC5983 = 0x13,
   AK09918 = 0x14,
   AK09915 = 0x15,
   QMC5883P = 0x16,
   BMM350 = 0x17,
   IIS2MDC = 0x18,
+  // Retired ID, the same sensor as IIS2MDC
   LIS2MDL = 0x19,
+  AF9838 = 0x1A,
+  AK09940A = 0x1B,
 }
 
 enum IMU_TYPE {
@@ -153,11 +156,15 @@ export default function decode(device: string, devid: number): deviceId {
       // When compass uses UAVCAN, the devtype is sensor_id + 1
       // So we ignore it to avoid showing up the wrong device name
       case BUS_TYPE.UAVCAN:
-        decodedDevname = 'UAVCAN'
+        decodedDevname = 'DroneCAN'
         break
-      // eAHRS is the only one that uses SERIAL
+      // MSP compasses don't carry a sensor type either
+      case BUS_TYPE.MSP:
+        decodedDevname = 'MSP'
+        break
+      // ExternalAHRS is the only one that uses SERIAL
       case BUS_TYPE.SERIAL:
-        decodedDevname = 'eAHRS'
+        decodedDevname = 'ExternalAHRS'
         break
       default:
         decodedDevname = COMPASS_TYPE[devtype] || 'UNKNOWN'
