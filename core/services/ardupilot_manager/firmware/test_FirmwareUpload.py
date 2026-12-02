@@ -7,7 +7,7 @@ from typing import List, Tuple
 import firmware.FirmwareUpload as upload_module
 import pytest
 from exceptions import FirmwareUploadFail
-from firmware.FirmwareUpload import FirmwareUploader
+from firmware.FirmwareUpload import FirmwareUploader, StreamReader
 
 # Mimics ArduPilot's uploader.py: no explicit flush and, after refusing a firmware for another board, retries forever
 MISMATCHED_BOARD_UPLOADER = """
@@ -97,3 +97,29 @@ def test_upload_survives_non_utf8_output(tmp_path: pathlib.Path, monkeypatch: py
 
     asyncio.run(FirmwareUploader().upload(tmp_path / "custom.apj", collect))
     assert output == [("stdout", "Erase  \ufffd\ufffd done"), ("stdout", "Upload complete")]
+
+
+@pytest.mark.asyncio
+async def test_stream_reader_splits_chunks_on_cr_and_lf() -> None:
+    stream = asyncio.StreamReader()
+    stream.feed_data(b"Erase \r[==  ] 50%\r[====] 100%\r\nProg")
+    stream.feed_data(b"ram done\n\nVerify")
+    stream.feed_eof()
+    reader = StreamReader(stream, "stdout")
+    await reader.read_all()
+    assert reader.lines == ["Erase ", "[==  ] 50%", "[====] 100%", "Program done", "Verify"]
+
+
+@pytest.mark.asyncio
+async def test_stream_reader_sends_partial_line_when_silent() -> None:
+    stream = asyncio.StreamReader()
+    stream.feed_data(b"Erase \xe2\x9c")
+    reader = StreamReader(stream, "stdout", timeout=0.05)
+    task = asyncio.ensure_future(reader.read_all())
+    await asyncio.sleep(0.2)
+    assert reader.lines == ["Erase \ufffd"]
+
+    stream.feed_data(b"done\r")
+    stream.feed_eof()
+    await task
+    assert reader.lines == ["Erase \ufffd", "done"]

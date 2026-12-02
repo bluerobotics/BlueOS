@@ -1,6 +1,7 @@
 import asyncio
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 from typing import Awaitable, Callable, Optional
@@ -16,11 +17,13 @@ UPLOAD_TIMEOUT_SECONDS = 180
 BOARD_REBOOT_SECONDS = 10
 
 
-class StreamReader:
-    """Reads a stream byte-by-byte, treating both \\n and \\r as line delimiters.
+READ_CHUNK_SIZE = 4096
+# Progress bars redraw their line with \r
+LINE_DELIMITERS = re.compile(rb"[\r\n]")
 
-    Automatically sends buffered data after 1 second of inactivity.
-    """
+
+class StreamReader:
+    """Splits a stream in lines on both \\n and \\r, a partial line is sent after `timeout` seconds of inactivity."""
 
     def __init__(
         self,
@@ -36,20 +39,19 @@ class StreamReader:
         self.buffer = b""
         self.lines: list[str] = []
 
-    async def _send_line(self, line: str) -> None:
-        """Send a decoded line through the callback and logger."""
-        if line:
-            logger.debug(f"[{self.stream_name}] {line}")
-            self.lines.append(line)
-            if self.output_callback:
-                await self.output_callback(self.stream_name, line)
+    async def _send_line(self, line: bytes) -> None:
+        if not line:
+            return
+        # The uploader's output is not always valid UTF-8
+        decoded_line = line.decode(errors="replace")
+        logger.debug(f"[{self.stream_name}] {decoded_line}")
+        self.lines.append(decoded_line)
+        if self.output_callback:
+            await self.output_callback(self.stream_name, decoded_line)
 
     async def _flush_buffer(self) -> None:
-        """Flush the current buffer and send as a line."""
-        if self.buffer:
-            decoded_line = self.buffer.decode(errors="replace").rstrip("\r\n")
-            await self._send_line(decoded_line)
-            self.buffer = b""
+        line, self.buffer = self.buffer, b""
+        await self._send_line(line)
 
     async def read_all(self) -> None:
         """Read all data from the stream until it closes.
@@ -58,21 +60,17 @@ class StreamReader:
         """
         while True:
             try:
-                # Try to read one byte with timeout
-                chunk = await asyncio.wait_for(self.stream.read(1), timeout=self.timeout)
-                if not chunk:
-                    # End of stream - send any remaining buffer
-                    await self._flush_buffer()
-                    break
-
-                self.buffer += chunk
-
-                # Check if we hit a line delimiter (\n or \r)
-                if chunk in (b"\n", b"\r"):
-                    await self._flush_buffer()
+                chunk = await asyncio.wait_for(self.stream.read(READ_CHUNK_SIZE), timeout=self.timeout)
             except asyncio.TimeoutError:
-                # Timeout passed without new data - send buffer if non-empty
                 await self._flush_buffer()
+                continue
+            if not chunk:
+                await self._flush_buffer()
+                return
+            # The last piece has no delimiter yet, it stays buffered until the rest of its line arrives
+            *lines, self.buffer = LINE_DELIMITERS.split(self.buffer + chunk)
+            for line in lines:
+                await self._send_line(line)
 
 
 class FirmwareUploader:
@@ -153,7 +151,6 @@ class FirmwareUploader:
 
         tasks = [asyncio.ensure_future(reader.read_all()) for reader in (stdout_reader, stderr_reader) if reader]
         try:
-            # Run both stream readers and process wait concurrently with a single timeout
             await asyncio.wait_for(asyncio.gather(*tasks, process.wait()), timeout=UPLOAD_TIMEOUT_SECONDS)
 
             return_code = process.returncode
