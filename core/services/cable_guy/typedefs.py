@@ -101,3 +101,8 @@ class NetworkInterfaceMetric(BaseModel):
 class NetworkInterfaceMetricApi(BaseModel):
     name: str
     priority: int
+
+
+class PrimaryInterfaces(BaseModel):
+    ethernet: Optional[str] = None
+    wifi: Optional[str] = None
