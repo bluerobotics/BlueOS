@@ -6,6 +6,7 @@ import re
 import subprocess
 import time
 from ipaddress import IPv4Address
+from pathlib import Path
 from socket import AddressFamily
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -22,6 +23,7 @@ from networksetup import AbstractNetworkHandler, NetworkHandlerDetector
 from pydantic import IPvAnyAddress, IPvAnyNetwork
 from pyroute2 import IW, NDB, IPRoute
 from pyroute2.netlink.exceptions import NetlinkError
+from pyroute2.netlink.nl80211 import NL80211_IFTYPE_STATION
 from pyroute2.netlink.rtnl import rtprotos
 from pyroute2.netlink.rtnl.ifaddrmsg import ifaddrmsg
 from typedefs import (
@@ -31,6 +33,7 @@ from typedefs import (
     NetworkInterface,
     NetworkInterfaceMetric,
     NetworkInterfaceMetricApi,
+    PrimaryInterfaces,
     Route,
     managed_routes_only,
     persist_managed_route,
@@ -544,6 +547,30 @@ class EthernetManager:
             List of NetworkInterface instances available
         """
         return self.get_interfaces(filter_wifi=True, include_dhcp_markers=include_dhcp_markers)
+
+    @temporary_cache(timeout_seconds=10)
+    def get_primary_interfaces(self) -> PrimaryInterfaces:
+        """Get the main ethernet and wifi interface names
+
+        Ethernet is the physical, non-wireless interface with the best default route (lowest metric), falling
+        back to name order for interfaces without one; wifi prefers a station interface over virtual access
+        point ones (e.g. uap0).
+        """
+        metrics = {metric.name: metric.priority for metric in self.get_interfaces_priority()}
+        ethernet = sorted(
+            (
+                name
+                for name in psutil.net_if_addrs()
+                if self.is_valid_interface_name(name, filter_wifi=True)
+                and Path(f"/sys/class/net/{name}/device").exists()
+            ),
+            key=lambda name: (name not in metrics, metrics.get(name, 0), name),
+        )
+        wifi = sorted(self._get_wifi_interface_types(), key=lambda item: (item[1] != NL80211_IFTYPE_STATION, item[0]))
+        return PrimaryInterfaces(
+            ethernet=ethernet[0] if ethernet else None,
+            wifi=wifi[0][0] if wifi else None,
+        )
 
     def get_interface_ndb(self, interface_name: str) -> Any:
         """Get interface NDB information for interface
