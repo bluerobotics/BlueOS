@@ -27,10 +27,10 @@ try:
     prctl.cap_effective.drop(prctl.CAP_SYS_ADMIN)
     prctl.cap_permitted.drop(prctl.CAP_SYS_ADMIN)
     logger.info("Dropped CAP_SYS_ADMIN from the AutoPilot Manager process")
-except ImportError:
-    logger.warning("prctl module not available, serial probing may interfere with ports in use")
+except ImportError as e:
+    logger.error(f"prctl module not available, serial probing may interfere with ports in use: {e}")
 except Exception as e:
-    logger.warning(f"Failed to drop CAP_SYS_ADMIN, serial probing may interfere with ports in use: {e}")
+    logger.error(f"Failed to drop CAP_SYS_ADMIN, serial probing may interfere with ports in use: {e}")
 
 autopilot = AutoPilotManager()
 
