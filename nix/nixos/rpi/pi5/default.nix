@@ -2,6 +2,7 @@
 
 {
   lib,
+  pkgs,
   ...
 }:
 let
@@ -10,37 +11,31 @@ in
 {
   imports = [ ../common.nix ];
 
-  hardware.raspberry-pi.configtxt = {
-    settings.pi5 = {
-      dtparam = [
-        "i2c_arm=on"
-        "spi=on"
-      ];
-      enable_uart = lib.mkForce true;
-      gpio = mkDefault [
-        "11,24,25=op,pu,dh"
-        "37=op,pd,dl"
-      ];
-    };
-
-    deviceTreeOverlays.pi5 = [
-      { uart0-pi5 = { }; }
-      { uart2-pi5 = { }; }
-      { uart3-pi5 = { }; }
-      { uart4-pi5 = { }; }
-      { i2c1 = { }; }
-      { i2c3-pi5.baudrate = 400000; }
-      {
-        i2c-gpio = {
-          i2c_gpio_sda = 22;
-          i2c_gpio_scl = 23;
-          bus = 6;
-          i2c_gpio_delay_us = 0;
-        };
-      }
-      { spi0-led = { }; }
-      { spi1-3cs = { }; }
-      { dwc2.dr_mode = "otg"; }
+  # Written as a whole because blueos_startup_update compares the [pi5] section against the
+  # install script's output on every boot and restarts the vehicle when they differ. See
+  # ../config-txt.nix for why settings and deviceTreeOverlays cannot express it. The list
+  # below is the insertion loop of the install script, in its order.
+  hardware.raspberry-pi.configtxt.file = import ../config-txt.nix {
+    inherit lib pkgs;
+    board = "pi5";
+    navigator = [
+      "dtoverlay="
+      "dtparam=i2c_arm=on"
+      "dtparam=spi=on"
+      "dtoverlay=uart0-pi5"
+      "dtoverlay=uart3-pi5"
+      "dtoverlay=uart4-pi5"
+      "dtoverlay=uart2-pi5"
+      "dtoverlay=i2c1"
+      "dtoverlay=i2c3-pi5,baudrate=400000"
+      "dtoverlay=i2c-gpio,i2c_gpio_sda=22,i2c_gpio_scl=23,bus=6,i2c_gpio_delay_us=0"
+      "dtoverlay=spi0-led"
+      "dtoverlay=spi1-3cs"
+      "dtoverlay=dwc2,dr_mode=peripheral"
+      "enable_uart=1"
+      "gpio=11,24,25=op,pu,dh"
+      "gpio=37=op,pd,dl"
+      "dtoverlay="
     ];
   };
 
