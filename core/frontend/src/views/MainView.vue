@@ -86,10 +86,12 @@ import VideoThumbnail from '@/components/video-manager/VideoThumbnail.vue'
 import { OneMoreTime } from '@/one-more-time'
 import helper from '@/store/helper'
 import mavlink from '@/store/mavlink'
+import system_information from '@/store/system-information'
 import video from '@/store/video'
 import { InternetConnectionState } from '@/types/helper'
 import { StreamStatus } from '@/types/video'
 import mavlink_store_get from '@/utils/mavlink'
+import { ethernetInterfaceName } from '@/utils/networking'
 import CPUUsage from '@/widgets/CpuPie.vue'
 import Networking from '@/widgets/Networking.vue'
 
@@ -176,7 +178,7 @@ export default Vue.extend({
             h: 0.4,
           },
           props: {
-            interface: 'eth0',
+            interface: ethernetInterfaceName(system_information.network_interface_names),
           },
         },
         {
