@@ -333,6 +333,7 @@ import {
   firmwareVehicleTypeFromVehicle,
   FlightController,
   FlightControllerFlags,
+  PlatformType,
   Vehicle,
   vehicleDocsUrl,
 } from '@/types/autopilot'
@@ -341,6 +342,10 @@ import back_axios from '@/utils/api'
 import { sleep } from '@/utils/helper_functions'
 
 const notifier = new Notifier(autopilot_service)
+
+// The autopilot manager may restart while installing, give it time to come back before giving up
+const INSTALL_FOLLOW_ATTEMPTS = 5
+const INSTALL_FOLLOW_RETRY_DELAY_MS = 2000
 
 enum InstallStatus {
   NotStarted,
@@ -449,12 +454,15 @@ export default Vue.extend({
     vehicle_change_warning(): string {
       return `Installing this firmware will change the vehicle from ${this.current_vehicle} to ${this.chosen_vehicle}.`
     },
+    // The backend always lists the SITL and Manual boards, they have nothing to flash
     no_sitl_boards(): FlightController[] {
-      return autopilot.available_boards.filter((board) => board.name.toLowerCase() !== 'sitl')
+      return autopilot.available_boards.filter(
+        (board) => ![PlatformType.SITL, PlatformType.Manual].includes(board.platform.platform_type),
+      )
     },
     only_bootloader_boards_available(): boolean {
       /** If user explicitly selected SITL, we don't want to show as bootloader only boards */
-      if (autopilot.current_board?.name.toLowerCase() === 'sitl') {
+      if (autopilot.current_board?.platform.platform_type === PlatformType.SITL) {
         return false
       }
 
@@ -642,7 +650,7 @@ export default Vue.extend({
       const is_stale = (): boolean => vehicle !== this.chosen_vehicle || board_name !== this.target_board?.name
       await back_axios({
         method: 'get',
-        url: `${autopilot.API_URL}/available_firmwares`,
+        url: `${autopilot.API_URL_V2}/available_firmwares`,
         timeout: 30000,
         params: { vehicle, ...this.target_board_params },
       })
@@ -709,6 +717,7 @@ export default Vue.extend({
       try {
         let response: Response
         try {
+          // Raw fetch since back_axios buffers the whole response, the install log is shown while it streams
           response = await fetch(url, requestOptions)
         } catch (error) {
           // fetch rejects with a TypeError on network failures, like Chrome's net::ERR_UPLOAD_FILE_CHANGED
@@ -738,8 +747,8 @@ export default Vue.extend({
     },
     async followInstallAfterDisconnect(): Promise<void> {
       const { signal } = this.install_stream_abort_controller
-      for (let attempt = 0; attempt < 5 && !signal.aborted; attempt += 1) {
-        await sleep(2000)
+      for (let attempt = 0; attempt < INSTALL_FOLLOW_ATTEMPTS && !signal.aborted; attempt += 1) {
+        await sleep(INSTALL_FOLLOW_RETRY_DELAY_MS)
         const response = await fetch(`${autopilot.API_URL_V2}/install_firmware_progress`, { signal })
           .catch(() => null)
         // 404 means no installation is running anymore, and finished installs are not replayed
@@ -857,7 +866,8 @@ export default Vue.extend({
 }
 
 .install-logs {
-  background-color: rgba(0, 0, 0, 0.8);
+  background-color: var(--v-sheet_bg_complement-base);
+  color: var(--v-sheet_bg-base);
   border-radius: 4px;
   max-height: 300px;
   overflow-y: auto;
