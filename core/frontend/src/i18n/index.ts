@@ -1,5 +1,5 @@
 import {
-  addLocale, gettext, t, useLocale,
+  addLocale, c, gettext, t, useLocale,
 } from 'ttag'
 import Vue from 'vue'
 import es from 'vuetify/lib/locale/es'
@@ -95,6 +95,7 @@ export { escapeHtml, gettext, t }
 export default {
   install(vue: typeof Vue): void {
     vue.prototype.t = t
+    vue.prototype.c = c
     vue.prototype.gettext = gettext
     vue.prototype.escapeHtml = escapeHtml
   },
