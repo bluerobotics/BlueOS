@@ -135,11 +135,14 @@ class Filebrowser {
   }
 
   /* Returns the relative URL (without hostname) of a single file. */
+  /* Its path and token are already encoded. To put it in a query string, encode the whole URL (as LogManager does). */
   /**
    * @param file - FilebrowserFile object
   * */
-  async singleFileRelativeURL(file: FilebrowserFile): Promise<string> {
-    return `${filebrowser_url}/raw${file.path}?auth=${await this.filebrowserToken()}`
+  async singleFileRelativeURL(file: Pick<FilebrowserFile, 'path'>): Promise<string> {
+    // Per segment, encodeURI would leave # and ? in file names
+    const path = file.path.split('/').map(encodeURIComponent).join('/')
+    return `${filebrowser_url}/raw${path}?auth=${encodeURIComponent(await this.filebrowserToken())}`
   }
 
   /* Returns the relative URL (without hostname) of a zip of multiple files. */
