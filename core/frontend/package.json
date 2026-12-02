@@ -2,6 +2,7 @@
   "name": "BlueOS",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only OR LicenseRef-BlueOS-Custom",
   "browserslist": [
     "> 1%",
     "last 2 versions",
