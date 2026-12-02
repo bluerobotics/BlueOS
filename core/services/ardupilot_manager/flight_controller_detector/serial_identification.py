@@ -1,7 +1,9 @@
 import errno
 import re
-from typing import Optional
+from contextlib import contextmanager
+from typing import Iterator, Optional
 
+import serial
 from serial.tools.list_ports_linux import SysFS
 
 GENERIC_SERIAL_PLATFORM = "GenericSerial"
@@ -39,8 +41,12 @@ PRODUCT_PLATFORMS = {
 # Linux boards use the CUAV CAN Babel as a SLCAN adapter
 DENIED_PRODUCTS = ["CAN Babel"]
 
-# "-BL", " BL" and signed bootloaders' "-Secure-BL-v10"
-BOOTLOADER_SUFFIX = re.compile(r"[- ](Secure-)?BL(-v\d+)?$")
+# PX4's "PX4 BL " prefix, ArduPilot's "-BL" or " BL" suffix and signed bootloaders' "-Secure-BL-v10"
+BOOTLOADER_PRODUCT = re.compile(r"^PX4 BL |[- ](Secure-)?BL(-v\d+)?$")
+
+# USB CDC ignores it, but the port must be opened with one
+PROBE_BAUDRATE = 115200
+PROBE_RESPONSE_TIMEOUT_SECONDS = 0.2
 
 # EBUSY from opening a port another process holds exclusively, EAGAIN/EWOULDBLOCK from the exclusive flock
 PORT_BUSY_ERRNOS = {errno.EBUSY, errno.EAGAIN, errno.EWOULDBLOCK}
@@ -50,9 +56,27 @@ class SerialPortBusy(Exception):
     """The port is held by another process, like the MAVLink router, so whether it has a board is unknown."""
 
 
+def is_bootloader_product(product: Optional[str]) -> bool:
+    return product is not None and BOOTLOADER_PRODUCT.search(product.strip()) is not None
+
+
 def is_port_busy_error(error: BaseException) -> bool:
     # pyserial's SerialException is an OSError carrying the errno of the failed open or flock
     return isinstance(error, OSError) and error.errno in PORT_BUSY_ERRNOS
+
+
+@contextmanager
+def open_probe_port(path: str) -> Iterator[serial.Serial]:
+    """Open the port exclusively for a probe, raising SerialPortBusy if another process holds it."""
+    try:
+        with serial.Serial(
+            path, PROBE_BAUDRATE, timeout=PROBE_RESPONSE_TIMEOUT_SECONDS, write_timeout=0, exclusive=True
+        ) as port:
+            yield port
+    except OSError as error:
+        if is_port_busy_error(error):
+            raise SerialPortBusy(path) from error
+        raise
 
 
 def is_usb_port(port: SysFS) -> bool:
@@ -80,5 +104,5 @@ def serial_platform_name(product: Optional[str]) -> str:
     for identifier, platform in PX4_PRODUCT_PLATFORMS.items():
         if identifier in product:
             return platform
-    name = BOOTLOADER_SUFFIX.sub("", product.strip())
+    name = BOOTLOADER_PRODUCT.sub("", product.strip())
     return PRODUCT_PLATFORMS.get(name, name) or GENERIC_SERIAL_PLATFORM

@@ -3,7 +3,6 @@ import time
 from contextlib import contextmanager
 from typing import Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
-import serial
 from commonwealth.utils.decorators import temporary_cache
 from commonwealth.utils.general import is_running_as_root
 from flight_controller_detector.bootloader.px4_bootloader import PX4BootLoader
@@ -11,9 +10,10 @@ from flight_controller_detector.linux.detector import LinuxFlightControllerDetec
 from flight_controller_detector.mavlink_board_id import get_board_id
 from flight_controller_detector.serial_identification import (
     SerialPortBusy,
+    is_bootloader_product,
     is_plausible_autopilot,
-    is_port_busy_error,
     is_usb_port,
+    open_probe_port,
     serial_platform_name,
 )
 from loguru import logger
@@ -23,6 +23,11 @@ from typedefs import FlightController, FlightControllerFlags, Platform, Platform
 BOOTLOADER_CACHE_SECONDS = 60
 # A board that just showed up may still be booting, its ports are probed on every pass for this long
 NEW_PORT_SECONDS = 10
+
+# https://github.com/mavlink/qgroundcontrol/blob/f68674f47b0ca03f23a50753280516b6fa129545/src/Vehicle/VehicleSetup/FirmwareUpgradeController.cc#L43
+# Bootloaders of px4_fmu-v3_default report a simulated board id, the board is an fmu-v2 with more flash
+PX4_FMU_V3_DEFAULT_BOARD_ID = 255
+PX4_FMU_V2_BOARD_ID = 9
 
 # (vid, pid, serial number, USB device path, product, manufacturer). The product tells apart builds sharing the same
 # hardware, like Pixhawk1 and fmuv3
@@ -38,6 +43,9 @@ class Detector:
     _bootloader_cache: Dict[Tuple[str, Optional[str]], Tuple[float, int]] = {}
     # (device, USB identity) of ports where a probe found no board
     _no_board_cache: Set[Tuple[str, UsbIdentity]] = set()
+    # (device, USB identity) -> board a probe found there, bootloaders excluded. Flashing another build changes the USB
+    # product, so its identity, and installs run invalidate_caches()
+    _detected_boards: Dict[Tuple[str, UsbIdentity], FlightController] = {}
     # (device, USB identity) -> time it was first seen by a probe pass
     _first_seen: Dict[Tuple[str, UsbIdentity], float] = {}
     # Device path -> identity of the USB device last probed there. Kept by invalidate_caches(), since the running
@@ -94,7 +102,7 @@ class Detector:
 
     @staticmethod
     def is_serial_bootloader(port: SysFS) -> bool:
-        return port.product is not None and "BL" in port.product
+        return is_bootloader_product(port.product)
 
     @staticmethod
     def _ask_bootloader_for_board_id_sync(device: str) -> Optional[int]:
@@ -106,16 +114,16 @@ class Detector:
         try:
             # Debug only, a port held by the router is asked again on every pass
             logger.debug(f"asking bootloader for board id on {device}")
-            with serial.Serial(device, 115200, timeout=0.2, write_timeout=0, exclusive=True) as ser:
+            with open_probe_port(device) as ser:
                 bootloader = PX4BootLoader(ser)
                 try:
                     return bootloader.get_board_info().board_id
                 finally:
                     bootloader.boot()
+        except SerialPortBusy:
+            raise
         except Exception as error:
-            if is_port_busy_error(error):
-                raise SerialPortBusy(device) from error
-            # Any device with "BL" on its product name lands here, the probe must never break the detection
+            # Any device with a bootloader-like product name lands here, the probe must never break the detection
             logger.warning(f"Error asking bootloader for board id on {device}: {error}")
             return None
 
@@ -126,9 +134,8 @@ class Detector:
         if cached is not None and time.monotonic() - cached[0] < BOOTLOADER_CACHE_SECONDS:
             return cached[1]
         board_id = await asyncio.to_thread(cls._ask_bootloader_for_board_id_sync, port.device)
-        # https://github.com/mavlink/qgroundcontrol/blob/f68674f47b0ca03f23a50753280516b6fa129545/src/Vehicle/VehicleSetup/FirmwareUpgradeController.cc#L43
-        if board_id == 255:
-            board_id = 9  # px4_fmu-v3_default edge case
+        if board_id == PX4_FMU_V3_DEFAULT_BOARD_ID:
+            board_id = PX4_FMU_V2_BOARD_ID
         if board_id is not None:
             cls._bootloader_cache[key] = (time.monotonic(), board_id)
         return board_id
@@ -164,9 +171,9 @@ class Detector:
 
         # Cleared when the device leaves or invalidate_caches() runs (installs): opening a port can reset the device and
         # an unresponsive bootloader takes seconds to give up
-        no_board_key = (port.device, Detector._usb_identity(port))
-        if no_board_key in Detector._no_board_cache:
-            return None
+        port_key = (port.device, Detector._usb_identity(port))
+        if port_key in Detector._no_board_cache or port_key in Detector._detected_boards:
+            return Detector._detected_boards.get(port_key)
 
         try:
             board_id = await Detector.ask_bootloader_for_board_id(port) if is_bootloader else None
@@ -184,15 +191,18 @@ class Detector:
 
         if board_id is None:
             now = time.monotonic()
-            if now - Detector._first_seen.get(no_board_key, now) > NEW_PORT_SECONDS:
-                Detector._no_board_cache.add(no_board_key)
+            if now - Detector._first_seen.get(port_key, now) > NEW_PORT_SECONDS:
+                Detector._no_board_cache.add(port_key)
             return None
 
-        Detector._no_board_cache.discard(no_board_key)
+        Detector._no_board_cache.discard(port_key)
         Detector._port_identities[port.device] = Detector._usb_identity(port)
         if port.serial_number is not None:
             Detector._board_ids_by_serial[port.serial_number] = board_id
-        return Detector._serial_flight_controller(port, board_id, is_bootloader)
+        board = Detector._serial_flight_controller(port, board_id, is_bootloader)
+        if not is_bootloader:
+            Detector._detected_boards[port_key] = board
+        return board
 
     @staticmethod
     def _known_board_id(port: SysFS) -> Optional[int]:
@@ -229,13 +239,14 @@ class Detector:
         Returns:
             List[FlightController]: List with connected serial flight controller.
         """
+        if cls.is_probing_paused():
+            logger.debug("Serial probing is paused, reusing the last detected serial boards.")
+            return list(cls._last_serial_boards)
         try:
-            if cls.is_probing_paused():
-                raise ProbingPaused()
             async with cls._probing_lock:
                 boards = await cls._probe_serial_flight_controllers(known_boards)
         except ProbingPaused:
-            logger.debug("Serial probing is paused, reusing the last detected serial boards.")
+            logger.debug("Serial probing was paused during a probe pass, reusing the last detected serial boards.")
             return list(cls._last_serial_boards)
         cls._last_serial_boards = boards
         return list(boards)
@@ -251,6 +262,8 @@ class Detector:
 
         present = {(port.device, Detector._usb_identity(port)) for ports in usb_devices.values() for port in ports}
         Detector._no_board_cache &= present
+        for key in set(Detector._detected_boards) - present:
+            del Detector._detected_boards[key]
         for key in set(Detector._first_seen) - present:
             del Detector._first_seen[key]
         now = time.monotonic()
@@ -272,7 +285,7 @@ class Detector:
 
     @classmethod
     def invalidate_detection(cls) -> None:
-        """Detect again on the next call, ports known to have no board are still skipped."""
+        """Detect again on the next call, ports known to have no board are still skipped and detected boards reused."""
         cls._probe_serial_flight_controllers.invalidate()  # type: ignore[attr-defined]
 
     @classmethod
@@ -280,6 +293,7 @@ class Detector:
         cls.invalidate_detection()
         cls._bootloader_cache.clear()
         cls._no_board_cache.clear()
+        cls._detected_boards.clear()
         cls._first_seen.clear()
 
     @classmethod
