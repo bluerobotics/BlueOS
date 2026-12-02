@@ -464,6 +464,60 @@ async def test_only_successful_bootloader_probes_are_cached(probes: FakeProbes) 
     assert await Detector.ask_bootloader_for_board_id(port) is None  # type: ignore[arg-type]
 
 
+async def detect_keeping_bootloaders() -> List[FlightController]:
+    Detector.invalidate_detection()
+    boards: List[FlightController] = await Detector.detect_serial_flight_controllers((), True)
+    return boards
+
+
+async def test_bootloaders_are_booted_after_answering(probes: FakeProbes) -> None:
+    probes.ports = [FakePort("/dev/ttyACM0", product="CubeOrange-BL")]
+    probes.bootloader = {"/dev/ttyACM0": 140}
+    assert len(await detect()) == 1
+    assert probes.booted == ["/dev/ttyACM0"]
+
+
+async def test_kept_bootloader_never_seen_is_asked_without_booting(probes: FakeProbes) -> None:
+    probes.ports = [FakePort("/dev/ttyACM0", product="CubeOrange-BL")]
+    probes.bootloader = {"/dev/ttyACM0": 140}
+    (board,) = await detect_keeping_bootloaders()
+    assert board.ardupilot_board_id == 140
+    assert probes.probed == ["/dev/ttyACM0"]
+    assert not probes.booted
+
+
+async def test_kept_bootloader_with_a_known_board_id_is_not_opened(probes: FakeProbes) -> None:
+    probes.ports = [FakePort("/dev/ttyACM0", product="CubeOrange")]
+    probes.mavlink = {"/dev/ttyACM0": 140}
+    assert len(await detect()) == 1
+    probes.probed.clear()
+
+    # The board rebooted into its bootloader, e.g. after an interrupted flash
+    probes.ports = [FakePort("/dev/ttyACM0", product="CubeOrange-BL")]
+    probes.bootloader = {"/dev/ttyACM0": 140}
+    Detector.invalidate_caches()
+    (board,) = await detect_keeping_bootloaders()
+    assert board.ardupilot_board_id == 140
+    assert FlightControllerFlags.is_bootloader in board.flags
+    # Detection passes running before the install pauses probing leave the port alone too
+    assert await redetect() == [board]
+    assert not probes.probed
+
+
+async def test_kept_bootloader_without_serial_number_is_asked_again_once_its_probe_expires(probes: FakeProbes) -> None:
+    probes.ports = [FakePort("/dev/ttyACM0", product="CubeOrange-BL", serial_number=None)]
+    probes.bootloader = {"/dev/ttyACM0": 140}
+    assert [board.ardupilot_board_id for board in await detect_keeping_bootloaders()] == [140]
+    for key, (probed_at, board_id) in Detector._bootloader_cache.items():
+        Detector._bootloader_cache[key] = (probed_at - detector_module.BOOTLOADER_CACHE_SECONDS - 1, board_id)
+
+    # Without a serial number, nothing tells another board on the same path apart
+    probes.bootloader = {"/dev/ttyACM0": 1013}
+    assert [board.ardupilot_board_id for board in await detect_keeping_bootloaders()] == [1013]
+    assert probes.probed == ["/dev/ttyACM0"] * 2
+    assert not probes.booted
+
+
 async def test_busy_bootloader_is_listed_with_the_board_id_of_its_firmware(probes: FakeProbes) -> None:
     probes.ports = [FakePort("/dev/ttyACM0", product="KakuteH7", manufacturer="Holybro")]
     probes.mavlink = {"/dev/ttyACM0": 1048}

@@ -33,6 +33,8 @@ class FakeProbes:
         self.bootloader: Dict[str, int] = {}
         self.busy: Set[str] = set()
         self.probed: List[str] = []
+        # Bootloaders asked to boot their application after answering
+        self.booted: List[str] = []
         self.ports: List[FakePort] = []
         monkeypatch.setattr(detector_module, "comports", lambda: self.ports)
         monkeypatch.setattr(detector_module, "get_board_id", self.get_board_id)
@@ -44,10 +46,12 @@ class FakeProbes:
             raise SerialPortBusy(device)
         return self.mavlink.get(device)
 
-    def ask_bootloader(self, device: str) -> Optional[int]:
+    def ask_bootloader(self, device: str, boot: bool = True) -> Optional[int]:
         self.probed.append(device)
         if device in self.busy:
             raise SerialPortBusy(device)
+        if boot:
+            self.booted.append(device)
         return self.bootloader.get(device)
 
 

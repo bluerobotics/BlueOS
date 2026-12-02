@@ -116,6 +116,13 @@ def test_detector_boots_board_after_reading_info(monkeypatch: pytest.MonkeyPatch
     assert port.written[-1] == BOOT_COMMAND
 
 
+def test_detector_can_leave_board_in_its_bootloader(monkeypatch: pytest.MonkeyPatch) -> None:
+    port = FakeBootloaderPort()
+    monkeypatch.setattr(serial, "Serial", port)
+    assert Detector._ask_bootloader_for_board_id_sync("/dev/ttyACM0", boot=False) == 140
+    assert BOOT_COMMAND not in port.written
+
+
 @pytest.mark.parametrize(
     "port",
     [FakeBootloaderPort(in_sync=False), FakeBootloaderPort({PX4BootLoaderDeviceInfo.BL_REV: 1})],

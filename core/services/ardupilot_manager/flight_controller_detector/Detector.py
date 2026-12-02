@@ -105,11 +105,12 @@ class Detector:
         return is_bootloader_product(port.product)
 
     @staticmethod
-    def _ask_bootloader_for_board_id_sync(device: str) -> Optional[int]:
+    def _ask_bootloader_for_board_id_sync(device: str, boot: bool = True) -> Optional[int]:
         """
         Synchronous implementation of bootloader board_id retrieval.
         Internal function - use ask_bootloader_for_board_id() instead.
         Raises SerialPortBusy if another process holds the port.
+        A board that answered stays in its bootloader unless `boot` asks it to boot its application.
         """
         try:
             # Debug only, a port held by the router is asked again on every pass
@@ -119,7 +120,8 @@ class Detector:
                 try:
                     return bootloader.get_board_info().board_id
                 finally:
-                    bootloader.boot()
+                    if boot:
+                        bootloader.boot()
         except SerialPortBusy:
             raise
         except Exception as error:
@@ -128,12 +130,18 @@ class Detector:
             return None
 
     @classmethod
-    async def ask_bootloader_for_board_id(cls, port: SysFS) -> Optional[int]:
+    async def ask_bootloader_for_board_id(cls, port: SysFS, keep_bootloader: bool = False) -> Optional[int]:
+        """Board id of a bootloader, see detect_serial_flight_controllers for `keep_bootloader`."""
         key = (port.device, port.serial_number)
         cached = cls._bootloader_cache.get(key)
         if cached is not None and time.monotonic() - cached[0] < BOOTLOADER_CACHE_SECONDS:
             return cached[1]
-        board_id = await asyncio.to_thread(cls._ask_bootloader_for_board_id_sync, port.device)
+        known_board_id = cls._known_board_id(port) if keep_bootloader else None
+        if known_board_id is not None:
+            # Also keeps the probes of later passes off the port until the install pauses probing
+            cls._bootloader_cache[key] = (time.monotonic(), known_board_id)
+            return known_board_id
+        board_id = await asyncio.to_thread(cls._ask_bootloader_for_board_id_sync, port.device, not keep_bootloader)
         if board_id == PX4_FMU_V3_DEFAULT_BOARD_ID:
             board_id = PX4_FMU_V2_BOARD_ID
         if board_id is not None:
@@ -158,7 +166,9 @@ class Detector:
         return recorded is None or recorded == Detector._usb_identity(port)
 
     @staticmethod
-    async def _detect_serial_port(port: SysFS, known_boards: Sequence[FlightController]) -> Optional[FlightController]:
+    async def _detect_serial_port(
+        port: SysFS, known_boards: Sequence[FlightController], keep_bootloaders: bool
+    ) -> Optional[FlightController]:
         if not is_plausible_autopilot(port):
             return None
 
@@ -176,18 +186,17 @@ class Detector:
             return Detector._detected_boards.get(port_key)
 
         try:
-            board_id = await Detector.ask_bootloader_for_board_id(port) if is_bootloader else None
+            board_id = await Detector.ask_bootloader_for_board_id(port, keep_bootloaders) if is_bootloader else None
             if board_id is None:
                 board_id = await get_board_id(port.device)
         except SerialPortBusy:
             # Whether it has a board is unknown, so it is never cached as without one. When the running board reboots
             # into its bootloader the router reopens the port, the bootloader is still listed so it can be flashed
             logger.debug(f"{port.device} is busy, probing it again on a later pass")
-            return (
-                Detector._serial_flight_controller(port, Detector._known_board_id(port), True)
-                if is_bootloader
-                else None
-            )
+            # Only listed, so the last bootloader probe is used past its cache time, the entry isn't renewed here
+            cached = Detector._bootloader_cache.get((port.device, port.serial_number))
+            board_id = cached[1] if cached is not None else Detector._known_board_id(port)
+            return Detector._serial_flight_controller(port, board_id, True) if is_bootloader else None
 
         if board_id is None:
             now = time.monotonic()
@@ -206,10 +215,10 @@ class Detector:
 
     @staticmethod
     def _known_board_id(port: SysFS) -> Optional[int]:
-        """Board id of the device on this port as known from earlier probes, without opening it."""
-        cached = Detector._bootloader_cache.get((port.device, port.serial_number))
-        if cached is not None:
-            return cached[1]
+        """Board id last detected with the USB serial number of this port, without opening it.
+
+        A serial number identifies one board, while another board can show up on the same device path.
+        """
         return Detector._board_ids_by_serial.get(port.serial_number) if port.serial_number is not None else None
 
     @staticmethod
@@ -228,6 +237,7 @@ class Detector:
     async def detect_serial_flight_controllers(
         cls,
         known_boards: Tuple[FlightController, ...] = (),
+        keep_bootloaders: bool = False,
     ) -> List[FlightController]:
         """Check if a standalone flight controller is connected via USB.
 
@@ -235,6 +245,10 @@ class Detector:
 
         Arguments:
             known_boards: Boards already in use, reused without probing when their port is still present.
+            keep_bootloaders: Set by installs and the board lists, as a board in its bootloader may be about to be
+                flashed: a bootloader is then only opened when its board id is unknown and is left in its bootloader.
+                Otherwise (autopilot starts, restarts and board switches) a bootloader that answers is asked to boot its
+                application, so a board caught in its bootloader by a probe still starts.
 
         Returns:
             List[FlightController]: List with connected serial flight controller.
@@ -244,7 +258,7 @@ class Detector:
             return list(cls._last_serial_boards)
         try:
             async with cls._probing_lock:
-                boards = await cls._probe_serial_flight_controllers(known_boards)
+                boards = await cls._probe_serial_flight_controllers(known_boards, keep_bootloaders)
         except ProbingPaused:
             logger.debug("Serial probing was paused during a probe pass, reusing the last detected serial boards.")
             return list(cls._last_serial_boards)
@@ -254,7 +268,9 @@ class Detector:
     @staticmethod
     # Only called with _probing_lock held, the cache does not coalesce concurrent async calls
     @temporary_cache(timeout_seconds=5)
-    async def _probe_serial_flight_controllers(known_boards: Tuple[FlightController, ...]) -> List[FlightController]:
+    async def _probe_serial_flight_controllers(
+        known_boards: Tuple[FlightController, ...], keep_bootloaders: bool
+    ) -> List[FlightController]:
         usb_devices: Dict[str, List[SysFS]] = {}
         for port in comports():
             if is_usb_port(port):
@@ -276,7 +292,7 @@ class Detector:
             for port in sorted(ports, key=lambda port: (Detector._usb_interface_number(port), port.name)):
                 if Detector.is_probing_paused():
                     raise ProbingPaused()
-                board = await Detector._detect_serial_port(port, known_boards)
+                board = await Detector._detect_serial_port(port, known_boards, keep_bootloaders)
                 if board is not None:
                     boards.append(board)
                     break
@@ -319,19 +335,21 @@ class Detector:
         include_sitl: bool = True,
         include_manual: bool = True,
         known_boards: Optional[Sequence[FlightController]] = None,
+        keep_bootloaders: bool = False,
     ) -> List[FlightController]:
         """Return a list of available flight controllers
 
         Arguments:
             include_sitl {bool} -- To include or not SITL controllers in the returned list
             known_boards -- Serial boards already in use, see detect_serial_flight_controllers
+            keep_bootloaders -- See detect_serial_flight_controllers
 
         Returns:
             List[FlightController]: List of available flight controllers
         """
         available: List[FlightController] = []
 
-        available.extend(await cls.detect_serial_flight_controllers(tuple(known_boards or ())))
+        available.extend(await cls.detect_serial_flight_controllers(tuple(known_boards or ()), keep_bootloaders))
 
         if include_sitl:
             available.append(Detector.detect_sitl())

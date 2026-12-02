@@ -100,6 +100,9 @@ class FirmwareManager:
         raise UnsupportedPlatform("Install check is not implemented for this platform.")
 
     async def get_available_firmwares(self, vehicle: Vehicle, board: FlightController) -> List[Firmware]:
+        if board.platform.platform_type not in FirmwareDownloader._supported_firmware_formats:
+            # Like the Manual board, which runs a firmware installed outside BlueOS
+            return []
         firmwares: List[Firmware] = await self.firmware_download.get_available_versions(vehicle, board)
         if not firmwares:
             raise NoVersionAvailable(f"Failed to find any version for vehicle {vehicle}.")
