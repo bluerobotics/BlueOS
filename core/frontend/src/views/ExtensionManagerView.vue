@@ -50,7 +50,7 @@
               small
               class="mr-2"
             >
-              {{ t`Installed` }}
+              {{ c('extension-status').t`Installed` }}
             </v-chip>
             <v-btn icon @click="closeInstallFromFileDialog">
               <v-icon>mdi-close</v-icon>
@@ -264,7 +264,7 @@
           <v-icon class="mr-3">
             mdi-bookshelf
           </v-icon>
-          {{ t`Installed` }}
+          {{ c('extension-list').t`Installed` }}
         </v-tab>
       </v-tabs>
       <v-btn
