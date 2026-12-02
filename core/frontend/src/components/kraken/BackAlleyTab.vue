@@ -148,7 +148,7 @@
                 >
                   <v-checkbox
                     v-model="filter_by_installed"
-                    :label="t`Installed`"
+                    :label="c('extension-list').t`Installed`"
                     class="pa-0 pl-3 ma-0"
                   />
                 </v-card-text>
