@@ -43,5 +43,8 @@ echo "Installing to $BINARY_PATH"
 
 # Step 3: Download and install
 wget -q "$REMOTE_URL" -O "$BINARY_PATH"
+for file in LICENSE-APACHE LICENSE-MIT; do
+    wget -q "https://github.com/${REPOSITORY_ORG}/${REPOSITORY_NAME}/raw/${VERSION}/${file}" -P "${VIRTUAL_ENV:-/usr}/share/licenses/${PROJECT_NAME}"
+done
 chmod +x "$BINARY_PATH"
 echo "Installed binary type: $(file "$BINARY_PATH")"
