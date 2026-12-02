@@ -6,6 +6,7 @@ import {
 import store from '@/store'
 import { DHCPServerDetails, EthernetInterface } from '@/types/ethernet'
 import { ethernet_service } from '@/types/frontend_services'
+import { PrimaryInterfaces } from '@/types/primary-interfaces'
 import back_axios from '@/utils/api'
 import { DynamicModule as Module } from '@/utils/vuex'
 import Notifier from '@/libs/notifier'
@@ -23,6 +24,8 @@ class EthernetStore extends VuexModule {
 
   available_interfaces: EthernetInterface[] = []
 
+  primary_interfaces: PrimaryInterfaces = { ethernet: null, wifi: null }
+
   updating_interfaces = true
 
   latest_refresh_id = 0
@@ -30,6 +33,11 @@ class EthernetStore extends VuexModule {
   @Mutation
   setUpdatingInterfaces(updating: boolean): void {
     this.updating_interfaces = updating
+  }
+
+  @Mutation
+  setPrimaryInterfaces(primary_interfaces: PrimaryInterfaces): void {
+    this.primary_interfaces = primary_interfaces
   }
 
   @Mutation
@@ -219,6 +227,21 @@ class EthernetStore extends VuexModule {
     } catch {
       // Errors are already pushed to the notifier by getAvailableEthernetInterfaces.
     }
+  }
+
+  @Action
+  async refreshPrimaryInterfaces(): Promise<void> {
+    await back_axios({
+      method: 'get',
+      url: `${this.API_URL}/primary_interfaces`,
+      timeout: 10000,
+    })
+      .then((response) => {
+        this.context.commit('setPrimaryInterfaces', response.data)
+      })
+      .catch((error) => {
+        notifier.pushBackError('PRIMARY_INTERFACES_FETCH_FAIL', error)
+      })
   }
 
   @Action
