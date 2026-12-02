@@ -1,4 +1,5 @@
 import errno
+import struct
 from typing import Any, List
 
 import pytest
@@ -14,6 +15,8 @@ from flight_controller_detector.mavlink_board_id import (
 from flight_controller_detector.serial_identification import SerialPortBusy
 
 COMMAND_LONG_CRC_EXTRA = 152
+COMMAND_LONG_PAYLOAD_LEN = 33
+MAV_CMD_REQUEST_MESSAGE = 512
 CUBE_ORANGE_BOARD_VERSION = (140 << 16) | 0x1234
 
 
@@ -44,6 +47,19 @@ def test_request_message_is_a_valid_command_long() -> None:
     assert int.from_bytes(message[7:10], "little") == 76  # COMMAND_LONG
     crc = x25_crc(message[1:-2] + bytes([COMMAND_LONG_CRC_EXTRA]))
     assert crc == int.from_bytes(message[-2:], "little")
+
+
+def test_request_message_asks_for_autopilot_version() -> None:
+    message = REQUEST_AUTOPILOT_VERSION_MSG
+    assert message[0] == 0xFD
+    assert message[2:5] == b"\x00\x00\x00"  # incompat flags, compat flags, sequence
+    assert (message[5], message[6]) == (255, 0)  # sysid, compid
+    # COMMAND_LONG: param1..7, command, target_system, target_component, confirmation
+    payload = message[10:-2].ljust(COMMAND_LONG_PAYLOAD_LEN, b"\x00")
+    *params, command, target_system, target_component, confirmation = struct.unpack("<7fHBBB", payload)
+    assert params == [AUTOPILOT_VERSION_MSG_ID, 0, 0, 0, 0, 0, 0]
+    assert command == MAV_CMD_REQUEST_MESSAGE
+    assert (target_system, target_component, confirmation) == (0, 0, 0)
 
 
 def test_valid_v2_frame() -> None:
