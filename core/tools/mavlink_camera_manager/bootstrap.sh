@@ -50,6 +50,7 @@ echo "Installing to $BINARY_PATH"
 # Step 3: Download and install
 
 wget -q "$REMOTE_URL" -O "$BINARY_PATH"
+wget -q "$REPOSITORY_URL/raw/$VERSION/LICENSE" -P "${VIRTUAL_ENV:-/usr}/share/licenses/$PROJECT_NAME"
 chmod +x "$BINARY_PATH"
 strip "$BINARY_PATH"
 
