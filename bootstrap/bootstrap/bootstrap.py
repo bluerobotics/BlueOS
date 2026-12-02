@@ -12,6 +12,20 @@ import docker
 import requests
 from loguru import logger
 
+# A container runtime may report an image tag with its registry host in front
+# ("docker.io/bluerobotics/blueos-core:master") while startup.json holds the
+# short form. Docker leaves the short form alone when an image was loaded under
+# it, Podman always qualifies, so comparing the two as strings decides
+# differently depending on the runtime.
+_DOCKER_HUB_PREFIXES = ("docker.io/", "index.docker.io/", "registry-1.docker.io/")
+
+
+def _normalize_tag(tag: str) -> str:
+    for prefix in _DOCKER_HUB_PREFIXES:
+        if tag.startswith(prefix):
+            return tag[len(prefix) :]
+    return tag
+
 
 class Bootstrapper:
 
@@ -160,10 +174,11 @@ class Bootstrapper:
         """Checks if the image is already available locally"""
         try:
             images = self.client.images.list(image_name)
-            return any(f"{image_name}:{tag}" in image.tags for image in images)
         except Exception as exception:
             logger.warning(f"Failed to list image ({image_name}): {exception}")
-        return False
+            return False
+        wanted = _normalize_tag(f"{image_name}:{tag}")
+        return any(_normalize_tag(t) == wanted for image in images for t in image.tags)
 
     def start(self, component_name: str) -> bool:
         """Loads settings and starts the containers. Loads default settings if no settings are found

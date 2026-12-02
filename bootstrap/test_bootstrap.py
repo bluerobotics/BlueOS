@@ -208,6 +208,47 @@ class BootstrapperTests(TestCase):  # type: ignore
         assert bootstrapper.is_running("core") is True
 
     @pytest.mark.timeout(10)
+    def test_image_is_available_locally_qualified_tag(self) -> None:
+        # Podman reports tags with the registry host in front, and startup.json
+        # only carries the short form.
+        fake_client = FakeClient()
+        listed = patch.object(
+            fake_client.images,
+            "list",
+            return_value=[FakeImage(image="core", tags=["docker.io/bluerobotics/blueos-core:master"])],
+        )
+        listed.start()
+        self.addCleanup(listed.stop)
+        bootstrapper = Bootstrapper(fake_client, FakeLowLevelAPI())
+        assert bootstrapper.image_is_available_locally("bluerobotics/blueos-core", "master") is True
+
+    @pytest.mark.timeout(10)
+    def test_image_is_available_locally_qualified_config(self) -> None:
+        # The reverse: a qualified name in startup.json, short tags from the
+        # runtime, which is what Docker reports for a loaded image.
+        fake_client = FakeClient()
+        listed = patch.object(
+            fake_client.images, "list", return_value=[FakeImage(image="core", tags=["bluerobotics/blueos-core:master"])]
+        )
+        listed.start()
+        self.addCleanup(listed.stop)
+        bootstrapper = Bootstrapper(fake_client, FakeLowLevelAPI())
+        assert bootstrapper.image_is_available_locally("docker.io/bluerobotics/blueos-core", "master") is True
+
+    @pytest.mark.timeout(10)
+    def test_image_is_available_locally_absent(self) -> None:
+        fake_client = FakeClient()
+        listed = patch.object(
+            fake_client.images,
+            "list",
+            return_value=[FakeImage(image="core", tags=["docker.io/bluerobotics/blueos-core:factory"])],
+        )
+        listed.start()
+        self.addCleanup(listed.stop)
+        bootstrapper = Bootstrapper(fake_client, FakeLowLevelAPI())
+        assert bootstrapper.image_is_available_locally("bluerobotics/blueos-core", "master") is False
+
+    @pytest.mark.timeout(10)
     def test_is_version_chooser_online(self) -> None:
         fake_client = FakeClient()
         bootstrapper = Bootstrapper(fake_client, FakeLowLevelAPI())
