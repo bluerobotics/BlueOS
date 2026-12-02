@@ -137,7 +137,7 @@ export default Vue.extend({
         permissions: '{}',
         editing: false,
       } as InstalledExtensionData & { editing: boolean },
-      new_permissions: JSON.parse(this.extension?.permissions ?? '{}'),
+      new_permissions: {},
       copySuccess: false,
     }
   },
@@ -186,12 +186,17 @@ export default Vue.extend({
   },
   methods: {
     populatePermissions() {
-      const user_permissions = JSON.parse(this.extension?.user_permissions || '{}')
-      if (Object.keys(user_permissions).length > 0) {
-        this.new_permissions = user_permissions
-        return
+      try {
+        const user_permissions = JSON.parse(this.extension?.user_permissions || '{}')
+        if (Object.keys(user_permissions).length > 0) {
+          this.new_permissions = user_permissions
+          return
+        }
+        this.new_permissions = JSON.parse(this.extension?.permissions || '{}')
+      } catch (error) {
+        console.warn(`Invalid permissions for ${this.extension?.identifier}: ${error}`)
+        this.new_permissions = {}
       }
-      this.new_permissions = JSON.parse(this.extension?.permissions || '{}')
     },
     closeDialog() {
       this.new_extension = {
