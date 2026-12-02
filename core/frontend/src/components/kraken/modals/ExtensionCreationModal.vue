@@ -216,7 +216,7 @@ export default Vue.extend({
         return 'This field must not contain whitespace.'
       }
       const name_validator = '[A-Za-z][A-Za-z0-9]+'
-      const regex = RegExp(`^${name_validator}\\.${name_validator}`)
+      const regex = RegExp(`^${name_validator}\\.${name_validator}$`)
       if (regex.test(input)) {
         return true
       }
