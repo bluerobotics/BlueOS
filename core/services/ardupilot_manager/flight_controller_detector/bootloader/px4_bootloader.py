@@ -52,10 +52,8 @@ class PX4BootLoader:
         self.port = port
 
     def get_board_info(self) -> PX4BootLoaderBoardInfo:
-        # Try getting in sync
         self._sync()
 
-        # Get bootloader version
         bootloader_version = self._proto_get_device(PX4BootLoaderDeviceInfo.BL_REV)
 
         if bootloader_version < BL_REV_MIN or bootloader_version > BL_REV_MAX:
@@ -112,7 +110,7 @@ class PX4BootLoader:
         self._read_command_response(timeout)
 
     def _sync(self) -> None:
-        # Clear the buffer prior to syncing
+        # Stale bytes would be read as the reply to GET_SYNC
         self.port.read_all()
 
         # Getting in sync some times requires multiple attempts

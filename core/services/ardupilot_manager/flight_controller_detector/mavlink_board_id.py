@@ -5,6 +5,8 @@ from typing import Optional
 
 import serial
 from flight_controller_detector.serial_identification import (
+    PROBE_BAUDRATE,
+    PROBE_RESPONSE_TIMEOUT_SECONDS,
     SerialPortBusy,
     is_port_busy_error,
 )
@@ -24,8 +26,9 @@ AUTOPILOT_VERSION_PAYLOAD_LEN = 78
 BOARD_ID_OFFSET = 28  # Offset in AUTOPILOT_VERSION payload where board_id is located
 BOARD_ID_SHIFT = 16  # Shift to extract board type from full board_id (upper 16 bits)
 
-# Hardcoded MAVLink COMMAND_LONG message to request AUTOPILOT_VERSION
-# This is MAVLink 2.0: system_id=255, component_id=0, requesting message ID 148
+# Prebuilt so the probe needs no MAVLink library. MAVLink 2 COMMAND_LONG (msgid 76) from sysid 255, compid 0, seq 0:
+# command 512 (MAV_CMD_REQUEST_MESSAGE), param1 148 (AUTOPILOT_VERSION), params 2-7 zero and target system/component 0
+# (broadcast). The 33 bytes payload is sent as 30, MAVLink 2 drops the trailing zeros (targets and confirmation)
 REQUEST_AUTOPILOT_VERSION_MSG = bytes.fromhex(
     "fd1e000000ff004c0000000014430000000000000000000000000000000000000000000000000002ec38"
 )
@@ -73,16 +76,8 @@ def _parse_frame_at(data: bytes, start: int) -> Optional[int]:
 
 
 def parse_autopilot_version_board_id(data: bytes) -> Optional[int]:
-    """
-    Find a valid MAVLink 1 or 2 AUTOPILOT_VERSION (ID 148) frame in `data` and return its board_version field
-    (uint32 at offset 28 of the payload). Frames with invalid length or CRC are ignored.
-
-    Args:
-        data: Raw bytes from serial port
-
-    Returns:
-        board_version as integer, or None if no valid frame was found
-    """
+    """board_version of the first valid MAVLink 1 or 2 AUTOPILOT_VERSION frame in `data`, frames with invalid length
+    or CRC are ignored."""
     for start, byte in enumerate(data):
         if byte not in (MAVLINK_V2_MAGIC, MAVLINK_V1_MAGIC):
             continue
@@ -93,29 +88,20 @@ def parse_autopilot_version_board_id(data: bytes) -> Optional[int]:
 
 
 def _get_board_id_sync(port_path: str) -> Optional[int]:
-    """
-    Synchronous implementation of board_id retrieval.
-    Internal function - use get_board_id() instead.
-
-    Returns the board type ID (upper 16 bits of the full board_id).
-    Raises SerialPortBusy if another process holds the port.
-    """
+    """Raises SerialPortBusy if another process holds the port."""
     try:
-        # Set a short timeout for individual reads
-        with serial.Serial(port_path, 115200, timeout=0.2, exclusive=True, write_timeout=0) as ser:
-            # Send the hardcoded request message
+        with serial.Serial(
+            port_path, PROBE_BAUDRATE, timeout=PROBE_RESPONSE_TIMEOUT_SECONDS, exclusive=True, write_timeout=0
+        ) as ser:
             ser.write(REQUEST_AUTOPILOT_VERSION_MSG)
-            # Read response with a maximum wait time of 200ms
             response_data = b""
-            deadline = time.monotonic() + 0.2
+            deadline = time.monotonic() + PROBE_RESPONSE_TIMEOUT_SECONDS
             while time.monotonic() < deadline:
                 # Only read what's available in the buffer to avoid blocking
                 if ser.in_waiting > 0:
                     response_data += ser.read(ser.in_waiting)
-                    # Try parsing what we have so far
                     board_id = parse_autopilot_version_board_id(response_data)
                     if board_id is not None:
-                        # Return board type ID (upper 16 bits)
                         return board_id >> BOARD_ID_SHIFT
                 else:
                     time.sleep(0.01)
@@ -133,20 +119,7 @@ def _get_board_id_sync(port_path: str) -> Optional[int]:
 
 
 async def get_board_id(port_path: str) -> Optional[int]:
-    """
-    Connect to serial port, request AUTOPILOT_VERSION, and extract board_id.
-
-    This function does NOT require pymavlink - it uses hardcoded request bytes
-    and manually parses the response.
-
-    This is an async function that runs the blocking serial I/O in a thread pool
-    to avoid blocking the event loop.
-
-    Args:
-        port_path: Serial port path (e.g., '/dev/ttyUSB0', '/dev/ttyACM0')
-
-    Returns:
-        Board type ID (upper 16 bits of board_id) as integer, or None if failed
+    """ArduPilot board id (upper 16 bits of AUTOPILOT_VERSION.board_version) of the board answering on the port.
 
     Raises:
         SerialPortBusy: Another process, like the MAVLink router, holds the port, so whether it has a board is unknown
