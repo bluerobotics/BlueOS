@@ -32,7 +32,7 @@
       <v-card-text>
         <div v-if="eeprom_update">
           <div class="d-flex justify-space-between">
-            <span><b>{{ t`Current:` }}</b> {{ raspberry_eeprom_data.current_bootloader }} </span>
+            <span><b>{{ t`Current version:` }}</b> {{ raspberry_eeprom_data.current_bootloader }} </span>
             <span v-if="bootloader_update_available">
               <b>{{ t`Latest:` }}</b> {{ raspberry_eeprom_data.latest_bootloader }}
             </span>
