@@ -1,12 +1,19 @@
 from typing import Any, List, Optional
 
-from api.v1.routers import index as index_v1
-from api.v1.routers.index import index_to_http_exception
+from api import firmware_install
+from api.firmware_install import (
+    start_install_from_file,
+    start_install_from_url,
+    start_restore_default_firmware,
+    stream_install_job,
+    target_board,
+)
+from api.http_errors import index_to_http_exception
 from autopilot_manager import AutoPilotManager
 from fastapi import APIRouter, File, HTTPException, UploadFile, status
 from fastapi.responses import HTMLResponse
 from fastapi_versioning import versioned_api_route
-from typedefs import FlightController, Parameters
+from typedefs import Firmware, FlightController, Parameters, Vehicle
 
 index_router_v2 = APIRouter(
     tags=["index_v2"],
@@ -55,6 +62,25 @@ async def available_boards() -> Any:
     return await autopilot.available_boards(True)
 
 
+@index_router_v2.get(
+    "/available_firmwares",
+    response_model=List[Firmware],
+    summary="Retrieve dictionary of available firmwares versions with their respective URL.",
+)
+@index_to_http_exception
+async def get_available_firmwares(
+    vehicle: Vehicle,
+    board_name: Optional[str] = None,
+    board_id: Optional[int] = None,
+) -> Any:
+    """List the firmwares available for the board.
+
+    The platform of the first firmware is the backend's preferred platform for the board, the one it would install
+    by itself. Other platforms built for the same board id (variants like "-bdshot") follow it.
+    """
+    return await autopilot.get_available_firmwares(vehicle, await target_board(board_name, board_id))
+
+
 @index_router_v2.post("/install_firmware_from_url", summary="Install firmware for given URL.")
 @index_to_http_exception
 async def install_firmware_from_url(
@@ -65,8 +91,8 @@ async def install_firmware_from_url(
     auto_switch_board: bool = True,
 ) -> Any:
     """Stream the install log as NDJSON {"stream", "data"} lines, ending with a "control" line: "done" or "error"."""
-    job = await index_v1.start_install_from_url(url, board_name, make_default, parameters, auto_switch_board)
-    return index_v1.stream_install_job(job)
+    job = await start_install_from_url(url, board_name, make_default, parameters, auto_switch_board)
+    return stream_install_job(job)
 
 
 @index_router_v2.post("/install_firmware_from_file", summary="Install firmware from user file.")
@@ -77,14 +103,14 @@ async def install_firmware_from_file(
     parameters: Optional[Parameters] = None,
 ) -> Any:
     """Stream the install log as NDJSON {"stream", "data"} lines, ending with a "control" line: "done" or "error"."""
-    return index_v1.stream_install_job(await index_v1.start_install_from_file(binary, board_name, parameters))
+    return stream_install_job(await start_install_from_file(binary, board_name, parameters))
 
 
 @index_router_v2.post("/restore_default_firmware", summary="Restore default firmware.")
 @index_to_http_exception
 async def restore_default_firmware(board_name: Optional[str] = None) -> Any:
     """Stream the install log as NDJSON {"stream", "data"} lines, ending with a "control" line: "done" or "error"."""
-    return index_v1.stream_install_job(await index_v1.start_restore_default_firmware(board_name))
+    return stream_install_job(await start_restore_default_firmware(board_name))
 
 
 @index_router_v2.get("/install_firmware_progress", summary="Follow the firmware install currently running.")
@@ -94,7 +120,7 @@ async def install_firmware_progress() -> Any:
 
     Finished installs are not replayed, so a client never mistakes an old result for a live install.
     """
-    job = index_v1.install_jobs.running_job
+    job = firmware_install.install_jobs.running_job
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No firmware install running.")
-    return index_v1.stream_install_job(job)
+    return stream_install_job(job)
