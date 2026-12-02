@@ -19,6 +19,18 @@ msgstr ""
 msgid "${ 0 } (Number of satellites: ${ 1 })"
 msgstr ""
 
+#: src/components/health/GpsTrayMenu.vue
+#, javascript-format
+msgid ""
+"${ 0 } (Number of satellites: ${ 1 }). Autopilot has no valid position "
+"estimate"
+msgstr ""
+
+#: src/components/kraken/modals/ExtensionDetailsModal.vue
+#, javascript-format
+msgid "${ 0 } (unstable)"
+msgstr ""
+
 #: src/components/system-information/NetworkCard.vue
 #, javascript-format
 msgid "${ 0 } / ${ 1 } total"
@@ -433,6 +445,10 @@ msgstr ""
 msgid "Autopilot flight logs"
 msgstr ""
 
+#: src/components/health/GpsTrayMenu.vue
+msgid "Autopilot has no valid position estimate"
+msgstr ""
+
 #: src/components/logs/LogManager.vue
 msgid "Autopilot logs"
 msgstr ""
@@ -830,6 +846,10 @@ msgstr ""
 
 #: src/components/wizard/Wizard.vue
 msgid "Check internet"
+msgstr ""
+
+#: src/components/health/GpsTrayMenu.vue
+msgid "Check the EKF position source, origin and position stream rate"
 msgstr ""
 
 #: src/alerts/rules/network.ts
@@ -3885,6 +3905,10 @@ msgstr ""
 
 #: src/components/notifications/ConfigMenu.vue
 msgid "Show old messages"
+msgstr ""
+
+#: src/components/kraken/modals/ExtensionDetailsModal.vue
+msgid "Show unstable versions"
 msgstr ""
 
 #: src/components/scanner/availableServicesTable.vue
