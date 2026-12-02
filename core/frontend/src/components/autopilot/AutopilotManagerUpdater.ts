@@ -202,7 +202,7 @@ export async function fetchSitlFrame(): Promise<void> {
 export async function availableFirmwares(vehicleType: Vehicle): Promise<Firmware[]> {
   return back_axios({
     method: 'get',
-    url: `${autopilot.API_URL}/available_firmwares`,
+    url: `${autopilot.API_URL_V2}/available_firmwares`,
     timeout: 60000,
     params: {
       vehicle: vehicleType,
