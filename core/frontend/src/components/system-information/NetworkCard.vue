@@ -37,7 +37,9 @@
           mdi-network
         </v-icon>
       </v-list-item-icon>
-      <v-list-item-subtitle>{{ network.is_up ? t`Enabled` : t`Disabled` }}</v-list-item-subtitle>
+      <v-list-item-subtitle>
+        {{ network.is_up ? c('network-interface').t`Enabled` : c('network-interface').t`Disabled` }}
+      </v-list-item-subtitle>
     </v-list-item>
 
     <v-list-item>
