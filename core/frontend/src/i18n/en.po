@@ -14,6 +14,13 @@ msgstr ""
 msgid "${ 0 } (Number of satellites: ${ 1 })"
 msgstr ""
 
+#: src/components/health/GpsTrayMenu.vue
+#, javascript-format
+msgid ""
+"${ 0 } (Number of satellites: ${ 1 }). Autopilot has no valid position "
+"estimate"
+msgstr ""
+
 #: src/components/system-information/NetworkCard.vue
 #, javascript-format
 msgid "${ 0 } / ${ 1 } total"
@@ -370,6 +377,10 @@ msgstr ""
 msgid "Autopilot flight logs"
 msgstr ""
 
+#: src/components/health/GpsTrayMenu.vue
+msgid "Autopilot has no valid position estimate"
+msgstr ""
+
 #: src/components/logs/LogManager.vue
 msgid "Autopilot logs"
 msgstr ""
@@ -697,6 +708,10 @@ msgstr ""
 
 #: src/components/wizard/Wizard.vue
 msgid "Check internet"
+msgstr ""
+
+#: src/components/health/GpsTrayMenu.vue
+msgid "Check the EKF position source, origin and position stream rate"
 msgstr ""
 
 #: src/components/wizard/Wizard.vue
@@ -1323,6 +1338,10 @@ msgstr ""
 
 #: src/components/wizard/DefaultParamLoader.vue
 msgid "Failed to load parameters."
+msgstr ""
+
+#: src/components/kraken/modals/ExtensionDetailsModal.vue
+msgid "Failed to load readme"
 msgstr ""
 
 #: src/components/wizard/ScriptLoader.vue
@@ -2192,6 +2211,10 @@ msgid ""
 "already set to the desired values"
 msgstr ""
 
+#: src/components/kraken/modals/ExtensionDetailsModal.vue
+msgid "No readme available"
+msgstr ""
+
 #: src/components/wizard/ScriptLoader.vue
 msgid "No scripts available for this setup."
 msgstr ""
@@ -2735,6 +2758,7 @@ msgstr ""
 msgid "Retrieve from Cloud"
 msgstr ""
 
+#: src/components/kraken/modals/ExtensionDetailsModal.vue
 #: src/components/version-chooser/VersionChooser.vue
 #: src/components/wizard/Wizard.vue
 msgid "Retry"
