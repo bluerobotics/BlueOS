@@ -23,7 +23,13 @@ from typedefs import (
     Platform,
     PlatformType,
     Vehicle,
+    platform_to_legacy,
 )
+
+# The former platform enum matched these in the USB product of serial boards, any other one was GenericSerial. Its
+# Pixhawk6X and Pixhawk6C only came from PX4 products, ArduPilot builds for them were GenericSerial too
+LEGACY_PRODUCT_PLATFORMS = ["Pixhawk1", "Pixhawk4", "CubeOrange"]
+LEGACY_GENERIC_SERIAL_PLATFORM = "GenericSerial"
 
 
 class FirmwareManager:
@@ -55,16 +61,30 @@ class FirmwareManager:
         """Get path of user-defined default firmware for given platform."""
         return pathlib.Path.joinpath(self.user_defaults_folder, self.firmware_name(platform) + "params.params")
 
+    @staticmethod
+    def legacy_firmware_names(platform: Platform) -> List[str]:
+        """Names the former platform enum gave the files of this serial board."""
+        if platform.platform_type != PlatformType.Serial:
+            return []
+        legacy_names = [name for name in LEGACY_PRODUCT_PLATFORMS if name.lower() in platform.name.lower()]
+        if not legacy_names:
+            legacy_names = [platform_to_legacy(platform), LEGACY_GENERIC_SERIAL_PLATFORM]
+        return [f"ardupilot_{name.lower()}" for name in dict.fromkeys(legacy_names)]
+
+    def saved_user_firmware_path(self, platform: Platform) -> Optional[pathlib.Path]:
+        """User-defined default firmware for given platform, including one saved under its legacy name."""
+        names = [self.firmware_name(platform), *self.legacy_firmware_names(platform)]
+        paths = [pathlib.Path.joinpath(self.user_defaults_folder, name + "_default") for name in names]
+        return next((path for path in paths if path.is_file()), None)
+
     def default_firmware_path(self, platform: Platform) -> pathlib.Path:
         """Get path of default firmware for given platform."""
-        if self.default_user_firmware_path(platform).is_file():
-            return self.default_user_firmware_path(platform)
-        return pathlib.Path.joinpath(self.defaults_folder, self.firmware_name(platform))
+        return self.saved_user_firmware_path(platform) or pathlib.Path.joinpath(
+            self.defaults_folder, self.firmware_name(platform)
+        )
 
     def is_default_firmware_available(self, platform: Platform) -> bool:
-        return pathlib.Path.is_file(self.default_firmware_path(platform)) or pathlib.Path.is_file(
-            self.default_user_firmware_path(platform)
-        )
+        return pathlib.Path.is_file(self.default_firmware_path(platform))
 
     def is_firmware_installed(self, board: FlightController) -> bool:
         """Check if firmware for given platform is installed."""
