@@ -1,6 +1,7 @@
 from functools import wraps
 from typing import Any, Callable, Optional, Tuple
 
+from commonwealth.utils.apis import GenericErrorHandlingRoute
 from commonwealth.utils.streaming import streamer, timeout_streamer
 from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import StreamingResponse
@@ -13,7 +14,7 @@ from harbor.models import ContainerModel, ContainerUsageModel
 container_router_v2 = APIRouter(
     prefix="/container",
     tags=["container_v2"],
-    route_class=versioned_api_route(2, 0),
+    route_class=versioned_api_route(2, 0, GenericErrorHandlingRoute),
     responses={status.HTTP_404_NOT_FOUND: {"description": "Not found"}},
 )
 

@@ -1,10 +1,11 @@
+from commonwealth.utils.apis import GenericErrorHandlingRoute
 from fastapi import APIRouter, status
 from fastapi.responses import RedirectResponse
 from fastapi_versioning import versioned_api_route
 
 index_router_v2 = APIRouter(
     tags=["index_v2"],
-    route_class=versioned_api_route(2, 0),
+    route_class=versioned_api_route(2, 0, GenericErrorHandlingRoute),
     responses={status.HTTP_404_NOT_FOUND: {"description": "Not found"}},
 )
 
