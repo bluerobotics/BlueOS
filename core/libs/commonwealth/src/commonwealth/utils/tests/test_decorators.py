@@ -64,7 +64,6 @@ def test_temporary_cache_coalesces_in_flight() -> None:
 
 @pytest.mark.asyncio
 async def test_async_cache_not_called_on_hit() -> None:
-    """Test that the inner coroutine is not called again on cache hit."""
     call_count = 0
 
     @decorators.temporary_cache(timeout_seconds=CACHE_TIME)
@@ -74,17 +73,14 @@ async def test_async_cache_not_called_on_hit() -> None:
         await asyncio.sleep(0.01)
         return call_count
 
-    # First call - should execute the function
     result1 = await counting_function("test_key")
     assert result1 == 1
     assert call_count == 1
 
-    # Second call with same key - should return cached result WITHOUT calling function
     result2 = await counting_function("test_key")
-    assert result2 == 1  # Same cached result
-    assert call_count == 1  # Function was NOT called again
+    assert result2 == 1
+    assert call_count == 1
 
-    # Third call - still cached
     result3 = await counting_function("test_key")
     assert result3 == 1
     assert call_count == 1
@@ -92,7 +88,6 @@ async def test_async_cache_not_called_on_hit() -> None:
 
 @pytest.mark.asyncio
 async def test_async_cache_timeout() -> None:
-    """Test that async cache expires after timeout."""
     call_count = 0
 
     @decorators.temporary_cache(timeout_seconds=CACHE_TIME)
@@ -102,28 +97,23 @@ async def test_async_cache_timeout() -> None:
         await asyncio.sleep(0.01)
         return call_count
 
-    # First call
     result1 = await counting_function("timeout_test")
     assert result1 == 1
     assert call_count == 1
 
-    # Should return cached value immediately
     result2 = await counting_function("timeout_test")
     assert result2 == 1
     assert call_count == 1
 
-    # Wait for cache to expire
     await asyncio.sleep(CACHE_WAIT_TIME)
 
-    # Should call function again after timeout
     result3 = await counting_function("timeout_test")
-    assert result3 == 2  # New result
-    assert call_count == 2  # Function was called again
+    assert result3 == 2
+    assert call_count == 2
 
 
 @pytest.mark.asyncio
 async def test_async_cache_no_coroutine_reuse_error() -> None:
-    """Test that async cached functions don't raise 'cannot reuse already awaited coroutine' error."""
     # This was the original bug - caching the coroutine instead of the result
 
     @decorators.temporary_cache(timeout_seconds=CACHE_TIME)
@@ -133,12 +123,9 @@ async def test_async_cache_no_coroutine_reuse_error() -> None:
 
     key = "reuse_test"
 
-    # First call
     first_result = await async_function(key)
     assert first_result == "result_reuse_test"
 
-    # Second call should not raise "cannot reuse already awaited coroutine"
-    # It should return the cached result, not a cached coroutine
     try:
         second_result = await async_function(key)
         assert second_result == first_result
@@ -183,7 +170,11 @@ async def test_async_cache_coalesces_in_flight_and_drops_unused_locks() -> None:
     assert await asyncio.gather(*(slow("same") for _ in range(4))) == [1, 1, 1, 1]
     assert len(calls) == 1
 
+    in_flight = asyncio.ensure_future(slow("in flight"))
+    await asyncio.sleep(0.01)
+    assert slow.async_lock_count() == 1  # type: ignore[attr-defined]
+    await in_flight
+
     for entry in range(10):
         await slow(f"entry {entry}")
-    free_variables = dict(zip(slow.__code__.co_freevars, slow.__closure__ or ()))
-    assert not free_variables["async_locks"].cell_contents
+    assert slow.async_lock_count() == 0  # type: ignore[attr-defined]

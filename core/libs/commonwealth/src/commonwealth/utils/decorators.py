@@ -15,7 +15,8 @@ def temporary_cache(timeout_seconds: float = 10) -> Callable[[F], F]:
     The wrapped function exposes an `invalidate()` attribute that drops every cached entry,
     forcing the next call to re-execute the function.
 
-    Exceptions raised by async functions are propagated and not cached, the next call executes it again.
+    Exceptions raised by async functions are propagated and not cached, the next call executes it again. Their wrapper
+    also exposes `async_lock_count()`, the number of per-arguments locks still kept, so tests can check they are dropped.
 
     Args:
         timeout_seconds (float, optional): Timeout to be used for cache invalidation. Defaults to 10.
@@ -34,6 +35,9 @@ def temporary_cache(timeout_seconds: float = 10) -> Callable[[F], F]:
     def invalidate() -> None:
         cache.clear()
         last_sample_time.clear()
+
+    def async_lock_count() -> int:
+        return len(async_locks)
 
     def inner_function(function: F) -> F:
         if asyncio.iscoroutinefunction(function):
@@ -68,6 +72,7 @@ def temporary_cache(timeout_seconds: float = 10) -> Callable[[F], F]:
                         async_locks[args] = (async_lock, users - 1)
 
             async_wrapper.invalidate = invalidate  # type: ignore[attr-defined]
+            async_wrapper.async_lock_count = async_lock_count  # type: ignore[attr-defined]
             return async_wrapper  # type: ignore
 
         @wraps(function)
