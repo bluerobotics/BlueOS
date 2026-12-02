@@ -73,7 +73,7 @@ class BagOfHoldingStore {
         if (isBackendOffline(error)) {
           return undefined
         }
-        const message = `Could not get (${path}) data: ${error.response?.data ?? error.message}.`
+        const message = `Could not get (${path}) data: ${error.message ?? error.response?.data}.`
         notifier.pushError('BAG_OF_HOLDING_GET_DATA_FAIL', message, true)
         return undefined
       })
