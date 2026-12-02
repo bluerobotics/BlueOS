@@ -16,6 +16,8 @@ CREATE_AP_DEST="/usr/bin/create_ap"
 echo "Downloading create_ap script from commit: ${CREATE_AP_COMMIT}"
 
 curl -fsSL "${CREATE_AP_URL}" -o "${CREATE_AP_DEST}"
+curl -fsSL --create-dirs "https://raw.githubusercontent.com/lakinduakash/linux-wifi-hotspot/${CREATE_AP_COMMIT}/LICENSE" \
+    -o "/usr/share/licenses/create_ap/LICENSE"
 
 chmod 755 "${CREATE_AP_DEST}"
 
