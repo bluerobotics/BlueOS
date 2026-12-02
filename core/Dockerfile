@@ -129,6 +129,7 @@ COPY --from=download-binaries \
     /usr/bin/mavp2p \
     /usr/bin/ttyd \
     /usr/bin/
+COPY --from=download-binaries /usr/share/licenses /usr/share/licenses
 
 # Copy frontend built on frontend-builder to this stage
 COPY --from=frontend-builder /home/pi/frontend/dist /home/pi/frontend
