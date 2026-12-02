@@ -10,9 +10,9 @@ The revision and build date come from the flake's own git metadata (`self.rev`, 
 
 - `options.nix` has the options both deployments need, and `host.nix` the OS settings both need: network stack, udev rules, the directories the container binds, kernel modules and sysctls.
 - `native.nix` runs BlueOS from systemd, one unit per service. It adds the `blueos-core` package, the release metadata and the update daemon.
-- `guest.nix` runs BlueOS in Docker behind `blueos-bootstrap`, and adds the image tag and the unit that creates and starts that container.
+- `guest.nix` runs BlueOS in Podman behind `blueos-bootstrap`, and adds the image tag and the units that mount the image store and create and start that container.
 
-Only `native.nix` is exported as `nixosModules.default`, since the Docker deployment is a whole image rather than something to add to an existing system.
+Only `native.nix` is exported as `nixosModules.default`, since the guest deployment is a whole image rather than something to add to an existing system.
 
 ## Developing
 
@@ -34,7 +34,7 @@ The flake evaluates only git-tracked files, so make sure to `git add` them.
 
 `nixosConfigurations.blueos-pi4`, `blueos-pi5`, `blueos-pi4-guest` and `blueos-pi5-guest` are `aarch64-linux` systems, so building one needs either an ARM host or `binfmt` QEMU emulation on an x86_64 machine.
 
-The two plain names run BlueOS directly from systemd; the `-guest` names run the regular BlueOS containers under Docker, which is the closer match to how a Raspbian install works.
+The two plain names run BlueOS directly from systemd; the `-guest` names run the regular BlueOS containers under Podman, which is the closer match to how a Raspbian install works.
 
 ```fish
 nix build .#nixosConfigurations.blueos-pi4.config.system.build.sdImage
@@ -62,15 +62,15 @@ blueos.lib.mkImage {
 }
 ```
 
-The release repo pins a BlueOS commit, tags it on its own schedule, builds the images and publishes `manifest.json`. Tagging images there rather than here keeps them off the Docker container's release cadence.
+The release repo pins a BlueOS commit, tags it on its own schedule, builds the images and publishes `manifest.json`. Tagging images there rather than here keeps them off the container release cadence.
 
-## Docker guests
+## Guest deployments
 
 `blueos-pi4-guest` and `blueos-pi5-guest` are the same board support and the same SD image as the native ones, but the OS is NixOS while BlueOS stays a set of containers behind `blueos-bootstrap`, as on Raspbian.
 
 That choice is deliberate. The version chooser runs inside the core container and switches versions by rewriting `startup.json` and killing `blueos-core`; if NixOS owned that container as a systemd unit, every switch would silently come back on the declared image. Owning the bootstrap container instead keeps version switching and factory reset working exactly as they do today.
 
-What NixOS owns is the tag the bootstrap starts from. Moving a vehicle to a new BlueOS is therefore either the version chooser (Docker) or a rebuild with a different tag:
+What NixOS owns is the tag the bootstrap starts from. Moving a vehicle to a new BlueOS is therefore either the version chooser or a rebuild with a different tag:
 
 ```fish
 nix build .#nixosConfigurations.blueos-pi4-guest.config.system.build.sdImage
@@ -89,13 +89,13 @@ blueos.lib.mkGuestImage {
 
 The image seeds `/root/.config/blueos/bootstrap/startup.json` on the first boot only, so it never undoes the version the vehicle is on. It also pulls the core image and tags it `:factory` at boot, because that tag has to exist locally for a factory reset to have something to fall back to.
 
-That work is a single unit, `blueos-bootstrap`, mirroring what `install/install.sh` does in sequence: load or pull what is missing, tag `:factory`, `docker create` the bootstrap container if it does not already exist, then `docker start` it. It retries indefinitely, so a board that powers up without a network or with a wrong clock (a Pi has no battery-backed RTC, and Docker Hub's certificates validate by date) simply keeps trying until it succeeds. `install/configs/blueos.service` on Raspbian is the equivalent of the last step alone.
+That work is a single unit, `blueos-bootstrap`, mirroring what `install/install.sh` does in sequence: load or pull what is missing, tag `:factory`, `podman create` the bootstrap container if it does not already exist, then `podman start` it. It retries indefinitely, so a board that powers up without a network or with a wrong clock (a Pi has no battery-backed RTC, and Docker Hub's certificates validate by date) simply keeps trying until it succeeds. `install/configs/blueos.service` on Raspbian is the equivalent of the last step alone.
 
-NixOS also gets the classic Docker image store, which BlueOS's bootstrap, version chooser and extension tooling all assume, and Docker is the only container runtime enabled; the native deployments use Podman for extensions instead.
+The runtime is Podman, serving the Docker API on `/run/docker.sock`, which is the only interface the bootstrap and the version chooser use. `virtualisation.podman.dockerCompat` supplies a `docker` command, so nothing in BlueOS had to change.
 
 ### Factory images on the card
 
-The guests ship both containers by default, so a card that has never seen a network still boots into a working BlueOS: `blueos-release` pins one published image, and `mkGuestImage` passes both archives to `services.blueos.docker.images`. They are loaded on first boot, before anything is pulled. Loading is skipped when the image is already in Docker's store.
+The guests ship both containers by default, so a card that has never seen a network still boots into a working BlueOS: `blueos-release` pins one published image, and `mkGuestImage` passes both archives to `services.blueos.container.images`. They are visible to Podman on first boot, before anything is pulled. Nothing is skipped or skipped-over: the images are simply there.
 
 `blueos-release` is separate from the images that CI publishes, because it is a fixed-output derivation: the tag, the multi-arch digest and the archive hash all name one image, and moving it means bumping all three. That also pins a moving tag, so `master` here is one specific build rather than whatever `master` points at later. It is not a flake output, since it is a set of archives rather than a derivation and `nix flake check` rejects that under `packages`; `mkGuestImage` is the only reader. To move it:
 
@@ -111,38 +111,40 @@ The digest is what the tag resolves to in the multi-arch manifest, not the per-a
 
 Use `lib.mkGuestImage { board = "4"; offline = false; }` for a card that should carry no images and pull from the registry on first boot instead.
 
-#### The images ship unpacked
+#### The images ship unpacked, in a read-only store
 
-`blueos-docker-store` turns those archives into a Docker data root at build time, so boot does not unpack them. `blueos-docker-store.service` extracts it into `/var/lib/docker` before `docker.service` starts, and `installScript` only tags the result. On a Pi 4 that is the difference between a three-minute boot that repeats every time and a boot that does no image work at all.
+`blueos-podman-store` turns those archives into a Podman image store at build time and packs it as one squashfs file. `blueos-podman-store.service` loop-mounts it read-only at `/run/blueos-store` before `podman.service` starts, and `services.blueos.container` names it in Podman's `additionalimagestores`.
 
-The check for existing images runs every boot, since `docker image rm -f` (which the version chooser does on every switch) removes layers, and a stamp would keep a broken store forever. On an intact store, it is 42 file reads, or roughly 33ms on a Pi 4.
+That is the point of the runtime choice. Podman treats an additional store as read-only lower layers, so the images are used where they are: a card boots with **no image extraction at all**, and the writable store stays at a few hundred kilobytes holding nothing but the bootstrap container's empty upper layer. Docker has no equivalent option, which is why a Docker card had to unpack 1.5GB into `/var/lib/docker` on first boot.
+
+Two consequences worth knowing:
+
+- **A shipped image is deleted by untagging, not by reclaiming space.** The layers stay in the read-only store, so deleting one and letting the next boot re-tag it costs nothing. That is the deliberate trade for the offline guarantee.
+- **`podman image prune` is safe.** A nameless read-only image counts as dangling, so prune reports it, but it cannot remove it: the store is read-only and Podman only deletes from writable stores. Confirmed, because `chooser.py` runs `prune` on every startup.
+
+The store's images are shipped **without names**. A tag created at boot is written to the writable store, so a name shipped in the read-only store would be listed a second time next to it, and BlueOS would offer every version twice. `store.sqfs.tags` records the tag each shipped image should get, and the boot script applies it by id.
+
+Names are fully qualified on purpose. Podman qualifies an unqualified name with `localhost/`, so tagging `bluerobotics/blueos-core` would create `localhost/bluerobotics/blueos-core` alongside the `docker.io/...` repository the archive carries, and BlueOS lists versions by repository.
 
 #### What this means for the card
 
-Extraction happens once, on the first boot, into `/var/lib/docker`: 1.5GB written, needing the root filesystem grown first (`expand-root-partition.service`, which the unit waits for). Measured on a Pi 4 with a card writing 19.5 MB/s, that is **89 seconds** — the extraction is write-bound, not decompression-bound (`zstd -dc` alone accounts for 14s of it).
+The store is one file. On a Pi 4 nothing is written on first boot beyond the container's own layer, so the boot does no image work, and the 89 seconds the Docker extraction cost are gone.
 
-Subsequent boots do no image work at all. `verify` reads 42 small files, finds everything present, and the unit exits in 33ms. Previously every boot re-unpacked both archives, which was most of the 2'58" the guest took.
-
-The card pays less for this because the archives were raw in `/nix/store`:
-
-| | old (archives) | new (store) |
+| | archives only | store |
 |---|---|---|
-| in `/nix/store` | 1433MB raw | 490MB `tar.zst` |
-| unpacked in `/var/lib/docker` | 1500MB | 1500MB |
-| **on card** | **2933MB** | **1990MB** |
-| compressed into `.img.zst` | ~486MB | ~490MB |
+| in `/nix/store` | 1433MB raw | 471MB `sqfs` |
+| unpacked at boot | 1500MB | 0 |
+| **on card** | **2933MB** | **471MB** |
 
-So the card footprint drops by about 940MB and the download is unchanged, since the raw archives compressed to about what the tar already costs.
+The squashfs holds the same content as the archives, so the card gets smaller rather than larger: the archives are replaced, not joined.
 
-The extracted store is not optional or reclaimable. Deleting a shipped image does not free its space, because `verify` restores the shipped layers on the next boot; that is deliberate, since a card has to boot into a working BlueOS without a network. Freeing that space would mean giving up the offline guarantee.
-
-Tags are applied by `docker tag` at boot rather than shipped as `repositories.json`, because dockerd owns that file: an extract over a data root the version chooser has pulled into would otherwise replace the tag list with the shipped one. `docker save` does not work on these images, since no `tar-split.json.gz` is synthesized; nothing in BlueOS calls it, but `commit_version` does work.
+`podman load` and `podman pull` still work, and reuse: a layer whose diff id is already in the read-only store is referenced rather than extracted, so loading an image the card already carries writes no layer content. `commit_version` works, since Podman records the layer diff itself rather than relying on a synthesized `tar-split.json.gz`.
 
 ## QEMU guests
 
 Two x86_64 guests exist for end-to-end tests, sharing `nix/nixos/qemu/common.nix`:
 
-- `blueos-guest` is a Docker host. BlueOS is installed as a container by the test run.
+- `blueos-guest` is a container host. BlueOS is installed as a container by the test run.
 - `blueos-native` runs `services.blueos` from this checkout. It exists to catch regressions in the port.
 
 ```fish

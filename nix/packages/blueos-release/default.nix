@@ -48,13 +48,13 @@ let
 
   core =
     pull "bluerobotics/blueos-core"
-      "sha256:65c09a35d7fdd516065336eafe74fc27db7d732629dbcf00a460546230c0c3bc"
-      "sha256-PJO1clwzgw5JxnIbGo6AFcK1VaIfFqSwJ4o6mvecBHc=";
+      "sha256:412fbc32a65cc5ee1c544c5dde43e917cfc32b456a4fc7d5a26581f7c5df3c5d"
+      "sha256-MPsUl6tSKw9nUtg0xISoaMFhIc7BJwLAX9OyNXafj7I=";
 
   bootstrap =
     pull "bluerobotics/blueos-bootstrap"
-      "sha256:4cb61642f5bbb1ba82cd5d62461c5e94493dd5e7da4a2b1a603a4e875f1f703c"
-      "sha256-v4pP+WdjHhZaJQ15iSFID+bZlkbyCccdMkBHSSB8/t0=";
+      "sha256:d6827b7356ec1163bb0a428793a52e2c2fde47d462c1595e16d9ec9c8a2f0114"
+      "sha256-jbD/4S6nkM1aMk8ecTvoB/6uV2vcSKDFmsJ8E1kohY4=";
 in
 {
   # A single attribute, because the two images of a release have to agree:

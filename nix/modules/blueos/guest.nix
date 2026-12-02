@@ -1,4 +1,4 @@
-# BlueOS running in Docker on a NixOS host: the container layout install.sh
+# BlueOS running in Podman on a NixOS host: the container layout install.sh
 # produces on Raspbian, with NixOS owning the operating system underneath.
 #
 # Only the bootstrap container is NixOS's business, and only its creation. That
@@ -6,11 +6,23 @@
 # blueos-core itself, so the version chooser and the factory reset keep working
 # by rewriting that file and restarting the container, exactly as on Raspbian.
 #
-# That is also why this does not use virtualisation.oci-containers, which runs
-# `docker rm -f` before `docker run` on every start. The version chooser switches
+# That is also why this does not use virtualisation.oci-containers, which removes
+# and re-creates its container on every start. The version chooser switches
 # bootstrap by renaming the container to bootstrap-backup and creating a new one
 # under the old name, and remove-and-run on boot would silently undo that. This
-# mirrors install.sh instead: `docker create` once, `docker start` every boot.
+# mirrors install.sh instead: `podman create` once, `podman start` every boot.
+#
+# Podman rather than Docker because of the image store. `additionalimagestores`
+# lets a read-only store be added as lower layers, so the images a card carries
+# are never unpacked: the squashfs is mounted and its layers are used in place.
+# A pull or load of an image already in that store reuses those layers instead
+# of extracting them, and the writable store stays at a few hundred kilobytes.
+# Docker has no such option, so on Docker every card has to unpack the whole
+# store once into /var/lib/docker, which is most of a three-minute first boot.
+#
+# Podman serves the Docker API on the same /run/docker.sock, and the version
+# chooser and bootstrap only ever speak that API, so the BlueOS side of this is
+# unchanged.
 {
   config,
   lib,
@@ -24,30 +36,63 @@ let
     mkIf
     ;
 
-  docker = config.virtualisation.docker.package;
+  podman = config.virtualisation.podman.package;
 
   container = "blueos-bootstrap";
 
-  core = "${cfg.docker.coreImage}:${cfg.docker.tag}";
-  bootstrap = "${cfg.docker.bootstrapImage}:${cfg.docker.tag}";
-  factory = "${cfg.docker.coreImage}:factory";
+  # Podman qualifies an unqualified name with localhost/, so tagging with
+  # "bluerobotics/blueos-core" would create localhost/bluerobotics/blueos-core
+  # next to the docker.io/... name the store's images carry, and BlueOS would
+  # list the same version twice under two repositories. Everything here names
+  # the repository the way the archive does.
+  qualify =
+    name:
+    let
+      head = lib.head (lib.splitString "/" name);
+    in
+    if lib.hasInfix "/" name then
+      (
+        if lib.hasInfix "." head || lib.hasInfix ":" head || head == "localhost" then
+          name
+        else
+          "docker.io/${name}"
+      )
+    else
+      "docker.io/library/${name}";
 
+  coreRepository = qualify cfg.container.coreImage;
+  bootstrapRepository = qualify cfg.container.bootstrapImage;
+
+  core = "${coreRepository}:${cfg.container.tag}";
+  bootstrap = "${bootstrapRepository}:${cfg.container.tag}";
+  factory = "${coreRepository}:factory";
+
+  # The seed names the repository the bootstrap starts, so it has to follow
+  # coreImage rather than the fork the default file was written for, and it has
+  # to be the qualified name. The bootstrap decides whether an image is present
+  # by comparing this string against image.tags, which Podman only ever reports
+  # as docker.io/...: an unqualified name never matches, so the image the card
+  # already carries looks absent and gets pulled over from the registry.
   startupJson = pkgs.writeText "blueos-startup.json" (
-    builtins.replaceStrings [ ''"factory"'' ] [ ''"${cfg.docker.tag}"'' ] (
-      builtins.readFile "${cfg.source}/bootstrap/startup.json.default"
-    )
+    builtins.replaceStrings
+      [ ''"factory"'' ''"bluerobotics/blueos-core"'' ]
+      [ ''"${cfg.container.tag}"'' ''"${coreRepository}"'' ]
+      (builtins.readFile "${cfg.source}/bootstrap/startup.json.default")
   );
 
-  # The images the card carries, already unpacked into a Docker data-root. When
-  # this is present there is nothing to load or pull, so the truncation checks
-  # below are not needed.
-  bakedStore =
-    if cfg.docker.images == [ ] then
-      null
-    else
-      pkgs.callPackage ../../packages/blueos-docker-store {
-        inherit (cfg.docker) images;
-      };
+  # The images the card carries, already unpacked into a Podman store. When this
+  # is present there is nothing to load or pull, so the truncation checks below
+  # are not needed.
+  #
+  # The store is built from whatever blueos-release names, so this is the switch
+  # that decides whether a card mounts its images or unpacks them on first boot.
+  bakedStore = pkgs.callPackage ../../packages/blueos-podman-store {
+    inherit (cfg.container) images;
+  };
+
+  # Where bakedStore is mounted. Naming it rather than deriving it keeps the
+  # storage.conf drop-in, the mount unit and the bootstrap unit in agreement.
+  storeMount = "/run/blueos-store";
 
   # The file whose presence proves an image was unpacked completely: its own
   # entrypoint, which is what a truncated load leaves empty. Checked by reading
@@ -55,18 +100,15 @@ let
   # actually landed in the store.
   sentinelFor =
     image:
-    if image == core then
+    let
+      qualified = qualify image;
+    in
+    if qualified == core then
       "/usr/bin/start-blueos-core"
-    else if image == bootstrap then
+    else if qualified == bootstrap then
       "/main.py"
     else
-      throw "services.blueos.docker.images: no sentinel known for ${image}";
-
-  # Where the baked store is unpacked.
-  #
-  # /var/lib/docker is dockerd's own default (daemon/config/config_linux.go), so
-  # naming it here only makes the unit's intent legible; nothing overrides it.
-  dataRoot = "/var/lib/docker";
+      throw "services.blueos.container.images: no sentinel known for ${image}";
 
   # Only needed when the card does not carry the images itself.
   pullScript = ''
@@ -78,10 +120,10 @@ let
       grep -qxF "$image" "$verified" && continue
       if have "$image" && ! intact "$image" "$sentinel"; then
         echo "Removing truncated $image" >&2
-        docker image rm --force "$image" > /dev/null
+        podman image rm --force "$image" > /dev/null
       fi
       if ! have "$image"; then
-        docker pull "$image"
+        podman pull "$image"
       fi
     done <<'IMAGES'
     ${bootstrap} ${sentinelFor bootstrap}
@@ -89,19 +131,44 @@ let
     IMAGES
   '';
 
+  # The writable store outlives the read-only one. Changing the release swaps
+  # the squashfs a card mounts while /var/lib/containers keeps the layers and
+  # the image records built against the old one: every container's writable
+  # layer is parented on the image it was created from, and a `pull` or a
+  # `commit_version` can leave a record whose layers exist only in the store
+  # that is gone. Podman then calls the container's image unknown and refuses
+  # to start it, and a stale writable record can also shadow a name the store
+  # still provides, so the name resolves and then fails on its layers.
+  #
+  # `system check` drops the records, but not while a container names them, so
+  # the containers go first. Only a container whose image is genuinely missing
+  # is removed: one on a self-contained image, such as a commit the user made,
+  # still resolves and is left alone. `--quick` skips reading the layer
+  # contents, which keeps this cheap enough to run on every boot.
+  reconcileStore = ''
+    podman ps --all --format '{{.ID}} {{.ImageID}}' | while read -r id image; do
+      if [ -z "$image" ] || have "$image"; then
+        continue
+      fi
+      echo "Removing container $id, whose image this card no longer carries" >&2
+      podman rm --force "$id" > /dev/null || true
+    done
+    podman system check --quick --repair > /dev/null 2>&1 || true
+  '';
+
   # Load and truncation detection, only needed when the card does not carry a
   # pre-built store. Kept as one string so the install script does not have to
   # carry dead branches.
   loadMachinery = ''
-    # An interrupted load leaves a present but truncated image, which `docker
+    # An interrupted load leaves a present but truncated image, which `podman
     # image inspect` reports as healthy: the layer is there, its contents are
     # not. `test -s` inside the image answers it with an exit code, so nothing
-    # is printed. That matters because the daemon logs container output to the
-    # journal: reading the file out to measure it would dump the entrypoint
-    # into the journal on every boot, and no log driver is asked to keep it.
+    # is printed. That matters because container output goes to the journal:
+    # reading the file out to measure it would dump the entrypoint into the
+    # journal on every boot, and no log driver is asked to keep it.
     intact() {
       have "$1" || return 1
-      docker run --rm --log-driver=none --entrypoint /bin/sh "$1" -c "test -s '$2'" > /dev/null 2>&1
+      podman run --rm --log-driver=none --entrypoint /bin/sh "$1" -c "test -s '$2'" > /dev/null 2>&1
     }
 
     # Images this boot has already proven good, so the pull loop below does not
@@ -129,7 +196,7 @@ let
       local expected id
 
       expected=$(cat "$stamp" 2> /dev/null || true)
-      id=$(docker image inspect -f '{{.Id}}' "$image" 2> /dev/null || true)
+      id=$(podman image inspect -f '{{.Id}}' "$image" 2> /dev/null || true)
       if [ -n "$expected" ] && [ "$id" = "$expected" ] && intact "$image" "$sentinel"; then
         echo "$image" >> "$verified"
         return 0
@@ -141,76 +208,75 @@ let
       # `load` to reuse. Dropping the id is what forces a real re-unpack.
       if have "$image"; then
         echo "Removing $image, which is not what $archive provides" >&2
-        docker image rm --force "$(docker image inspect -f '{{.Id}}' "$image")" > /dev/null
+        podman image rm --force "$(podman image inspect -f '{{.Id}}' "$image")" > /dev/null
       fi
       rm -f "$stamp"
 
-      docker load --input "$archive"
+      podman load --input "$archive"
       if ! intact "$image" "$sentinel"; then
         echo "error: $image is still truncated after loading $archive" >&2
-        docker image rm --force "$image" > /dev/null || true
+        podman image rm --force "$image" > /dev/null || true
         return 1
       fi
-      docker image inspect -f '{{.Id}}' "$image" > "$stamp"
+      podman image inspect -f '{{.Id}}' "$image" > "$stamp"
       echo "$image" >> "$verified"
     }
   '';
 
   installScript = ''
     set -e
-    have() { docker image inspect "$1" > /dev/null 2>&1; }
+    have() { podman image inspect "$1" > /dev/null 2>&1; }
 
     ${lib.optionalString (bakedStore == null) loadMachinery}
 
-    ${lib.optionalString (bakedStore != null) ''
-      # The store's images are unpacked but nameless: dockerd owns
-      # repositories.json, so it cannot ship one. This list is the tag set the
-      # build recorded, applied by image id.
-      #
-      # Skipped when the tag already exists, so a tag the version chooser moved
-      # keeps its new target. Deleted layers cannot reach here: the store unit
-      # verifies every shipped layer before docker.service starts and
-      # re-extracts if one is missing.
-      while read -r reference id _; do
-        have "$reference" || docker tag "$id" "$reference"
-      done < ${bakedStore}/docker.tar.images
-    ''}
-
-    # :factory is another name for the archive's image, so a boot that finds
-    # the archive's tag gone can restore it without unpacking it again.
-    if ! have ${core} && have ${factory}; then
-      docker tag ${factory} ${core}
-    fi
-
     ${lib.optionalString (bakedStore == null) ''
       ${lib.concatMapStringsSep "\n" (image: ''
-        load ${image.image} ${image.archive} ${sentinelFor image.image}
-      '') cfg.docker.images}
+        load ${qualify image.image} ${image.archive} ${sentinelFor image.image}
+      '') cfg.container.images}
+
+      # Interim: the bootstrap decides whether to pull by asking for a tag with
+      # the short name from startup.json, and Podman only ever reports the
+      # qualified one, so a loaded image looks absent and gets pulled over from
+      # the registry. These tags make the check match. Delete them once a
+      # published bootstrap image normalizes the names itself.
+      ${lib.concatMapStringsSep "\n" (image: ''
+        podman tag ${qualify image.image} ${image.image} 2> /dev/null || true
+      '') cfg.container.images}
 
       ${pullScript}
     ''}
 
     # Set once and left alone. Tagging on every boot would move the fallback
     # to whatever the card shipped, undoing the version the vehicle is on.
-    if ! have ${factory}; then
-      docker tag ${core} ${factory}
-    fi
+    #
+    # Only for loaded archives: the store already carries :factory as a name on
+    # the read-only record, and tagging here would copy that record into the
+    # writable store, where its layers cannot be resolved.
+    ${lib.optionalString (bakedStore == null) ''
+      if ! have ${factory}; then
+        podman tag ${core} ${factory}
+      fi
+    ''}
+
+    # Runs before the container below, which is created on whatever image the
+    # store provides now.
+    ${lib.optionalString (bakedStore != null) reconcileStore}
 
     # Only create. A container the version chooser replaced is a different one
     # under the same name, and it has to survive the reboot.
-    if ! docker inspect --type container ${container} > /dev/null 2>&1; then
-      docker create -t \
+    if ! podman inspect --type container ${container} > /dev/null 2>&1; then
+      podman create -t \
         --restart unless-stopped \
         --name ${container} \
         --net=host \
         -v /root/.config/blueos/bootstrap:/root/.config/bootstrap \
-        -v /run/docker.sock:/var/run/docker.sock \
+        -v /var/run/docker.sock:/var/run/docker.sock \
         -v /var/logs/blueos:/var/logs/blueos \
         -e BLUEOS_CONFIG_PATH=/root/.config/blueos \
         ${bootstrap}
     fi
 
-    docker start ${container}
+    podman start ${container}
   '';
 in
 {
@@ -222,8 +288,10 @@ in
   config = mkIf cfg.enable {
     assertions = [
       {
-        assertion = lib.all (image: image.image == core || image.image == bootstrap) cfg.docker.images;
-        message = "Every image in services.blueos.docker.images has to be the one services.blueos.docker.coreImage/bootstrapImage and docker.tag name, since a loaded archive keeps its own tag rather than taking the one it is started from.";
+        assertion = lib.all (
+          image: qualify image.image == core || qualify image.image == bootstrap
+        ) cfg.container.images;
+        message = "Every image in services.blueos.container.images has to be the one services.blueos.container.coreImage/bootstrapImage and container.tag name, since a loaded archive keeps its own tag rather than taking the one it is started from.";
       }
     ];
 
@@ -237,16 +305,39 @@ in
       pkgs.callPackage ../../packages/uboot-rpi { bootcount = false; }
     );
 
-    # The store replaces the archives rather than joining them: once the data
-    # root is populated there is nothing left to `docker load`, so shipping the
-    # archives too would just duplicate the same layers on the card.
+    # The store replaces the archives rather than joining them: once it is
+    # mounted there is nothing left to `podman load`, so shipping the archives
+    # too would just duplicate the same layers on the card.
     sdImage.storePaths =
-      if bakedStore != null then [ bakedStore ] else map (image: image.archive) cfg.docker.images;
+      if bakedStore != null then [ bakedStore ] else map (image: image.archive) cfg.container.images;
 
-    virtualisation.docker = {
-      enable = mkDefault true;
-      daemon.settings.features.containerd-snapshotter = false;
+    # Podman serves the Docker API on /run/docker.sock, which is the only
+    # interface the bootstrap and the version chooser use.
+    virtualisation = {
+      podman = {
+        enable = mkDefault true;
+        dockerCompat = mkDefault true;
+        dockerSocket.enable = mkDefault true;
+        defaultNetwork.settings.dns_enabled = mkDefault true;
+      };
+      containers = {
+        enable = mkDefault true;
+        containersConf.settings.engine = {
+          compose_warning_logs = mkDefault false;
+          # By default, Podman binds ports without listening,
+          # making services undiscoverable by helper
+          force_port_listen = mkDefault true;
+        };
+        registries.settings.unqualified-search-registries = mkDefault [ "docker.io" ];
+        # Rootful only: the store is a system-wide mount, and rootless Podman has
+        # its own graphroot with different ownership.
+        storage.rootful.settings.storage.options.additionalimagestores = mkIf (bakedStore != null) [
+          storeMount
+        ];
+      };
     };
+
+    environment.sessionVariables.CONTAINER_HOST = "unix:///var/run/docker.sock";
 
     services.journald.settings.Journal.Storage = "persistent";
 
@@ -263,12 +354,10 @@ in
     ];
 
     systemd.services = {
-      # docker.service carries `Wants=network-online.target` from moby's own
-      # unit, and NetworkManager's wait-online is what satisfies that target. On
-      # a card that carries its images there is nothing to pull, so all it buys
-      # is a DHCP round trip before the container may start: measured 19.7s on a
-      # Pi 4, over half of userspace. A card built for `offline = false` keeps
-      # it, since that one really does pull on first boot.
+      # On a card that carries its images there is nothing to pull, so waiting
+      # for a DHCP round trip before the container may start buys nothing: that
+      # was measured at 19.7s on a Pi 4, over half of userspace. A card built
+      # for `offline = false` keeps it, since that one really does pull.
       NetworkManager-wait-online.enable = mkDefault (bakedStore == null);
 
       # Seeds only. The version chooser rewrites the file, so overwriting it on
@@ -292,13 +381,12 @@ in
         description = "Create and start the BlueOS bootstrap container";
         wantedBy = [ "multi-user.target" ];
         after = [
-          "docker.service"
-          "docker.socket"
+          "podman.socket"
           "blueos-startup-json.service"
         ]
-        ++ lib.optional (bakedStore != null) "blueos-docker-store.service";
-        requires = [ "docker.service" ];
-        path = [ docker ];
+        ++ lib.optional (bakedStore != null) "blueos-podman-store.service";
+        requires = [ "podman.socket" ];
+        path = [ podman ];
 
         # Not a oneshot: a oneshot stays in "activating" until the script
         # exits, so multi-user.target would wait for the image work, which is
@@ -306,7 +394,7 @@ in
         # and BlueOS appear when the container actually starts.
         #
         # No restart, because this script is the one thing that must not be
-        # run twice at once. Restarting it kills a `docker load` partway and
+        # run twice at once. Restarting it kills a `podman load` partway and
         # starts the next attempt on the half-unpacked layers, which is how a
         # present but truncated image is made. Every boot runs it again anyway,
         # so a failure is already retried there.
@@ -326,96 +414,49 @@ in
       };
     }
     // lib.optionalAttrs (bakedStore != null) {
-      # The store ships as a tar because a directory cannot survive /nix/store:
-      # it canonicalises modes and drops xattrs, and both are load-bearing in an
-      # overlay2 layer. Extracting here rather than into the SD image itself is
-      # forced by make-ext4-fs.nix, which runs populateRootCommands *outside*
-      # fakeroot -- setuid bits and the opaque xattr would be silently lost.
+      # The store ships as one squashfs file: /nix/store canonicalises modes and
+      # drops xattrs, and both are load-bearing in an overlay layer, so the
+      # directory cannot be shipped directly. Mounting the file also avoids
+      # writing 1.5GB into /var/lib/containers/storage on first boot.
       #
-      # This runs before docker.service, so the daemon's first scan of its data
-      # root already finds every image present and no container has to wait for
-      # an unpack. Ordered with requiredBy rather than after alone: Docker
-      # reading a half-populated data root is worse than not starting.
-      blueos-docker-store = {
-        description = "Unpack the BlueOS image store into Docker's data root";
-        # Pulled in by docker.service rather than by a target: Docker reading a
-        # half-populated data root is worse than not starting, so the ordering
-        # and the dependency have to be the same edge.
-        requiredBy = [ "docker.service" ];
-        before = [ "docker.service" ];
-        # The root filesystem is built sized to its contents plus 16MB, and only
-        # grows to fill the card in expand-root-partition. Extracting 1.4GB
-        # before that runs would fail with ENOSPC, so the ordering is load-
-        # bearing rather than tidy. `wants`, not `requires`: that unit only
-        # exists while sdImage.expandOnBoot is on, and requiring a unit that is
-        # absent fails this one.
-        after = [ "expand-root-partition.service" ];
-        wants = [ "expand-root-partition.service" ];
+      # The mount is what makes the store visible, so it has to happen before
+      # anything asks Podman about an image. Every podman invocation reads
+      # storage.conf, and that file names this path; a missing mount is an
+      # error rather than an empty store.
+      blueos-podman-store = {
+        description = "Mount the BlueOS image store for Podman";
+        wantedBy = [
+          "podman.socket"
+          "podman.service"
+        ];
+        before = [
+          "podman.socket"
+          "podman.service"
+        ];
+        # Podman reading storage.conf with this path absent is an error rather
+        # than an empty store, so the ordering and the dependency are the same
+        # edge.
+        requiredBy = [
+          "podman.socket"
+          "podman.service"
+        ];
+        # Without this the unit takes After=basic.target, and since podman.socket
+        # is required to start after this unit while sockets.target is what
+        # pulls both in, systemd finds a cycle and deletes the podman.socket job.
+        # No socket means no docker.sock, so every podman call fails.
+        unitConfig.DefaultDependencies = false;
         serviceConfig = {
           Type = "oneshot";
           RemainAfterExit = true;
-          # Extracting this on a slow card is minutes, and a timeout would leave
-          # a half-populated store behind.
-          TimeoutStartSec = 0;
         };
+        # The unit's PATH is otherwise empty; mount and mountpoint come from
+        # util-linux.
+        path = [ pkgs.util-linux ];
         script = ''
           set -e
-          mkdir -p ${dataRoot}
-
-          # Every layer this store ships has to be present and complete.
-          #
-          # Checking only that the layers which *are* there are consistent is
-          # not enough: deleting a whole image takes its layers with it and
-          # leaves a store that passes that check while missing an image, and
-          # the boot then cannot tag or start it. Comparing against the shipped
-          # list is what turns that into a re-extract.
-          #
-          # Also not by tar's exit status: tar exits 2 both for a real failure
-          # and for a mode it lacks the privilege to apply, which on a card it
-          # does not.
-          layers=${dataRoot}/image/overlay2/layerdb/sha256
-          verify() {
-            local chain cache
-            while read -r chain; do
-              [ -n "$chain" ] || continue
-              cache=$(cat "$layers/$chain/cache-id" 2> /dev/null) || return 1
-              [ -d ${dataRoot}/overlay2/"$cache"/diff ] || return 1
-              [ -f ${dataRoot}/overlay2/"$cache"/link ] || return 1
-            done < ${bakedStore}/docker.tar.layers
-          }
-
-          # Checked every boot rather than gated on a stamp: the daemon removes
-          # layers when an image is deleted (`docker image rm -f`, which the
-          # version chooser does on every switch), and a stamp would then keep
-          # a broken store forever. On a whole store this is the entire cost of
-          # the unit.
-          if verify; then
-            echo "image store already populated, nothing to unpack"
-            exit 0
-          fi
-
-          # --numeric-owner and --xattrs so a layer's setuid bits, its owners
-          # and the opaque directory marks all come back as the daemon wrote
-          # them. The whiteouts are already char devices in the tar.
-          #
-          # --warning=no-timestamp because there is no RTC: the clock starts at
-          # whatever the build recorded in the firmware epoch and the layers
-          # were built later, so every entry looks future-dated. Without it the
-          # extract writes one line per file, 4201 of them for the shipped
-          # images, which buries the rest of the boot in the journal.
-          #
-          # Extracting over an existing store is safe and is what repairs one:
-          # the tar only writes the shipped layers, and repositories.json is
-          # left alone, so images the version chooser pulled stay tagged.
-          ${pkgs.zstd}/bin/zstd -dc ${bakedStore}/docker.tar.zst |
-            ${pkgs.gnutar}/bin/tar -xf - -C ${dataRoot} \
-              --numeric-owner --xattrs --warning=no-timestamp || true
-
-          verify || {
-            echo "error: ${bakedStore}/docker.tar.zst did not produce a usable store" >&2
-            exit 1
-          }
-          echo "unpacked the image store into ${dataRoot}"
+          mkdir -p ${storeMount}
+          mountpoint -q ${storeMount} && exit 0
+          mount -t squashfs -o loop,ro ${bakedStore}/store.sqfs ${storeMount}
         '';
       };
     };

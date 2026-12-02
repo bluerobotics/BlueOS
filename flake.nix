@@ -203,13 +203,22 @@
               services.blueos = {
                 board = "pi${board}";
                 raspberryPi.enable = true;
-                docker.tag = containerTag;
+                container.tag = containerTag;
               };
 
               image.baseName = "blueos-pi${board}-guest-${shortRev}";
             }
           ]
-          ++ lib.optional bakeImages { services.blueos.docker.images = release.images; }
+          ++ lib.optional bakeImages {
+            services.blueos.container = {
+              images = release.images;
+              # The archives keep the repository they were built under, so the
+              # options that name it have to follow the release rather than
+              # keep the bluerobotics default.
+              coreImage = lib.removeSuffix ":${release.tag}" release.core.image;
+              bootstrapImage = lib.removeSuffix ":${release.tag}" release.bootstrap.image;
+            };
+          }
           ++ lib.optional (cache != null) { services.blueos.cache = cache; };
         };
 

@@ -3,7 +3,22 @@
 
   image.efiSupport = false;
 
-  virtualisation.docker.enable = true;
+  virtualisation = {
+    podman = {
+      enable = true;
+      dockerCompat = true;
+      dockerSocket.enable = true;
+      defaultNetwork.settings.dns_enabled = true;
+    };
+    containers = {
+      enable = true;
+      containersConf.settings.engine = {
+        compose_warning_logs = false;
+        force_port_listen = true;
+      };
+      registries.settings.unqualified-search-registries = [ "docker.io" ];
+    };
+  };
 
   networking.firewall.allowedTCPPorts = [ 80 ];
 

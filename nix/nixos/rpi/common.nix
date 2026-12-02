@@ -70,6 +70,32 @@ in
 
   boot.zswap.enable = true;
 
+  # The upstream script derives the partition number with
+  # `lsblk -npo MAJ:MIN | awk -F: '{print $2}'`, but lsblk pads that column to the
+  # header width, so the value is "2  " and sfdisk rejects it. The unit then fails,
+  # the root filesystem keeps the 16 MiB of slack make-ext4-fs leaves, and
+  # everything that writes during boot runs out of space: tmpfiles cannot create
+  # /var/empty, so sshd refuses to start. The kernel already publishes the number,
+  # with no padding and no udev dependency.
+  #
+  # TODO: Remove once <https://github.com/NixOS/nixpkgs/pull/590509> is upstreamed
+  systemd.services.expand-root-partition.script = mkForce ''
+    rootPart=$(${pkgs.util-linux}/bin/findmnt -n -o SOURCE /)
+    bootDevice=$(${pkgs.util-linux}/bin/lsblk -npo PKNAME "$rootPart")
+    partNum=$(< "/sys/class/block/''${rootPart##*/}/partition")
+
+    echo ",+," | ${pkgs.util-linux}/bin/sfdisk -N"$partNum" --no-reread "$bootDevice"
+    ${pkgs.parted}/bin/partprobe
+    ${pkgs.e2fsprogs}/bin/resize2fs "$rootPart"
+  '';
+
+  # tmpfiles and the expansion are both only ordered against local-fs.target, so
+  # on a first boot tmpfiles can run while the filesystem still has those 16 MiB
+  # and fail on the first directory it creates. Expansion exits successfully when
+  # it is skipped (its ConditionPathExists no longer matches), so this adds an
+  # ordering edge without making tmpfiles depend on a first boot.
+  systemd.services.systemd-tmpfiles-setup.after = [ "expand-root-partition.service" ];
+
   swapDevices = [
     {
       device = "/var/swapfile";
