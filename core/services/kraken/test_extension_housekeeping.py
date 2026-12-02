@@ -59,7 +59,7 @@ async def test_new_temporary_extension_starts_its_timer_on_the_monotonic_clock()
 async def test_cleanup_ignores_wall_clock_step() -> None:
     settings = mock.Mock(identifier="", docker="img", tag="temp-tag")
     Extension.temp_extension_activity["temp-tag"] = (1000, 1000)
-    with mock.patch.object(Extension, "_fetch_settings", return_value=[settings]), mock.patch.object(
+    with mock.patch.object(Extension, "_list_settings", return_value=[settings]), mock.patch.object(
         Extension, "_cleanup_orphan_temp_tags", new=mock.AsyncMock()
     ), mock.patch("extension.extension.ExtensionSource"), mock.patch.object(
         Extension, "uninstall", new=mock.AsyncMock()
@@ -77,7 +77,7 @@ async def test_cleanup_ignores_wall_clock_step() -> None:
 async def test_cleanup_expires_an_entry_when_only_the_monotonic_clock_passes_the_ttl() -> None:
     settings = mock.Mock(identifier="", docker="img", tag="temp-tag")
     Extension.temp_extension_activity["temp-tag"] = (1000, 1000)
-    with mock.patch.object(Extension, "_fetch_settings", return_value=[settings]), mock.patch.object(
+    with mock.patch.object(Extension, "_list_settings", return_value=[settings]), mock.patch.object(
         Extension, "_cleanup_orphan_temp_tags", new=mock.AsyncMock()
     ), mock.patch("extension.extension.ExtensionSource"), mock.patch.object(
         Extension, "uninstall", new=mock.AsyncMock()
