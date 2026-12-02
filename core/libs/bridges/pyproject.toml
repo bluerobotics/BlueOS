@@ -3,6 +3,7 @@ name = "bridges"
 version = "0.1.0"
 description = "BlueOS abstraction over bridges tool."
 readme = "README.md"
+license = "AGPL-3.0-only OR LicenseRef-BlueOS-Custom"
 requires-python = ">=3.11"
 dependencies = [
     "loguru==0.5.3",
