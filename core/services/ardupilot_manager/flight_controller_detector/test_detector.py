@@ -11,6 +11,7 @@ import serial
 from flight_controller_detector.Detector import Detector
 from flight_controller_detector.serial_identification import (
     SerialPortBusy,
+    is_bootloader_product,
     is_plausible_autopilot,
     serial_platform_name,
 )
@@ -422,6 +423,87 @@ async def test_ports_without_board_are_not_probed_again_after_a_while(
     monkeypatch.setattr(detector_module, "time", SimpleNamespace(monotonic=lambda: later))
     assert not await redetect()
     assert probes.probed == ["/dev/ttyACM0"] * 2
+
+
+async def test_detected_boards_are_not_probed_again(probes: FakeProbes) -> None:
+    probes.ports = [FakePort("/dev/ttyACM0", product="CubeOrange")]
+    probes.mavlink = {"/dev/ttyACM0": 140}
+    (board,) = await redetect()
+    probes.mavlink = {}
+    assert await redetect() == [board]
+    assert await redetect() == [board]
+    assert probes.probed == ["/dev/ttyACM0"]
+
+    Detector.invalidate_caches()
+    assert not await redetect()
+    assert probes.probed == ["/dev/ttyACM0"] * 2
+
+
+async def test_detected_boards_are_probed_again_once_replugged(probes: FakeProbes) -> None:
+    port = FakePort("/dev/ttyACM0", product="CubeOrange")
+    probes.ports = [port]
+    probes.mavlink = {"/dev/ttyACM0": 140}
+    assert len(await redetect()) == 1
+
+    probes.ports = []
+    assert not await redetect()
+    assert not Detector._detected_boards
+    probes.ports = [port]
+    assert len(await redetect()) == 1
+    assert probes.probed == ["/dev/ttyACM0"] * 2
+
+
+async def test_detected_boards_are_probed_again_after_flashing_another_build(probes: FakeProbes) -> None:
+    probes.ports = [FakePort("/dev/ttyACM0", product="Pixhawk1", manufacturer="ArduPilot")]
+    probes.mavlink = {"/dev/ttyACM0": 9}
+    assert len(await redetect()) == 1
+
+    probes.ports = [FakePort("/dev/ttyACM0", product="fmuv3", manufacturer="ArduPilot")]
+    (board,) = await redetect()
+    assert board.platform.name == "fmuv3"
+    assert probes.probed == ["/dev/ttyACM0"] * 2
+
+
+async def test_detected_bootloaders_are_not_kept(probes: FakeProbes) -> None:
+    probes.ports = [FakePort("/dev/ttyACM0", product="CubeOrange-BL")]
+    probes.bootloader = {"/dev/ttyACM0": 140}
+    assert len(await redetect()) == 1
+    assert not Detector._detected_boards
+
+
+@pytest.mark.parametrize(
+    "product, is_bootloader",
+    [
+        ("MatekH743-BL", True),
+        ("CubeOrange BL", True),
+        ("CubeOrange+-BL", True),
+        ("MatekH743-BL-v10", True),
+        ("MatekH743-Secure-BL-v10", True),
+        ("PX4 BL FMU v2.x", True),
+        ("PX4 BL FMU v6X.x", True),
+        ("MatekH743", False),
+        ("PX4 FMU v5.x", False),
+        ("BLHeli32 4in1 ESC", False),
+        ("BLHeli_S passthrough", False),
+        ("Nordic BLE Dongle", False),
+        ("ESP32-BLE", False),
+        ("CubeBlack", False),
+        ("", False),
+        (None, False),
+    ],
+)
+def test_bootloader_products(product: Optional[str], is_bootloader: bool) -> None:
+    assert is_bootloader_product(product) == is_bootloader
+
+
+async def test_products_containing_bl_are_not_asked_as_bootloaders(probes: FakeProbes) -> None:
+    probes.ports = [
+        FakePort("/dev/ttyACM0", product="BLHeli32 4in1 ESC", vid=0x0483),
+        FakePort("/dev/ttyACM1", product="Nordic BLE Dongle", vid=0x1FC9, usb_device_path="/sys/devices/usb1/1-2"),
+    ]
+    probes.bootloader = {port.device: 140 for port in probes.ports}
+    assert not await detect()
+    assert sorted(probes.probed) == ["/dev/ttyACM0", "/dev/ttyACM1"]
 
 
 async def test_only_successful_bootloader_probes_are_cached(probes: FakeProbes) -> None:
