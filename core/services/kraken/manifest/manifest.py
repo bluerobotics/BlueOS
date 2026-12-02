@@ -1,7 +1,8 @@
 import asyncio
 import uuid
+from collections import defaultdict
 from functools import wraps
-from typing import Any, Callable, List, Optional, Set, Tuple, cast
+from typing import Any, Callable, DefaultDict, List, Optional, Set, Tuple, cast
 
 import aiohttp
 import semver
@@ -37,6 +38,9 @@ class ManifestManager:
     _instance: Optional["ManifestManager"] = None
     _manager: Manager = Manager(SERVICE_NAME, SettingsV2)
     _settings = _manager.settings
+    # `@cached` has no lock and writes after the function returns, so without this a read that began before a refresh
+    # can store its older body after the refresh stored the new one.
+    _download_locks: DefaultDict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     def __init__(self) -> None:
         raise RuntimeError("This class should not be instantiated, use ManifestManager.instance() instead")
@@ -106,7 +110,9 @@ class ManifestManager:
         except aiohttp.ClientConnectionError as e:
             raise ManifestBackendOffline("Unable to fetch manifest, backend is offline") from e
 
-    async def _fetch_manifest(self, settings: ManifestSettings, fetch_data: bool = True) -> Manifest:
+    async def _fetch_manifest(
+        self, settings: ManifestSettings, fetch_data: bool = True, force: bool = False
+    ) -> Manifest:
         manifest = Manifest(
             identifier=settings.identifier,
             name=settings.name,
@@ -117,9 +123,26 @@ class ManifestManager:
         )
 
         if fetch_data:
-            manifest.data = await self._fetch_manifest_data(settings.url)
+            async with self._download_locks[settings.url]:
+                # `cache_read` is a keyword that the `@cached` wrapper takes and removes before the call
+                # pylint: disable-next=unexpected-keyword-arg
+                manifest.data = await self._fetch_manifest_data(settings.url, cache_read=not force)
 
         return manifest
+
+    async def refresh(self) -> None:
+        """Download every enabled source again, bypassing the cache. A source that fails keeps its cached data."""
+        sources = [source for source in self._get_settings() if source.enabled]
+        results = await asyncio.gather(
+            *[self._fetch_manifest(source, force=True) for source in sources], return_exceptions=True
+        )
+        first_failure: Optional[BaseException] = None
+        for source, result in zip(sources, results):
+            if isinstance(result, BaseException):
+                logger.warning(f"Unable to refresh manifest source {source.identifier} ({source.url}): {result}")
+                first_failure = first_failure or result
+        if first_failure:
+            raise first_failure
 
     async def fetch(self, fetch_data: bool, enabled: bool = False) -> List[Manifest]:
         settings: List[ManifestSettings] = self._get_settings()

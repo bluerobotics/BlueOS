@@ -17,6 +17,7 @@ for module_name in _saved:
 
 from fastapi import HTTPException  # noqa: E402
 from fastapi.routing import APIRoute  # noqa: E402
+from manifest.exceptions import ManifestBackendOffline, ManifestDataFetchFailed  # noqa: E402
 from manifest.models import RepositoryEntry  # noqa: E402
 
 try:
@@ -95,3 +96,16 @@ async def test_readme_not_found(identifier: str, tag: str) -> None:
     with pytest.raises(HTTPException) as error:
         await manifest_api.fetch_consolidated_readme(identifier, tag)
     assert error.value.status_code == 404
+
+
+def test_refresh_is_a_post_that_answers_no_content() -> None:
+    route = next(route for route in manifest_api.manifest_router_v2.routes if route.path == "/manifest/refresh")
+    assert (route.methods, route.status_code) == ({"POST"}, 204)
+
+
+@pytest.mark.parametrize("error", [ManifestDataFetchFailed("status 503"), ManifestBackendOffline("offline")])
+async def test_refresh_failure_is_a_bad_gateway(error: Exception) -> None:
+    with mock.patch.object(manifest_api.manifest_manager, "refresh", mock.AsyncMock(side_effect=error)):
+        with pytest.raises(HTTPException) as raised:
+            await manifest_api.refresh()
+    assert (raised.value.status_code, raised.value.detail) == (502, str(error))
