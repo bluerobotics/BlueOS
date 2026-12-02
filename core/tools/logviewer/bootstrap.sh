@@ -30,6 +30,7 @@ echo "Installing to $INSTALL_FOLDER"
 # Step 3: Download and install
 
 wget -q "$REMOTE_URL" -O - | tar -zxf - -C "$INSTALL_FOLDER"
+wget -q "$REPOSITORY_URL/raw/$VERSION/LICENSE" -P "/usr/share/licenses/$PROJECT_NAME"
 find "$INSTALL_FOLDER/dist" -name "*.gz" -type f -delete
 mv "$INSTALL_FOLDER"/dist/* "$INSTALL_FOLDER"
 rm -rf "$INSTALL_FOLDER/dist"
