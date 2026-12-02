@@ -173,13 +173,15 @@ class EthernetManager:
         Returns:
             list: List with the name of the wifi interfaces
         """
-        interfaces = self.iw.list_dev()
-        result = []
-        for interface in interfaces:
-            for flag, value in interface["attrs"]:
-                # Extract interface name from IFNAME flag
-                if flag == "NL80211_ATTR_IFNAME":
-                    result += [value]
+        return [name for name, _ in self._get_wifi_interface_types()]
+
+    def _get_wifi_interface_types(self) -> List[Tuple[str, Optional[int]]]:
+        result: List[Tuple[str, Optional[int]]] = []
+        for interface in self.iw.list_dev():
+            attrs = dict(interface["attrs"])
+            name = attrs.get("NL80211_ATTR_IFNAME")
+            if name:
+                result.append((name, attrs.get("NL80211_ATTR_IFTYPE")))
         return result
 
     def is_valid_interface_name(self, interface_name: str, filter_wifi: bool = False) -> bool:
