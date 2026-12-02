@@ -92,10 +92,10 @@
                       />
                       <div
                         class="pwm-bar"
-                        :style="styleForMotorBar(motor_outputs[motor.servo])"
+                        :style="styleForMotorBar(motor_outputs[motor.servo], servoTrim(motor.servo))"
                       />
                       <div class="pwm-bar-content">
-                        <strong>{{ (motor_outputs[motor.servo] - 1500) / 10 }}%</strong>
+                        <strong>{{ (motor_outputs[motor.servo] - servoTrim(motor.servo)) / 10 }}%</strong>
                       </div>
                     </div>
                   </td>
@@ -186,6 +186,10 @@ interface MotorTestTarget {
   target: number
   direction: number
   reverse_parameter?: Parameter
+}
+
+enum PwmTypes {
+  PWMAngle = 9,
 }
 
 const rover_function_map = {
@@ -473,8 +477,15 @@ export default Vue.extend({
       window.removeEventListener('focus', this.focusListener)
       window.removeEventListener('blur', this.blurListener)
     },
-    styleForMotorBar(value: number): string {
-      const percent = (value - 1500) / 10
+    servoTrim(servo: number): number {
+      // SERVOn_TRIM only applies to motors when MOT_PWM_TYPE is PWMAngle
+      if (this.getParam('MOT_PWM_TYPE')?.value !== PwmTypes.PWMAngle) {
+        return 1500
+      }
+      return this.getParam(`SERVO${servo}_TRIM`)?.value ?? 1500
+    },
+    styleForMotorBar(value: number, trim: number): string {
+      const percent = (value - trim) / 10
       const left = percent < 0 ? 50 + percent : 50
       return `width: ${Math.abs(percent)}%; left: ${left}%; background-color: red`
     },
