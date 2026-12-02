@@ -82,6 +82,36 @@ export async function fetchConsolidatedManifests(): Promise<ExtensionData[]> {
 }
 
 /**
+ * Ask kraken to download every enabled manifest source again, ignoring its cache, uses API v2
+ * Kraken answers 502 when a source failed, after the other sources were refreshed
+ * @returns {Promise<void>}
+ */
+export async function refreshManifestSources(): Promise<void> {
+  await back_axios({
+    method: 'post',
+    url: `${KRAKEN_API_V2_URL}/manifest/refresh`,
+    // Kraken answers after it downloaded every source, so on a slow link the answer takes a while. The aiohttp limit of
+    // 300 s for one download is longer than this timeout: a source that hangs ends the wait here first.
+    timeout: 120000,
+  })
+}
+
+/**
+ * Refresh the manifest sources, then read the consolidated list. The list is read even when the refresh failed,
+ * because kraken refreshes the other sources before it answers the error.
+ * @returns {Promise<{ manifest: ExtensionData[], refresh_error?: unknown }>} The list, and the refresh error if any
+ */
+export async function refreshConsolidatedManifests(): Promise<{ manifest: ExtensionData[], refresh_error?: unknown }> {
+  let refresh_error: unknown
+  try {
+    await refreshManifestSources()
+  } catch (error) {
+    refresh_error = error
+  }
+  return { manifest: await fetchConsolidatedManifests(), refresh_error }
+}
+
+/**
  * Fetch the readme of one extension version from the consolidated manifests, uses API v2
  * @param {string} identifier The extension identifier
  * @param {string} tag The version tag
@@ -428,6 +458,8 @@ export default {
   fetchManifestSources,
   fetchManifestSource,
   fetchConsolidatedManifests,
+  refreshManifestSources,
+  refreshConsolidatedManifests,
   fetchExtensionReadme,
   fetchInstalledExtensions,
   addManifestSource,
