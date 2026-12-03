@@ -56,8 +56,8 @@ class WPASupplicant:
         """
         assert self.sock, "No socket assigned to WPA Supplicant"
 
-        timeout_start = time.time()
-        while time.time() - timeout_start < timeout:
+        timeout_start = time.monotonic()
+        while time.monotonic() - timeout_start < timeout:
             try:
                 self.sock.send(command.encode("utf-8"))
                 data, _ = self.sock.recvfrom(self.BUFFER_SIZE)
