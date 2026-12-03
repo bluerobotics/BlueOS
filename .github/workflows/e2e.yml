@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  tests:
+  backend:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -37,7 +37,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-logs
+          name: e2e-backend-logs
           path: |
             tests/e2e/.run/*/serial.log
             tests/e2e/.run/*/startup.json
