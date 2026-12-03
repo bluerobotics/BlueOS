@@ -181,9 +181,9 @@ class VehicleManager:
         # messages and waiting for the source system id to change to the value
         # we just configured. ardupilot sends heartbeats at 1Hz so 10s is a
         # reasonable timeout
-        start_time = time.time()
+        start_time = time.monotonic()
         timeout = 10.0
-        while time.time() - start_time < timeout:
+        while time.monotonic() - start_time < timeout:
             if await self.mavlink2rest.get_most_recent_vehicle_id() == value:
                 self.set_target_system(value)
                 break
