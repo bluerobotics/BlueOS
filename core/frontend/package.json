@@ -21,6 +21,7 @@
     "i18n:json": "for po in src/i18n/*_*.po; do [ -f \"$po\" ] || continue; ttag po2json \"$po\" > \"$po.json\"; done"
   },
   "dependencies": {
+    "@bluerobotics/magfit": "https://github.com/Williangalvani/magfit-js/releases/download/v0.1.0/bluerobotics-magfit-0.1.0.tgz",
     "@eclipse-zenoh/zenoh-ts": "1.9.0",
     "@ffmpeg/ffmpeg": "^0.12.15",
     "@ffmpeg/util": "^0.12.2",
