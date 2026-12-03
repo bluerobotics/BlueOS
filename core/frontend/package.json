@@ -14,6 +14,7 @@
     "lint": "eslint --max-warnings=0 --ext .js,.vue --ignore-path .gitignore --ignore-pattern src/components/vue-tour src && stylelint 'src/**/*.{vue,css,scss}'",
     "type-check": "bun run i18n:json && vue-tsc --noEmit --pretty false | tsc-baseline --ignoreMessages check",
     "type-check:baseline": "bun run i18n:json && vue-tsc --noEmit --pretty false | tsc-baseline --ignoreMessages save",
+    "test": "bun test src/libs/magfit",
     "lint:css": "stylelint 'src/**/*.{vue,css,scss}'",
     "lint:css:fix": "stylelint 'src/**/*.{vue,css,scss}' --fix",
     "i18n:extract": "bun scripts/extract-i18n.ts",
