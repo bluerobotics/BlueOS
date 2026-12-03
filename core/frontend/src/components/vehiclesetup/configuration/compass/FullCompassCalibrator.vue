@@ -6,6 +6,7 @@
     <template #activator="{ on, attrs }">
       <v-btn
         color="primary"
+        data-testid="full-compass-calibration-button"
         v-bind="attrs"
         v-on="on"
       >
@@ -13,8 +14,11 @@
       </v-btn>
     </template>
 
-    <v-card>
-      <v-card-title class="text-h5 grey lighten-2 black--text">
+    <v-card data-testid="full-compass-calibration-dialog">
+      <v-card-title
+        class="text-h5 grey lighten-2 black--text"
+        data-testid="full-compass-calibration-title"
+      >
         {{ t`Onboard Compass Calibration` }}
       </v-card-title>
       <v-card-text class="pa-10">
@@ -28,7 +32,7 @@
             <span v-html="t`A valid global region/position is <strong>recomended</strong> for Onboard Calibration to estimate the local world magnetic field.`" />
           </p>
         </span>
-        <span v-else-if="state === states.CALIBRATING">
+        <span v-else-if="state === states.CALIBRATING" data-testid="full-compass-calibration-instructions">
           {{ t`Spin your vehicle around all of its axes until the progress bar completes.` }}
         </span>
 
@@ -37,10 +41,19 @@
           v-model="coordinates"
         />
         <compass-mask-picker v-if="state === states.IDLE" v-model="compass_mask" :devices="compasses" />
+        <v-alert
+          v-if="state === states.IDLE && reboot_required"
+          type="warning"
+          class="mt-4"
+          data-testid="full-compass-calibration-reboot-warning"
+        >
+          {{ t`A reboot is pending. After a priority change, the selection may be wrong until it restarts.` }}
+        </v-alert>
         <v-divider />
         <v-alert
           v-if="status_text"
           :type="status_type"
+          data-testid="full-compass-calibration-status"
         >
           {{ status_text }}
         </v-alert>
@@ -52,8 +65,8 @@
             </th>
           </thead>
           <tbody>
-            <tr v-for="(fit, compass_id) of fitness" :key="compass_id">
-              <td>{{ compasses[compass_id]?.deviceName ?? 'unknown' }}</td>
+            <tr v-for="(fit, compass_id) of fitness" :key="compass_id" data-testid="full-compass-calibration-fitness">
+              <td>{{ compassName(compass_id) }}</td>
               <td>
                 <calibrationQualityIndicator :quality="fit" />
               </td>
@@ -66,6 +79,7 @@
           color="blue-grey"
           height="25"
           class="mt-5 mb-5"
+          data-testid="full-compass-calibration-progress"
         >
           <template #default="{ value }">
             <strong>{{ Math.ceil(value) }}%</strong>
@@ -80,18 +94,34 @@
           v-if="state !== states.CALIBRATING && state !== states.FAILED"
           color="primary"
           :disabled="!compass_mask || !coordinates"
+          data-testid="full-compass-calibration-calibrate-button"
           @click="calibrate()"
         >
           {{ t`Calibrate` }}
         </v-btn>
-        <v-btn v-if="state === states.DONE" color="primary" @click="dismiss">
+        <v-btn
+          v-if="state === states.DONE"
+          color="primary"
+          data-testid="full-compass-calibration-dismiss-button"
+          @click="dismiss"
+        >
           {{ t`Dismiss` }}
         </v-btn>
         <RebootButton />
-        <v-btn v-if="state == states.CALIBRATING" color="red" @click="cancelCalibration()">
+        <v-btn
+          v-if="state == states.CALIBRATING"
+          color="red"
+          data-testid="full-compass-calibration-cancel-button"
+          @click="cancelCalibration()"
+        >
           {{ t`Cancel` }}
         </v-btn>
-        <v-btn v-if="state == states.FAILED" color="primary" @click="reset()">
+        <v-btn
+          v-if="state == states.FAILED"
+          color="primary"
+          data-testid="full-compass-calibration-ok-button"
+          @click="reset()"
+        >
           {{ t`Ok` }}
         </v-btn>
         <v-spacer />
@@ -115,6 +145,7 @@ import { Dictionary } from '@/types/common'
 import { deviceId } from '@/utils/deviceid_decoder'
 
 import CalibrationQualityIndicator from './CalibrationQualityIndicator.vue'
+import { compassFromPrioritySlot } from './compassPriority'
 
 enum states {
   IDLE,
@@ -176,6 +207,9 @@ export default {
     all_compasses_calibrated(): boolean {
       return this.compasses_calibrated > 0 && this.compasses_calibrated === this.compasses_to_calibrate
     },
+    reboot_required(): boolean {
+      return autopilot_data.reboot_required
+    },
   },
   watch: {
     all_compasses_calibrated(newValue) {
@@ -198,6 +232,9 @@ export default {
     this.progress_listener?.discard()
   },
   methods: {
+    compassName(compass_id: string): string {
+      return compassFromPrioritySlot(this.compasses, Number(compass_id))?.deviceName ?? t`unknown`
+    },
     reset() {
       this.state = states.IDLE
       this.cleanup()
