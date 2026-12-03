@@ -71,13 +71,14 @@
                 </v-expansion-panel>
                 <v-expansion-panel>
                   <v-expansion-panel-header>
-                    {{ t`Log-based Calibration (Coming soon)` }}
+                    {{ t`Log-based Calibration` }}
                   </v-expansion-panel-header>
                   <v-expansion-panel-content>
                     <p>
-                      <!-- eslint-disable-next-line vue/no-v-html, max-len -->
-                      <span v-html="t`Calibrate the compass(es) using a previous flight log. This usually gives the best results. While it is not currently implemented here, the compass offset information can be determined in the Log Browser page. Press the green play button on a log file, click the three vertical dots in the sidebar, open the <b>Mag Fit Tool</b>, specify the general global region where the log was created, then click &quot;Fit&quot; for each compass you wish to calibrate. Resulting values can be copied across to the COMPASS_* autopilot parameters.`" />
+                      <!-- eslint-disable-next-line max-len -->
+                      {{ t`Calibrate the compass(es) from a recorded log, usually giving the best results. The newest logs are scanned to pick the one with the most varied orientations, then offsets, scale, soft iron and motor compensation are fitted to the local magnetic field.` }}
                     </p>
+                    <log-calibration-dialog :compasses="compasses" />
                   </v-expansion-panel-content>
                 </v-expansion-panel>
               </v-expansion-panels>
@@ -248,6 +249,8 @@ export default Vue.extend({
     draggable,
     VTextField,
     LargeVehicleCompassCalibrator,
+    // Not named after the file: unplugin-vue-components would statically import a tag matching a component file
+    LogCalibrationDialog: () => import('./LogBasedCompassCalibration.vue'),
     ParameterSwitch,
     VCardText,
     VExpansionPanel,
