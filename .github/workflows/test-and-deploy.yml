@@ -260,6 +260,7 @@ jobs:
     uses: bluerobotics/BlueOS/.github/workflows/e2e.yml@master
     with:
       bootstrap-image: bluerobotics/blueos-bootstrap:1.4-dev
+      frontend: true
 
   deploy-raspberry-image:
     needs: deploy-docker-images
