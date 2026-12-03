@@ -30,7 +30,7 @@ class Ping1DMavlinkDriver:
 
     def __init__(self, should_run: bool) -> None:
         self.should_run = should_run
-        self.time_since_boot = time.time()
+        self.time_since_boot = time.monotonic()
         self.ping1d_io = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.ping1d_io.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.ping1d_io.setblocking(False)
@@ -63,7 +63,7 @@ class Ping1DMavlinkDriver:
         logger.info(f"sending {distance} ({confidence})")
         await self.mavlink2rest.send_mavlink_message(
             self.distance_message(
-                int((time.time() - self.time_since_boot) * 1000), int(distance / 10), deviceid, confidence
+                int((time.monotonic() - self.time_since_boot) * 1000), int(distance / 10), deviceid, confidence
             )
         )
 
