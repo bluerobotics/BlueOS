@@ -18,3 +18,16 @@ English, so nothing is written on the vehicle.
 board, and the tests select SITL as the board.
 
 The setup tests run before the page tests. `--no-deps` skips them, to run the page tests on a vehicle already set up.
+
+## Run on the SIL VM
+
+The SIL VM runner is in `tests/e2e` on master. It starts BlueOS in a VM and sets `BLUEOS_URL` and `E2E_BOARD=none`.
+The CI runs the tests with it.
+
+1. In a master checkout, set the images in `tests/e2e/.env` to the `1.4-dev` tags. `env.example` has the `master` ones.
+2. Run:
+
+```bash
+cd tests/e2e
+uv run --env-file .env python -m targets.sil -- bun --cwd <path to this checkout>/e2e e2e
+```
