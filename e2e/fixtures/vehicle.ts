@@ -29,3 +29,5 @@ export { expect }
 // The board connected to the vehicle, Navigator by default, or none, like on the SIL VM
 const board = process.env.E2E_BOARD ?? 'Navigator'
 export const expectedBoard = board === 'none' ? undefined : board
+// Set by the SIL VM runner of tests/e2e
+export const onSilVm = process.env.E2E_SIL_VM === 'true'
