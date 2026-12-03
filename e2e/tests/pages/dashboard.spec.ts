@@ -1,6 +1,6 @@
 import { Locator, Page } from '@playwright/test'
 
-import { expect, test } from '@/fixtures/vehicle'
+import { expect, onSilVm, test } from '@/fixtures/vehicle'
 
 // The model loads and decodes on the vehicle, slower than the other cards
 const MODEL_TIMEOUT = 30_000
@@ -10,6 +10,7 @@ function card(page: Page, title: string): Locator {
 }
 
 test('Dashboard shows the app cards', async ({ page }) => {
+  test.fixme(onSilVm, 'the SIL VM has no primary Ethernet interface, so the Ethernet Status card is not shown')
   await page.goto('/')
   for (const title of ['Digital Twin', 'System Information', 'Ethernet Status', 'WiFi Status']) {
     await expect(card(page, title)).toBeVisible()
@@ -43,6 +44,7 @@ test('System Information shows the CPU, memory and disk usage between 0 and 100%
 
 for (const title of ['Ethernet Status', 'WiFi Status']) {
   test(`${title} shows the received and sent rates`, async ({ page }) => {
+    test.fixme(title === 'Ethernet Status' && onSilVm, 'the SIL VM has no primary Ethernet interface')
     const network = page.waitForResponse('**/system-information/system/network')
     await page.goto('/')
     // The widget shows 0.00Mbps when its interface is missing, so the interface has to be in the data
