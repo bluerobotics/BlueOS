@@ -77,3 +77,4 @@ jobs:
             tests/e2e/.run/*/serial.log
             tests/e2e/.run/*/startup.json
           if-no-files-found: ignore
+          include-hidden-files: true
