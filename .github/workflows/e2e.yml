@@ -6,9 +6,16 @@ on:
       bootstrap-image:
         type: string
         required: true
+      frontend:
+        description: Run the frontend tests from the e2e folder of the caller
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+
+env:
+  E2E_BOOTSTRAP_IMAGE: ${{ inputs.bootstrap-image }}
 
 jobs:
   backend:
@@ -29,8 +36,6 @@ jobs:
         uses: ./.github/actions/sil-vm-setup
 
       - name: Run tests
-        env:
-          E2E_BOOTSTRAP_IMAGE: ${{ inputs.bootstrap-image }}
         run: uv run pytest -v --log-cli-level=DEBUG
 
       - name: Upload logs
@@ -41,5 +46,55 @@ jobs:
           path: |
             tests/e2e/.run/*/serial.log
             tests/e2e/.run/*/startup.json
+          if-no-files-found: ignore
+          include-hidden-files: true
+
+  frontend:
+    if: inputs.frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: tests/e2e
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+
+      # The frontend tests of the branch under test
+      - name: Checkout the frontend tests
+        uses: actions/checkout@v6
+        with:
+          path: caller
+          sparse-checkout: e2e
+
+      - name: Setup the SIL VM
+        uses: ./.github/actions/sil-vm-setup
+
+      - name: Install bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Install Playwright
+        working-directory: caller/e2e
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+
+      - name: Run tests
+        run: uv run python -m targets.sil -- bun --cwd ../../caller/e2e e2e --reporter=html,list,github
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-frontend-logs
+          path: |
+            tests/e2e/.run/*/serial.log
+            tests/e2e/.run/*/startup.json
+            caller/e2e/playwright-report
           if-no-files-found: ignore
           include-hidden-files: true
