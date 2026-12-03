@@ -113,13 +113,13 @@ class MavlinkMessenger:
     ) -> Any:
         first_message = await self.get_mavlink_message(message_name, vehicle or self.system_id, component)
         first_message_counter = first_message["status"]["time"]["counter"]
-        t0 = time.time()
+        t0 = time.monotonic()
         while True:
             new_message = await self.get_mavlink_message(message_name, vehicle or self.system_id, component)
             new_message_counter = new_message["status"]["time"]["counter"]
             if new_message_counter > first_message_counter:
                 break
-            if (time.time() - t0) > timeout / 2:
+            if (time.monotonic() - t0) > timeout / 2:
                 logger.warning(f"no new messages after {timeout/2} seconds, triggering system-id detection")
                 self.set_system_id(await self.get_most_recent_vehicle_id())
                 raise FetchUpdatedMessageFail(f"Did not receive an updated {message_name} before timeout.")
