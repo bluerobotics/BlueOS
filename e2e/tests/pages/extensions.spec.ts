@@ -1,7 +1,7 @@
 import {
   COCKPIT, expectInstalled, INSTALL_TIMEOUT, installedCard, installFromStore, lastVersions, uninstall, updateTo,
 } from '@/fixtures/extensions'
-import { expect, test } from '@/fixtures/vehicle'
+import { expect, onSilVm, test } from '@/fixtures/vehicle'
 
 test('Extensions page lists the installed extensions', async ({ page }) => {
   const installed: { docker: string }[] = await (await page.request.get('/kraken/v1.0/installed_extensions')).json()
@@ -12,6 +12,7 @@ test('Extensions page lists the installed extensions', async ({ page }) => {
 })
 
 test('Cockpit goes through install, downgrade and upgrade', async ({ page }) => {
+  test.fixme(onSilVm, 'the SIL VM starts without Cockpit installed')
   // Every step pulls an image on the vehicle
   test.setTimeout(4 * INSTALL_TIMEOUT)
   const { latest, previous } = await lastVersions(page, COCKPIT)
