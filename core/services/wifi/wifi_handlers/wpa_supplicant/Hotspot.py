@@ -108,15 +108,15 @@ class HotspotManager:
         if self._base_interface not in wireless_interfaces:
             raise RuntimeError("Could not find base interface.")
         last_channel = -1
-        time_last_channel_change = time.time()
-        time_start_searching = time.time()
+        time_last_channel_change = time.monotonic()
+        time_start_searching = time.monotonic()
         while True:
             current_channel = int(wireless_interfaces[self._base_interface][3])
             if current_channel != last_channel:
-                time_last_channel_change = time.time()
+                time_last_channel_change = time.monotonic()
                 last_channel = current_channel
-            seconds_in_same_channel = time.time() - time_last_channel_change
-            seconds_searching = time.time() - time_start_searching
+            seconds_in_same_channel = time.monotonic() - time_last_channel_change
+            seconds_searching = time.monotonic() - time_start_searching
             if seconds_in_same_channel > 2:
                 return current_channel
             if seconds_searching > 15:
@@ -294,12 +294,12 @@ class HotspotManager:
             f.writelines(new_lines)
 
     def _reach_condition_or_timeout(self, condition: Callable[["HotspotManager"], bool], timeout_message: str) -> None:
-        time_start = time.time()
+        time_start = time.monotonic()
         while True:
             if condition(self):
                 time.sleep(0.3)
                 break
-            if time.time() - time_start > 5:
+            if time.monotonic() - time_start > 5:
                 raise RuntimeError(timeout_message)
             time.sleep(0.1)
 
