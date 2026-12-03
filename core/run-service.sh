@@ -10,10 +10,23 @@ io_write_mbps=${6:-0}
 memory_limit_bytes=$((memory_limit_mb * 1024 * 1024))
 LOG_FILE="/var/logs/blueos/run-service.log"
 
+# No verified tree means there is nothing to limit anything into. run-service is
+# on PATH and can be called directly with limits, so this is enforced here rather
+# than relying on the caller zeroing them.
+if [ -z "${CGROUP_ROOT-}" ]; then
+    memory_limit_mb=0
+    memory_limit_bytes=0
+    cpu_limit_percent=0
+    io_read_mbps=0
+    io_write_mbps=0
+fi
+
 # Assuming cgroups v2
-CHILD_CGROUP="/sys/fs/cgroup/$DOCKER_CGROUP/$service_name"
+CHILD_CGROUP="${CGROUP_ROOT-}/$service_name"
 # Create a new cgroup for the service
-mkdir -p "$CHILD_CGROUP"
+if [ -n "${CGROUP_ROOT-}" ]; then
+    mkdir -p "$CHILD_CGROUP"
+fi
 
 # Set memory limit for the cgroup (0 = no limit)
 if [ "$memory_limit_bytes" -gt 0 ]; then
@@ -91,7 +104,7 @@ findpids() {
 add_to_cgroup() {
   local pid=$1
   # Check if the process exists and any limit is set
-  if ! ps -p $pid > /dev/null || ! has_any_limit; then
+  if ! ps -p $pid > /dev/null || ! has_any_limit || [ -z "${CGROUP_ROOT-}" ]; then
     # process doesn't exist or no limits set
     return
   fi
