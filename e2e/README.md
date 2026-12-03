@@ -13,3 +13,6 @@ The vehicle address comes from `BLUEOS_URL`, default `http://192.168.2.2`.
 
 Pirate mode and the language are frontend settings, the fixture answers the settings request with pirate mode on and
 English, so nothing is written on the vehicle.
+
+`E2E_BOARD` is the board connected to the vehicle, `Navigator` by default. Set it to `none` on a vehicle without a
+board, and the tests select SITL as the board.
