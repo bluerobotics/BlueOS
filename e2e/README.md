@@ -16,3 +16,5 @@ English, so nothing is written on the vehicle.
 
 `E2E_BOARD` is the board connected to the vehicle, `Navigator` by default. Set it to `none` on a vehicle without a
 board, and the tests select SITL as the board.
+
+The setup tests run before the page tests. `--no-deps` skips them, to run the page tests on a vehicle already set up.
