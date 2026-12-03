@@ -5,6 +5,7 @@ import { defineConfig, loadEnv } from 'vite'
 import { sentryVitePlugin } from "@sentry/vite-plugin";
 import { VitePWA } from 'vite-plugin-pwa'
 import viteCompression from 'vite-plugin-compression'
+import license from 'rollup-plugin-license'
 const { name } = require('./package.json')
 
 process.env.PROJECT_NAME = name
@@ -23,6 +24,12 @@ export default defineConfig(({ command, mode }) => {
   return {
     plugins: [
       vue(),
+      // The bundle drops the license comments of its dependencies, so ship their notices instead
+      license({
+        thirdParty: {
+          output: path.resolve(__dirname, 'dist/THIRD-PARTY-LICENSES.txt'),
+        },
+      }),
       VitePWA({
         // Operators use plain HTTP (not a secure context), so Workbox never
         // installs. registerType still injects registerSW.js so localhost /
