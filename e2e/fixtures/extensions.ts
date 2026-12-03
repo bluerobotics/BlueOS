@@ -26,6 +26,12 @@ export async function lastVersions(page: Page, identifier: string): Promise<{ la
   return { latest: versions[0], previous: versions[1] }
 }
 
+export async function isInstalled(page: Page, identifier: string): Promise<boolean> {
+  const response = await page.request.get('/kraken/v2.0/extension/', { timeout: 60_000 })
+  expect(response.ok(), 'the vehicle should list the installed extensions').toBe(true)
+  return ((await response.json()) as { identifier: string }[]).some((entry) => entry.identifier === identifier)
+}
+
 export function installedCard(page: Page, identifier: string): Locator {
   return page.getByTestId(`installed-extension-${identifier}`)
 }
