@@ -27,7 +27,7 @@ def temporary_cache(timeout_seconds: float = 10) -> Callable[[Callable[[Any], An
                 arg_lock = arg_locks.setdefault(args, Lock())
 
             with arg_lock:
-                current_time = time.time()
+                current_time = time.monotonic()
                 cache_is_valid = args in last_sample_time and current_time - last_sample_time[args] < timeout_seconds
 
                 # The cache is still valid and we can return the value if exists
