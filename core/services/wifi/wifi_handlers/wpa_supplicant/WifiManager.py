@@ -102,7 +102,7 @@ class WifiManager(AbstractWifiManager):
         self._updated_scan_results: Optional[List[ScannedWifiNetwork]] = None
         self._ignored_reconnection_networks: List[str] = []
         self.connection_status = ConnectionStatus.UNKNOWN
-        self._time_last_scan = 0.0
+        self._time_last_scan = float("-inf")
 
         # Perform first scan so the wlan interface gets configured (for just-flashed-images)
         await self.get_wifi_available()
@@ -209,7 +209,7 @@ class WifiManager(AbstractWifiManager):
                 data = await self.wpa.send_command_scan_results()
                 networks_list = WifiManager.__dict_from_table(data)
                 self._updated_scan_results = [ScannedWifiNetwork(**network) for network in networks_list]
-                self._time_last_scan = time.time()
+                self._time_last_scan = time.monotonic()
             except Exception as error:
                 if self._scan_task is not None:
                     self._scan_task.cancel()
@@ -217,7 +217,7 @@ class WifiManager(AbstractWifiManager):
                 raise FetchError("Failed to fetch wifi list.") from error
 
         # Performs a new scan only if more than 30 seconds passed since last scan
-        if time.time() - self._time_last_scan < 30:
+        if time.monotonic() - self._time_last_scan < 30:
             return self._updated_scan_results or []
         # Performs a new scan only if it's the first one or the last one is already done
         # In case there's one running already, wait for it to finish and use its result
@@ -309,7 +309,7 @@ class WifiManager(AbstractWifiManager):
             await self.wpa.send_command_save_config()
             await self.wpa.send_command_reconfigure()
             await self.wpa.send_command_reconnect()
-            start_time = time.time()
+            start_time = time.monotonic()
             while True:
                 wpa_status = await self.status()
                 is_connected = wpa_status.wpa_state == "COMPLETED"
@@ -318,7 +318,7 @@ class WifiManager(AbstractWifiManager):
                     if current_network and current_network.networkid == network_id:
                         break
                     raise RuntimeError("Association or authentication failed.")
-                timer = time.time() - start_time
+                timer = time.monotonic() - start_time
                 if timer > timeout:
                     raise RuntimeError("Could not stablish a wifi connection in time.")
                 await asyncio.sleep(2.0)
@@ -419,7 +419,7 @@ class WifiManager(AbstractWifiManager):
         networks_reenabled = False
         was_connected = False
         logger.debug("Watchdog starting disconnected.")
-        time_disconnection = time.time()
+        time_disconnection = time.monotonic()
         while True:
             await asyncio.sleep(2.5)
 
@@ -435,12 +435,12 @@ class WifiManager(AbstractWifiManager):
 
             if was_connected and not is_connected:
                 self.connection_status = ConnectionStatus.JUST_DISCONNECTED
-                time_disconnection = time.time()
+                time_disconnection = time.monotonic()
                 was_connected = False
                 logger.debug("Lost connection.")
             elif not was_connected and not is_connected:
                 self.connection_status = ConnectionStatus.STILL_DISCONNECTED
-                seconds_disconnected = time.time() - time_disconnection
+                seconds_disconnected = time.monotonic() - time_disconnection
                 logger.debug(f"{int(seconds_disconnected)} seconds passed since disconnection.")
             elif not was_connected and is_connected:
                 self.connection_status = ConnectionStatus.JUST_CONNECTED
