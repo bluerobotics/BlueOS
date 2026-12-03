@@ -66,7 +66,11 @@
             clearable
             class="ml-7 mr-7"
           />
-          <div v-if="!filtered_networks.isEmpty()">
+          <div
+            v-if="!filtered_networks.isEmpty()"
+            @mouseenter="frozen_networks = connectable_networks"
+            @mouseleave="frozen_networks = undefined"
+          >
             <wifi-network-card
               v-for="(network, key) in filtered_networks"
               :key="key"
@@ -203,6 +207,7 @@ export default Vue.extend({
       show_qr_code_dialog: false,
       wifi_qr_code_img: '',
       ssid_filter: undefined as string | undefined,
+      frozen_networks: undefined as Network[] | undefined,
     }
   },
   computed: {
@@ -216,10 +221,21 @@ export default Vue.extend({
       this.$emit('current-network', wifi.current_network)
       return wifi.current_network
     },
-    connectable_networks(): Network[] | undefined {
+    live_networks(): Network[] {
       return uniqBy(wifi.connectable_networks, 'ssid')
         // Move known networks to the top
         .sort((a: Network, b: Network) => Number(b.saved) - Number(a.saved))
+    },
+    connectable_networks(): Network[] | undefined {
+      const live = this.live_networks
+      if (this.frozen_networks === undefined) {
+        return live
+      }
+      const live_by_ssid = new Map(live.map((network) => [network.ssid, network]))
+      const held = this.frozen_networks.map((network) => live_by_ssid.get(network.ssid) ?? network)
+      const held_ssids = new Set(held.map((network) => network.ssid))
+      const added = live.filter((network) => !held_ssids.has(network.ssid))
+      return [...held, ...added]
     },
     filtered_networks(): Network[] | undefined {
       // eslint-disable-next-line eqeqeq
