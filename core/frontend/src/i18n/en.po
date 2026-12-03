@@ -1137,8 +1137,11 @@ msgstr ""
 msgid "Current per Volt:"
 msgstr ""
 
-#: src/components/health/HealthTrayMenu.vue
 #: src/components/system-information/Firmware.vue
+msgid "Current version:"
+msgstr ""
+
+#: src/components/health/HealthTrayMenu.vue
 #: src/components/vehiclesetup/overview/PowerInfo.vue
 msgid "Current:"
 msgstr ""
@@ -1347,7 +1350,6 @@ msgstr ""
 
 #: src/components/autopilot/EndpointManager.vue
 #: src/components/kraken/cards/InstalledExtensionCard.vue
-#: src/components/system-information/NetworkCard.vue
 #: src/components/vehiclesetup/overview/LeakInfo.vue
 msgid "Disabled"
 msgstr ""
@@ -1526,10 +1528,6 @@ msgstr ""
 
 #: src/components/wifi/WifiSettingsDialog.vue
 msgid "Enable smart-hotspot"
-msgstr ""
-
-#: src/components/system-information/NetworkCard.vue
-msgid "Enabled"
 msgstr ""
 
 #: src/views/SettingsView.vue
@@ -2140,11 +2138,6 @@ msgstr ""
 
 #: src/components/autopilot/FirmwareManager.vue
 msgid "Installation may take a few minutes."
-msgstr ""
-
-#: src/components/kraken/BackAlleyTab.vue
-#: src/views/ExtensionManagerView.vue
-msgid "Installed"
 msgstr ""
 
 #: src/components/autopilot/FirmwareManager.vue
@@ -5203,4 +5196,25 @@ msgstr ""
 
 #: src/components/kraken/modals/ExtensionCreationModal.vue
 msgid "yourorganization.yourextension"
+msgstr ""
+
+#: src/views/ExtensionManagerView.vue
+msgctxt "extension-status"
+msgid "Installed"
+msgstr ""
+
+#: src/components/kraken/BackAlleyTab.vue
+#: src/views/ExtensionManagerView.vue
+msgctxt "extension-list"
+msgid "Installed"
+msgstr ""
+
+#: src/components/system-information/NetworkCard.vue
+msgctxt "network-interface"
+msgid "Disabled"
+msgstr ""
+
+#: src/components/system-information/NetworkCard.vue
+msgctxt "network-interface"
+msgid "Enabled"
 msgstr ""
