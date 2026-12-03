@@ -163,7 +163,8 @@ function create_service {
     local io_read_mbps=${5:-0}
     local io_write_mbps=${6:-0}
 
-    if [ -n "${BLUEOS_DISABLE_RESOURCE_LIMITS}" ]; then
+    # Only a verified CGROUP_ROOT means there is a tree to limit anything into.
+    if [ -n "${BLUEOS_DISABLE_RESOURCE_LIMITS}" ] || [ -z "${CGROUP_ROOT-}" ]; then
         memory_limit_mb=0
         cpu_limit_percent=0
         io_read_mbps=0
@@ -196,64 +197,89 @@ function create_service {
         VALUE=${!NAME}
         tmux setenv -t "$SESSION_NAME" -g "$NAME" "$VALUE"
     done
-    # Pass DOCKER_CGROUP for cgroup path resolution in run-service
-    tmux setenv -t "$SESSION_NAME" -g "DOCKER_CGROUP" "$DOCKER_CGROUP"
+    # Pass CGROUP_ROOT for cgroup path resolution in run-service.
+    if [ -n "${CGROUP_ROOT-}" ]; then
+        tmux setenv -t "$SESSION_NAME" -g "CGROUP_ROOT" "$CGROUP_ROOT"
+    fi
 
     # Use run_service to start the service with resource limits
     tmux send-keys -t $SESSION_NAME "run-service '$SERVICE_NAME' '$command' $memory_limit_mb $cpu_limit_percent $io_read_mbps $io_write_mbps" C-m
 }
 
-SSH_USER=${SSH_USER:-pi}
-
-ssh_command() {
-  ssh -i /root/.config/.ssh/id_rsa -o StrictHostKeyChecking=no $SSH_USER@localhost "$1"
-}
+# startup.json binds the host's /sys over ours, so /sys/fs/cgroup can be the host
+# tree. A cgroup2 mount made from inside the cgroup namespace is rooted at this
+# container's own cgroup instead, under either runtime.
+CGROUP_MOUNT=/run/blueos-cgroup
 
 prepare_cgroups() {
-  # skip if ssh is not working
-  if ! ssh_command "echo 'SSH is working'"; then
-    echo "SSH is not working, skipping cgroups preparation"
+  if ! mkdir -p "$CGROUP_MOUNT"; then
+    echo "Failed to create $CGROUP_MOUNT, skipping cgroups preparation"
     return
   fi
-  # Prepare cgroups for run-service.sh to use
-  # Get the Docker container's hash by its name
-  FULL_COMMAND="docker ps --no-trunc --filter name=blueos-core --format '{{.ID}}'"
-  CONTAINER_HASH=$(ssh_command "$FULL_COMMAND")
-  # Use the Docker container's hash to generate the path
-  FULL_PATH="system.slice/docker-$CONTAINER_HASH.scope"
+  if ! grep -qs " $CGROUP_MOUNT cgroup2 " /proc/self/mounts; then
+    if ! mount_output=$(mount -t cgroup2 none "$CGROUP_MOUNT" 2>&1); then
+      echo "Failed to mount cgroup2 at $CGROUP_MOUNT, skipping cgroups preparation: $mount_output"
+      return
+    fi
+  fi
 
-  # Remove the starting '0::' from FULL_PATH
-  FULL_PATH=${FULL_PATH#0::}
-  # Remove the leading '/'
-  FULL_PATH=${FULL_PATH#/}
-  echo "Docker cgroups root: $FULL_PATH"
-  # Export the full path
-  export DOCKER_CGROUP=$FULL_PATH
+  # Only trust the mount if this process is in it. A runtime sharing the host's
+  # cgroup namespace would hand back the host tree, where writing moves host
+  # processes. Entries outside our PID namespace read as 0, so $$ is the proof.
+  if ! grep -qx "$$" "$CGROUP_MOUNT/cgroup.procs" 2> /dev/null; then
+    echo "$CGROUP_MOUNT does not hold this container's processes, skipping cgroups preparation"
+    return
+  fi
+
+  echo "Container cgroups root: $CGROUP_MOUNT"
+  export CGROUP_ROOT="$CGROUP_MOUNT"
 
   # populated cgroups cannot be changed, so, in order to enable subtree_control,
-  # we need to create a new child cgroup andmove all processes of this cgroup to it
-  # (as only empty cgroups can be changed).
+  # we need to create a new child cgroup and move all processes of this cgroup to
+  # it (as only empty cgroups can be changed).
 
   echo "Creating a new child cgroup..."
   # Create a new child cgroup
-  DOCKER_CGROUP_PATH="/sys/fs/cgroup/$DOCKER_CGROUP"
-  mkdir $DOCKER_CGROUP_PATH/child_cgroup
+  if ! mkdir -p "$CGROUP_ROOT/child_cgroup"; then
+    echo "Failed to create a child cgroup under $CGROUP_ROOT, skipping cgroups preparation"
+    unset CGROUP_ROOT
+    return
+  fi
 
   echo "Moving all processes of this cgroup to the new child cgroup..."
-  # Move all processes of this cgroup to the new child cgroup
-  for PID in $(cat $DOCKER_CGROUP_PATH/cgroup.procs); do
-    echo $PID > $DOCKER_CGROUP_PATH/child_cgroup/cgroup.procs || echo "Failed to move PID $PID, it may be already dead"
+  # A PID can exit before its turn; the write is checked by status so that ESRCH
+  # does not print bash's redirect error and does not count as a failure.
+  local moved=0
+  for PID in $(cat "$CGROUP_ROOT/cgroup.procs" 2> /dev/null); do
+    # Entries outside this PID namespace read as 0, which is not a PID.
+    case "$PID" in
+      '' | *[!0-9]*) continue ;;
+      0) continue ;;
+    esac
+    # stderr goes before stdout: bash applies redirects left to right, so
+    # `> file 2> /dev/null` reports the failed open before stderr is silenced.
+    if echo "$PID" 2> /dev/null > "$CGROUP_ROOT/child_cgroup/cgroup.procs"; then
+      moved=$((moved + 1))
+    fi
   done
-  echo "PIDs left in the original cgroup:"
-  if [ $(wc -l < $DOCKER_CGROUP_PATH/cgroup.procs) -eq 0 ]; then
-    echo "all PIDs moved successfully"
-  else
-    echo "some PIDs failed to move:"
-    cat $DOCKER_CGROUP_PATH/cgroup.procs
+
+  # What is left in the parent is the only reliable measure: a process that
+  # exited during the loop is gone from both cgroups.
+  local remaining
+  remaining=$(wc -l < "$CGROUP_ROOT/cgroup.procs" 2> /dev/null || echo 0)
+  echo "Moved $moved PIDs, $remaining still in the original cgroup"
+  if [ "${remaining:-0}" -gt 0 ]; then
+    echo "PIDs left in the original cgroup:"
+    cat "$CGROUP_ROOT/cgroup.procs"
   fi
 
   echo "Enabling subtree_control for memory, cpu, and io on container cgroup..."
-  echo "+memory +cpu +io" > $DOCKER_CGROUP_PATH/cgroup.subtree_control && echo "subtree_control enabled on container cgroup"
+  if ! echo "+memory +cpu +io" > "$CGROUP_ROOT/cgroup.subtree_control"; then
+    echo "Failed to enable subtree_control under $CGROUP_ROOT, services run without resource limits"
+    unset CGROUP_ROOT
+    return
+  fi
+  echo "subtree_control enabled on container cgroup"
 }
 
 prepare_cgroups
