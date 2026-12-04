@@ -44,6 +44,10 @@ COPY ./.python-version /home/pi/.python-version
 COPY --parents libs/*/pyproject.toml /home/pi/
 COPY --parents services/*/pyproject.toml /home/pi/
 
+# psutil has no arm/v7 wheel, so uv compiles it in a random directory and the debug info records that path.
+# Without debug info the library has the same bytes in every build.
+ENV CFLAGS=-g0
+
 # Virtual environment creation and packages installation
 WORKDIR /home/pi
 RUN uv venv && uv sync --frozen --no-default-groups --no-install-workspace \
