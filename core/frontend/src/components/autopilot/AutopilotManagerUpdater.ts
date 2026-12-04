@@ -11,6 +11,77 @@ import back_axios from '@/utils/api'
 
 const notifier = new Notifier(autopilot_service)
 
+export interface FirmwareInstallLog {
+  stream: string
+  data: string
+}
+
+export function parseFirmwareInstallLines(lines: string[]): FirmwareInstallLog[] {
+  return lines.filter((line) => line.trim()).flatMap((line) => {
+    try {
+      return [JSON.parse(line) as FirmwareInstallLog]
+    } catch (error) {
+      console.error('Failed to parse firmware install log line:', line, error)
+      return []
+    }
+  })
+}
+
+// The backend ends every install stream with a control line, 'done' on success or 'error' on failure
+export function firmwareInstallResult(logs: FirmwareInstallLog[]): string | null {
+  const last_log = logs.last()
+  return last_log?.stream === 'control' ? last_log.data : null
+}
+
+export function lastFirmwareInstallError(logs: FirmwareInstallLog[]): string | undefined {
+  return logs.filter((log) => log.stream === 'stderr').last()?.data
+}
+
+// Aborting `signal` only stops reading, the install keeps running on the backend
+export async function readFirmwareInstallStream(
+  response: Response,
+  on_logs: (logs: FirmwareInstallLog[]) => void,
+  signal?: AbortSignal,
+): Promise<FirmwareInstallLog[]> {
+  const reader = response.body?.getReader()
+  if (!reader) {
+    throw new Error('No response body')
+  }
+  function cancel(): void {
+    reader?.cancel().catch(() => undefined)
+  }
+  if (signal?.aborted) {
+    cancel()
+  }
+  signal?.addEventListener('abort', cancel)
+  const decoder = new TextDecoder()
+  const all_logs: FirmwareInstallLog[] = []
+  let buffer = ''
+  try {
+    // eslint-disable-next-line no-constant-condition
+    while (true) {
+      const { done, value } = await reader.read()
+      if (signal?.aborted) {
+        throw new Error('Stopped reading the firmware install stream')
+      }
+      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      // Keep the last incomplete line in the buffer until the stream ends
+      buffer = done ? '' : lines.pop() ?? ''
+      const logs = parseFirmwareInstallLines(lines)
+      if (logs.length > 0) {
+        all_logs.push(...logs)
+        on_logs(logs)
+      }
+      if (done) {
+        return all_logs
+      }
+    }
+  } finally {
+    signal?.removeEventListener('abort', cancel)
+  }
+}
+
 export async function fetchAutopilotSerialConfiguration(): Promise<void> {
   await back_axios({
     method: 'get',
@@ -45,7 +116,7 @@ export async function fetchAvailableBoards(): Promise<void> {
   try {
     const response: AxiosResponse = await back_axios({
       method: 'get',
-      url: `${autopilot.API_URL}/available_boards`,
+      url: `${autopilot.API_URL_V2}/available_boards`,
       timeout: 30000,
     })
     autopilot.setAvailableBoards(response.data)
@@ -58,7 +129,7 @@ export async function fetchAvailableBoards(): Promise<void> {
 export async function fetchCurrentBoard(): Promise<void> {
   await back_axios({
     method: 'get',
-    url: `${autopilot.API_URL}/board`,
+    url: `${autopilot.API_URL_V2}/board`,
     timeout: 30000,
   })
     .then((response) => {
@@ -131,7 +202,7 @@ export async function fetchSitlFrame(): Promise<void> {
 export async function availableFirmwares(vehicleType: Vehicle): Promise<Firmware[]> {
   return back_axios({
     method: 'get',
-    url: `${autopilot.API_URL}/available_firmwares`,
+    url: `${autopilot.API_URL_V2}/available_firmwares`,
     timeout: 60000,
     params: {
       vehicle: vehicleType,
@@ -150,10 +221,13 @@ export async function installFirmwareFromUrl(
   make_default: boolean | undefined,
   default_params?: Dictionary<number>,
 ): Promise<void> {
-  return back_axios({
+  const response: AxiosResponse<string> = await back_axios({
     method: 'post',
-    url: `${autopilot.API_URL}/install_firmware_from_url`,
-    timeout: 120000,
+    url: `${autopilot.API_URL_V2}/install_firmware_from_url`,
+    // Flashing a serial board alone can take up to 180 s, then the autopilot is restarted
+    timeout: 300000,
+    // The response is NDJSON, which must not go through axios' JSON parsing
+    responseType: 'text',
     params: {
       // eslint-disable-next-line object-shorthand
       url: url,
@@ -163,12 +237,15 @@ export async function installFirmwareFromUrl(
       params: default_params ?? {},
     },
   })
-    .then((response) => response.data)
     .catch((error) => {
-      const message = `Failed to fetch available firmwares for vehicle (${url}): ${error.message}`
-      notifier.pushError('AUTOPILOT_FIRMWARE_AVAILABLES_FAIL', message)
+      const message = `Failed to install firmware from ${url}: ${error.message}`
+      notifier.pushError('AUTOPILOT_FIRMWARE_INSTALL_FAIL', message)
       throw new Error(error)
     })
+  const logs = parseFirmwareInstallLines(response.data.split('\n'))
+  if (firmwareInstallResult(logs) !== 'done') {
+    throw new Error(lastFirmwareInstallError(logs) ?? 'Firmware installation did not complete')
+  }
 }
 
 export async function restart(): Promise<void> {

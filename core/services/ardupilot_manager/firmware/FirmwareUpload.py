@@ -1,8 +1,10 @@
 import asyncio
 import os
 import pathlib
+import re
 import shutil
 import subprocess
+from typing import Awaitable, Callable, Optional
 
 import serial
 from exceptions import FirmwareUploadFail, InvalidUploadTool, UploadToolNotFound
@@ -10,6 +12,65 @@ from loguru import logger
 
 # PROTO_BOOT followed by PROTO_EOC, from ArduPilot's bootloader protocol
 BOOTLOADER_BOOT_COMMAND = b"\x30\x20"
+
+UPLOAD_TIMEOUT_SECONDS = 180
+BOARD_REBOOT_SECONDS = 10
+
+
+READ_CHUNK_SIZE = 4096
+# Progress bars redraw their line with \r
+LINE_DELIMITERS = re.compile(rb"[\r\n]")
+
+
+class StreamReader:
+    """Splits a stream in lines on both \\n and \\r, a partial line is sent after `timeout` seconds of inactivity."""
+
+    def __init__(
+        self,
+        stream: asyncio.StreamReader,
+        stream_name: str,
+        output_callback: Optional[Callable[[str, str], Awaitable[None]]] = None,
+        timeout: float = 1.0,
+    ) -> None:
+        self.stream = stream
+        self.stream_name = stream_name
+        self.output_callback = output_callback
+        self.timeout = timeout
+        self.buffer = b""
+        self.lines: list[str] = []
+
+    async def _send_line(self, line: bytes) -> None:
+        if not line:
+            return
+        # The uploader's output is not always valid UTF-8
+        decoded_line = line.decode(errors="replace")
+        logger.debug(f"[{self.stream_name}] {decoded_line}")
+        self.lines.append(decoded_line)
+        if self.output_callback:
+            await self.output_callback(self.stream_name, decoded_line)
+
+    async def _flush_buffer(self) -> None:
+        line, self.buffer = self.buffer, b""
+        await self._send_line(line)
+
+    async def read_all(self) -> None:
+        """Read all data from the stream until it closes.
+
+        A silent uploader is still running, the upload timeout bounds how long we wait for the end of the stream.
+        """
+        while True:
+            try:
+                chunk = await asyncio.wait_for(self.stream.read(READ_CHUNK_SIZE), timeout=self.timeout)
+            except asyncio.TimeoutError:
+                await self._flush_buffer()
+                continue
+            if not chunk:
+                await self._flush_buffer()
+                return
+            # The last piece has no delimiter yet, it stays buffered until the rest of its line arrives
+            *lines, self.buffer = LINE_DELIMITERS.split(self.buffer + chunk)
+            for line in lines:
+                await self._send_line(line)
 
 
 class FirmwareUploader:
@@ -51,7 +112,11 @@ class FirmwareUploader:
         with serial.Serial(str(self._autopilot_port), self._baudrate_bootloader) as port:
             port.write(BOOTLOADER_BOOT_COMMAND)
 
-    async def upload(self, firmware_path: pathlib.Path) -> None:
+    async def upload(
+        self,
+        firmware_path: pathlib.Path,
+        output_callback: Optional[Callable[[str, str], Awaitable[None]]] = None,
+    ) -> None:
         logger.info("Starting upload of firmware to board.")
 
         # No shell in between, so killing the process stops the uploader itself instead of orphaning it (dash does not
@@ -72,43 +137,39 @@ class FirmwareUploader:
 
         board_mismatch = False
 
-        async def monitor_uploader_process() -> None:
+        async def handle_output(stream_name: str, line: str) -> None:
             nonlocal board_mismatch
-            if process.stdout:
-                while True:
-                    line = await process.stdout.readline()
-                    if not line:
-                        break
-                    output = line.decode().strip()
-                    logger.debug(output)
-                    # The uploader keeps retrying forever after refusing a firmware built for another board
-                    if "Firmware not suitable for this board" in output:
-                        board_mismatch = True
-                        raise FirmwareUploadFail(output)
+            if output_callback:
+                await output_callback(stream_name, line)
+            # The uploader keeps retrying forever after refusing a firmware built for another board
+            if "Firmware not suitable for this board" in line:
+                board_mismatch = True
+                raise FirmwareUploadFail(line)
 
-            while True:
-                if process.returncode is not None:
-                    break
-                logger.debug("Waiting for upload process to finish.")
-                await asyncio.sleep(1)
+        stdout_reader = StreamReader(process.stdout, "stdout", handle_output) if process.stdout else None
+        stderr_reader = StreamReader(process.stderr, "stderr", handle_output) if process.stderr else None
 
+        tasks = [asyncio.ensure_future(reader.read_all()) for reader in (stdout_reader, stderr_reader) if reader]
         try:
-            await asyncio.wait_for(monitor_uploader_process(), timeout=180)
+            await asyncio.wait_for(asyncio.gather(*tasks, process.wait()), timeout=UPLOAD_TIMEOUT_SECONDS)
 
-            return_code = await process.wait()
+            return_code = process.returncode
             if return_code != 0:
-                uploader_error = (await process.stderr.read()).decode().strip() if process.stderr else ""
+                uploader_error = "\n".join(stderr_reader.lines) if stderr_reader else ""
                 raise FirmwareUploadFail(f"Upload process returned non-zero code {return_code}: {uploader_error}")
 
             logger.info("Successfully uploaded firmware to board.")
         except asyncio.TimeoutError as error:
-            raise FirmwareUploadFail("Firmware upload timed out after 180 seconds.") from error
+            raise FirmwareUploadFail(f"Firmware upload timed out after {UPLOAD_TIMEOUT_SECONDS} seconds.") from error
         except Exception as error:
             raise FirmwareUploadFail(f"Unable to upload firmware to board: {error}") from error
         finally:
             if process.returncode is None:
                 process.kill()
                 await process.wait()
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
             if board_mismatch:
                 # Nothing was flashed, but the uploader left the board in its bootloader, so ask it to boot the firmware
                 try:
@@ -116,4 +177,4 @@ class FirmwareUploader:
                 except serial.SerialException as error:
                     logger.warning(f"Could not ask the bootloader to boot the existing firmware: {error}")
             # Give some time for the board to reboot (preventing fail reconnecting to it)
-            await asyncio.sleep(10)
+            await asyncio.sleep(BOARD_REBOOT_SECONDS)

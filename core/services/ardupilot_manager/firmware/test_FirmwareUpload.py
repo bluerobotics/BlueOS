@@ -2,10 +2,12 @@ import asyncio
 import os
 import pathlib
 import pty
+from typing import List, Tuple
 
+import firmware.FirmwareUpload as upload_module
 import pytest
 from exceptions import FirmwareUploadFail
-from firmware.FirmwareUpload import FirmwareUploader
+from firmware.FirmwareUpload import FirmwareUploader, StreamReader
 
 # Mimics ArduPilot's uploader.py: no explicit flush and, after refusing a firmware for another board, retries forever
 MISMATCHED_BOARD_UPLOADER = """
@@ -20,6 +22,19 @@ FAILING_UPLOADER = """
 sys.exit("ERROR: Program CRC failed")
 """
 
+# Longer than the 1 s partial-line flush, so the readers time out before the mismatch is printed
+SILENT_THEN_MISMATCHED_UPLOADER = """
+time.sleep(1.5)
+print("WARNING: Firmware not suitable for this board (board_type=9 (fmuv3) board_id=1013 (None))")
+while True:
+    time.sleep(1)
+"""
+
+NON_UTF8_UPLOADER = """
+sys.stdout.buffer.write(b"Erase  \\xff\\xfe done\\n")
+print("Upload complete")
+"""
+
 
 def install_fake_uploader(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, body: str) -> None:
     uploader_path = tmp_path / FirmwareUploader.binary_name()
@@ -27,6 +42,7 @@ def install_fake_uploader(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatc
     uploader_path.write_text(header + body, encoding="utf-8")
     uploader_path.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setattr(upload_module, "BOARD_REBOOT_SECONDS", 0)
 
 
 @pytest.mark.timeout(30)
@@ -54,3 +70,56 @@ def test_upload_reports_uploader_failure(tmp_path: pathlib.Path, monkeypatch: py
 
     with pytest.raises(FirmwareUploadFail, match="non-zero code 1.*Program CRC failed"):
         asyncio.run(FirmwareUploader().upload(tmp_path / "custom.apj"))
+
+
+@pytest.mark.timeout(30)
+def test_upload_detects_mismatch_after_silence(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    install_fake_uploader(tmp_path, monkeypatch, SILENT_THEN_MISMATCHED_UPLOADER)
+    bootloader, autopilot_port = pty.openpty()
+    uploader = FirmwareUploader()
+    uploader.set_autopilot_port(pathlib.Path(os.ttyname(autopilot_port)))
+
+    try:
+        with pytest.raises(FirmwareUploadFail, match="Firmware not suitable for this board"):
+            asyncio.run(uploader.upload(tmp_path / "custom.apj"))
+    finally:
+        os.close(bootloader)
+        os.close(autopilot_port)
+
+
+@pytest.mark.timeout(30)
+def test_upload_survives_non_utf8_output(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    install_fake_uploader(tmp_path, monkeypatch, NON_UTF8_UPLOADER)
+    output: List[Tuple[str, str]] = []
+
+    async def collect(stream: str, line: str) -> None:
+        output.append((stream, line))
+
+    asyncio.run(FirmwareUploader().upload(tmp_path / "custom.apj", collect))
+    assert output == [("stdout", "Erase  \ufffd\ufffd done"), ("stdout", "Upload complete")]
+
+
+@pytest.mark.asyncio
+async def test_stream_reader_splits_chunks_on_cr_and_lf() -> None:
+    stream = asyncio.StreamReader()
+    stream.feed_data(b"Erase \r[==  ] 50%\r[====] 100%\r\nProg")
+    stream.feed_data(b"ram done\n\nVerify")
+    stream.feed_eof()
+    reader = StreamReader(stream, "stdout")
+    await reader.read_all()
+    assert reader.lines == ["Erase ", "[==  ] 50%", "[====] 100%", "Program done", "Verify"]
+
+
+@pytest.mark.asyncio
+async def test_stream_reader_sends_partial_line_when_silent() -> None:
+    stream = asyncio.StreamReader()
+    stream.feed_data(b"Erase \xe2\x9c")
+    reader = StreamReader(stream, "stdout", timeout=0.05)
+    task = asyncio.ensure_future(reader.read_all())
+    await asyncio.sleep(0.2)
+    assert reader.lines == ["Erase \ufffd"]
+
+    stream.feed_data(b"done\r")
+    stream.feed_eof()
+    await task
+    assert reader.lines == ["Erase \ufffd", "done"]

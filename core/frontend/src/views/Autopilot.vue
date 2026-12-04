@@ -78,7 +78,8 @@
             <v-expansion-panel-header>
               {{ t`Firmware update` }}
             </v-expansion-panel-header>
-            <v-expansion-panel-content>
+            <!-- Eager so a firmware install still running is followed without opening the panel -->
+            <v-expansion-panel-content eager>
               <firmware-manager />
             </v-expansion-panel-content>
           </v-expansion-panel>
@@ -224,7 +225,7 @@ export default Vue.extend({
       const record: Record<string, { value: string, docs_url?: string }> = {
         'Board name': { value: this.current_board?.name ?? 'Unknown' },
         Manufacturer: { value: this.current_board?.manufacturer ?? 'Unknown' },
-        'Mavlink platform': { value: this.current_board?.platform ?? 'Unknown' },
+        'Mavlink platform': { value: this.current_board?.platform.name ?? 'Unknown' },
         'Firmware version': { value: version },
         'Vehicle type': {
           value: `${this.vehicle_type ?? 'Unknown'} (${this.firmware_vehicle_type ?? 'Unknown'})`,
