@@ -60,6 +60,11 @@ def remote_tags_error_message(error: BaseException) -> str:
     return f"error fetching online tags: {error}"
 
 
+def dockerhub_repository(repository: str) -> str:
+    """Podman reports names qualified with the registry, which the Docker Hub API does not accept"""
+    return repository.removeprefix("docker.io/")
+
+
 # getaddrinfo is not cancellable. Cap threads so leftover AAAA cannot fill the default pool.
 _HUB_DNS = ThreadPoolExecutor(max_workers=2, thread_name_prefix="hub-dns")
 _DNS_FAMILY_TIMEOUT_S = 2.0
@@ -198,7 +203,7 @@ class TagFetcher:
             "Accept": "application/vnd.docker.distribution.manifest.v2+json,application/vnd.oci.image.manifest.v1+json",
         }
         async with _session() as session:
-            url = f"{self.index_url}/v2/{metadata.repository}/manifests/{metadata.digest}"
+            url = f"{self.index_url}/v2/{dockerhub_repository(metadata.repository)}/manifests/{metadata.digest}"
             status, text, data = await get_json_with_retry(session, url, headers=header)
             if status != 200 or data is None:
                 warn(f"Error status {status}")
@@ -210,11 +215,14 @@ class TagFetcher:
         logger.info("fetching", repository)
         errors = []
         dns_failed = False
-        self.last_token = await self._get_token(auth_url="https://auth.docker.io", image_name=repository)
+        self.last_token = await self._get_token(
+            auth_url="https://auth.docker.io", image_name=dockerhub_repository(repository)
+        )
         async with _session() as session:
             status, text, data = await get_json_with_retry(
                 session,
-                f"{self.docker_url}/v2/repositories/{repository}/tags/?page_size=200&page=1&ordering=last_updated",
+                f"{self.docker_url}/v2/repositories/{dockerhub_repository(repository)}/tags/"
+                "?page_size=200&page=1&ordering=last_updated",
             )
             if status != 200 or data is None:
                 warn(f"Error status {status}")
