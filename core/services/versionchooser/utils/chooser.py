@@ -3,7 +3,7 @@ import pathlib
 import re
 import sys
 from dataclasses import asdict
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple, Union
 
 import aiodocker
@@ -409,6 +409,8 @@ class VersionChooser:
                 continue
             if not any("/blueos-core:" in tag for tag in image["RepoTags"]):
                 continue
+            # Podman reports Go's zero time, year 1, for images without a creation date
+            created = datetime.fromtimestamp(max(image["Created"], 0), tz=timezone.utc)
             for image_tag in image["RepoTags"]:
                 image_repository, tag = image_tag.split(":")
                 assert isinstance(output["local"], list)
@@ -416,7 +418,7 @@ class VersionChooser:
                     {
                         "repository": image_repository,
                         "tag": tag,
-                        "last_modified": datetime.fromtimestamp(image["Created"]).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+                        "last_modified": created.strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
                         "sha": image["Id"],
                         # Parent is the base docker image from the committed image
                         "parent_sha": image["ParentId"] or None,
