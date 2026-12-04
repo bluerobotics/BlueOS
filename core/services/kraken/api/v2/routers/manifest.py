@@ -2,6 +2,7 @@ from functools import wraps
 from typing import Any, Callable, Tuple
 
 from fastapi import APIRouter, HTTPException, status
+from fastapi.responses import PlainTextResponse
 from fastapi_versioning import versioned_api_route
 from manifest import ManifestManager
 from manifest.exceptions import (
@@ -73,12 +74,30 @@ async def fetch_by_identifier(identifier: str, data: bool = True) -> Manifest:
 
 @manifest_router_v2.get("/consolidated", status_code=status.HTTP_200_OK)
 @manifest_to_http_exception
-async def fetch_consolidated() -> list[RepositoryEntry]:
+async def fetch_consolidated(readme: bool = True) -> list[RepositoryEntry]:
     """
     List a consolidation of all repository entries from all manifest sources merged by its sorted priority, if a
-    repository entry is duplicated, the one with the highest priority will be kept.
+    repository entry is duplicated, the one with the highest priority will be kept. If readme is set to false, the
+    per-version readme is omitted, which keeps the payload small on slow links.
     """
-    return await manifest_manager.fetch_consolidated()
+    entries = await manifest_manager.fetch_consolidated()
+    return entries if readme else [entry.without_readme() for entry in entries]
+
+
+@manifest_router_v2.get(
+    "/consolidated/{extension_identifier}/{tag}/readme",
+    status_code=status.HTTP_200_OK,
+    response_class=PlainTextResponse,
+)
+@manifest_to_http_exception
+async def fetch_consolidated_readme(extension_identifier: str, tag: str) -> str:
+    """
+    Get the readme of one version of an extension from the consolidated manifests.
+    """
+    version = await manifest_manager.fetch_extension_version(extension_identifier, tag)
+    if not version:
+        raise ExtensionEntryNotFound(f"Version {tag} of extension {extension_identifier} not found")
+    return version.readme or ""
 
 
 @manifest_router_v2.get("/tags/{manifest_identifier}/{extension_identifier}/", status_code=status.HTTP_200_OK)
