@@ -64,13 +64,13 @@ async def get_available_local_versions(version_chooser: VersionChooser = Depends
     return await version_chooser.get_available_local_versions()
 
 
+# This route needs to be declared after /available/local, otherwise this route would be taken
+# unconditionally, since it matches any number of path segments
 @version_router_v1.get(
-    "/available/{repository}/{image}", summary="Returns available versions, both locally and in dockerhub"
+    "/available/{repository:path}", summary="Returns available versions, both locally and in dockerhub"
 )
-async def get_available_versions(
-    repository: str, image: str, version_chooser: VersionChooser = Depends(get_docker_client)
-) -> Any:
-    return await version_chooser.get_available_versions(f"{repository}/{image}")
+async def get_available_versions(repository: str, version_chooser: VersionChooser = Depends(get_docker_client)) -> Any:
+    return await version_chooser.get_available_versions(repository)
 
 
 @version_router_v1.post("/load", summary="Load a docker tar file")
