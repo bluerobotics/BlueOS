@@ -10,10 +10,10 @@ import httpx
 import pytest
 from autopilot_manager import AutoPilotManager
 from commonwealth.utils.Singleton import Singleton
+from conftest import FakePort, FakeProbes
 from exceptions import InvalidFirmwareFile
 from fastapi import APIRouter, FastAPI
 from firmware.install_job import FirmwareInstallJobManager, OutputCallback
-from flight_controller_detector.Detector import Detector
 from pydantic import TypeAdapter
 from typedefs import (
     Firmware,
@@ -265,43 +265,25 @@ async def test_v1_board_round_trip_for_boards_without_legacy_platform(
     assert manager.settings.preferred_board == FlightController.model_validate(matek)
 
 
-def usb_port(device: str, product: str) -> SimpleNamespace:
-    return SimpleNamespace(
-        device=device,
-        name=device.rsplit("/", 1)[-1],
-        vid=0x1209,
-        pid=0x5740,
-        product=product,
-        manufacturer="ArduPilot",
-        serial_number="0123456789",
-        usb_device_path="/sys/devices/usb1/1-1",
-        location="1-1:1.0",
-    )
+def usb_port(device: str, product: str) -> FakePort:
+    return FakePort(device, product=product, manufacturer="ArduPilot", pid=0x5740, serial_number="0123456789")
 
 
 @pytest.mark.parametrize("new_path", ["/dev/ttyACM1", "/dev/ttyACM2"])
 async def test_flashing_another_build_of_the_running_board(
-    client_v2: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, new_path: str
+    client_v2: httpx.AsyncClient, probes: FakeProbes, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, new_path: str
 ) -> None:
-    ports = [usb_port("/dev/ttyACM1", "MatekH743")]
+    probes.ports = [usb_port("/dev/ttyACM1", "MatekH743")]
+    probes.mavlink = {"/dev/ttyACM1": 1013, "/dev/ttyACM2": 1013}
     firmware = tmp_path / "firmware.apj"
 
-    async def get_board_id(_device: str) -> int:
-        return 1013
-
     async def flash(*_args: Any) -> Path:
-        ports[:] = [usb_port(new_path, "MatekH743-bdshot")]
+        probes.ports = [usb_port(new_path, "MatekH743-bdshot")]
         return firmware
 
     async def kill() -> None:
         manager.should_be_running = False
 
-    Detector.invalidate_caches()
-    monkeypatch.setattr(Detector, "_port_identities", {})
-    monkeypatch.setattr(Detector, "_last_serial_boards", [])
-    monkeypatch.setattr(Detector, "_probing_lock", asyncio.Lock())
-    monkeypatch.setattr(detector_module, "comports", lambda: ports)
-    monkeypatch.setattr(detector_module, "get_board_id", get_board_id)
     monkeypatch.setattr(detector_module, "is_running_as_root", lambda: False)
     manager = stub_manager()
     manager.firmware_manager = MagicMock(install_firmware_from_url=AsyncMock(side_effect=flash))
@@ -325,7 +307,6 @@ async def test_flashing_another_build_of_the_running_board(
     assert (bdshot.name, bdshot.platform.name, bdshot.path) == ("MatekH743-bdshot", "MatekH743-bdshot", new_path)
     assert manager.settings.preferred_board == bdshot
     manager.firmware_manager.save_default_firmware.assert_called_once_with(firmware, bdshot.platform)
-    Detector.invalidate_caches()
 
 
 async def test_switching_to_a_renamed_board_after_flashing(

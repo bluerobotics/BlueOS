@@ -1,13 +1,14 @@
 import asyncio
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, List, Optional
+from typing import Any, Optional
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import flight_controller_detector.Detector as detector_module
 import psutil
 import pytest
 from autopilot_manager import AutoPilotManager
+from conftest import FakePort, FakeProbes
 from flight_controller_detector.board_identity import (
     board_matches_preferred,
     is_same_hardware,
@@ -170,68 +171,42 @@ async def test_change_board_accepts_board_matching_detected_one() -> None:
             await manager.change_board(NAVIGATOR)
 
 
-def fake_port(device: str) -> SimpleNamespace:
-    return SimpleNamespace(
-        device=device,
-        name=device.rsplit("/", 1)[-1],
-        vid=0x26AC,
-        pid=0x0011,
-        product="PX4 FMU v2.x",
-        manufacturer="3D Robotics",
-        serial_number="1234",
-        usb_device_path="/sys/devices/usb1/1-1",
-        location="1-1:1.0",
-    )
+def fake_port(device: str) -> FakePort:
+    return FakePort(device, product="PX4 FMU v2.x", manufacturer="3D Robotics", vid=0x26AC, pid=0x0011)
 
 
-async def test_detect_serial_board_follows_the_port(monkeypatch: pytest.MonkeyPatch) -> None:
-    ports: List[SimpleNamespace] = [fake_port("/dev/ttyACM1")]
-    probed: List[str] = []
-
-    async def get_board_id(device: str) -> int:
-        probed.append(device)
-        return 9
-
-    monkeypatch.setattr(detector_module, "comports", lambda: ports)
-    monkeypatch.setattr(detector_module, "get_board_id", get_board_id)
+async def test_detect_serial_board_follows_the_port(probes: FakeProbes, monkeypatch: pytest.MonkeyPatch) -> None:
+    probes.ports = [fake_port("/dev/ttyACM1")]
+    probes.mavlink = {"/dev/ttyACM1": 9, "/dev/ttyACM2": 9}
     monkeypatch.setattr(detector_module, "is_running_as_root", lambda: False)
     manager = manager_with()
     manager._current_board = PIXHAWK1
 
     assert await manager._detect_serial_board(PIXHAWK1) == PIXHAWK1
-    assert not probed, "the running board's port must not be probed"
+    assert not probes.probed, "the running board's port must not be probed"
 
-    ports.clear()
+    probes.ports.clear()
     assert await manager._detect_serial_board(PIXHAWK1) is None
 
-    ports.append(fake_port("/dev/ttyACM2"))
+    probes.ports.append(fake_port("/dev/ttyACM2"))
     reconnected = await manager._detect_serial_board(PIXHAWK1)
     assert reconnected is not None
     assert reconnected.path == "/dev/ttyACM2"
-    assert probed == ["/dev/ttyACM2"]
-    Detector.invalidate_caches()
+    assert probes.probed == ["/dev/ttyACM2"]
 
 
-async def test_detect_serial_board_skips_ports_without_board(monkeypatch: pytest.MonkeyPatch) -> None:
-    silent = fake_port("/dev/ttyACM0")
-    vars(silent).update(
-        vid=0x1209,
+async def test_detect_serial_board_skips_ports_without_board(
+    probes: FakeProbes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    silent = FakePort(
+        "/dev/ttyACM0",
         product="MatekH743",
         manufacturer="ArduPilot",
+        pid=0x0011,
         serial_number="A",
         usb_device_path="/sys/devices/usb1/1-2",
     )
-    ports = [silent, fake_port("/dev/ttyACM1")]
-    probed: List[str] = []
-
-    async def get_board_id(device: str) -> Optional[int]:
-        probed.append(device)
-        return None
-
-    Detector.invalidate_caches()
-    monkeypatch.setattr(Detector, "_port_identities", {})
-    monkeypatch.setattr(detector_module, "comports", lambda: ports)
-    monkeypatch.setattr(detector_module, "get_board_id", get_board_id)
+    probes.ports = [silent, fake_port("/dev/ttyACM1")]
     monkeypatch.setattr(detector_module, "is_running_as_root", lambda: False)
     manager = manager_with()
     manager._current_board = PIXHAWK1
@@ -241,8 +216,7 @@ async def test_detect_serial_board_skips_ports_without_board(monkeypatch: pytest
         Detector._first_seen[key] -= detector_module.NEW_PORT_SECONDS + 1
     for _ in range(3):
         assert await manager._detect_serial_board(PIXHAWK1) == PIXHAWK1
-    assert probed == ["/dev/ttyACM0"] * 2, "the restart polls must not reopen a port known to have no board"
-    Detector.invalidate_caches()
+    assert probes.probed == ["/dev/ttyACM0"] * 2, "the restart polls must not reopen a port known to have no board"
 
 
 def test_running_ardupilot_processes_matches_any_platform(monkeypatch: pytest.MonkeyPatch) -> None:
