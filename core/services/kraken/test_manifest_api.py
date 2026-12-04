@@ -59,6 +59,7 @@ def make_entry() -> RepositoryEntry:
         docker="bluerobotics/some-ext",
         description="desc",
         versions={"1.0.0": version, "1.1.0": {**version, "readme": "# Newer"}},
+        unstable_versions={"branch-x": {**version, "readme": "# Branch"}},
     )
 
 
@@ -79,13 +80,15 @@ async def test_consolidated_keeps_readme_by_default() -> None:
 
 
 async def test_consolidated_can_omit_readme_without_mutating_cache(entries: List[RepositoryEntry]) -> None:
-    versions = (await manifest_api.fetch_consolidated(readme=False))[0].versions
+    entry = (await manifest_api.fetch_consolidated(readme=False))[0]
+    versions = entry.versions
     assert all(version.readme is None for version in versions.values())
     assert versions["1.0.0"].docs == "http://docs"
+    assert all(version.readme is None for version in entry.unstable_versions.values())
     assert entries[0].versions["1.0.0"].readme == "# Hello"
 
 
-@pytest.mark.parametrize("tag,readme", [("1.0.0", "# Hello"), ("1.1.0", "# Newer")])
+@pytest.mark.parametrize("tag,readme", [("1.0.0", "# Hello"), ("1.1.0", "# Newer"), ("branch-x", "# Branch")])
 async def test_readme_of_selected_version(tag: str, readme: str) -> None:
     assert await manifest_api.fetch_consolidated_readme(IDENTIFIER, tag) == readme
 
