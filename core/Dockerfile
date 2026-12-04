@@ -114,6 +114,10 @@ COPY --from=download-binaries /usr/bin/blueos_startup_update.py /usr/bin/
 
 COPY --from=install-services-and-libs /home/pi/.venv /usr/blueos/venv
 
+# useradd writes the build day into /etc/shadow. With this set, it writes the fixed epoch, so the layer has the same
+# digest in every build. Unset in a local build: useradd then uses the current day.
+ARG SOURCE_DATE_EPOCH
+
 RUN <<-EOF
 set -e
 
