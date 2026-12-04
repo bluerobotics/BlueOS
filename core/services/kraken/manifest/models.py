@@ -117,8 +117,11 @@ class RepositoryEntry(ExtensionMetadata):
 
     def without_readme(self) -> "RepositoryEntry":
         # Never mutate: entries come from the cached manifest.
-        return self.copy(
-            update={"versions": {tag: version.copy(update={"readme": None}) for tag, version in self.versions.items()}}
+        def strip(versions: Dict[str, ExtensionVersion]) -> Dict[str, ExtensionVersion]:
+            return {tag: version.model_copy(update={"readme": None}) for tag, version in versions.items()}
+
+        return self.model_copy(
+            update={"versions": strip(self.versions), "unstable_versions": strip(self.unstable_versions)}
         )
 
 
