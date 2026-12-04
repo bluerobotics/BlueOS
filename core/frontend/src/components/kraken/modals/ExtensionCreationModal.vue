@@ -344,9 +344,11 @@ export default Vue.extend({
             this.new_extension = {} as InstalledExtensionData & { editing: boolean }
           }
 
-          this.new_extension.identifier = config.identifier
+          if (!this.is_editing) {
+            this.new_extension.identifier = config.identifier
+            this.new_extension.docker = config.docker
+          }
           this.new_extension.name = config.name
-          this.new_extension.docker = config.docker
           this.new_extension.tag = config.tag
 
           // Handle permissions if present
