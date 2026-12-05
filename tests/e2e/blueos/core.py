@@ -1,9 +1,11 @@
 import contextlib
 from typing import TypedDict
 
+from blueos.ardupilot import ArdupilotManager
 from blueos.cable_guy import CableGuy
 from blueos.helper import Helper
 from blueos.http import request
+from blueos.mavlink import Mavlink2Rest
 from blueos.wifi import Wifi
 from utils.retry import wait_until
 
@@ -36,8 +38,10 @@ class AvailableVersions(TypedDict):
 class BlueOS:
     def __init__(self, base_url: str) -> None:
         self.base_url = base_url
+        self.ardupilot = ArdupilotManager(base_url)
         self.cable_guy = CableGuy(base_url)
         self.helper = Helper(base_url)
+        self.mavlink = Mavlink2Rest(base_url)
         self.wifi = Wifi(base_url)
 
     def wait_ready(self, timeout: float = 600) -> None:
