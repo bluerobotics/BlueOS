@@ -129,12 +129,16 @@ class VnavTarget(Target):
         self.sitl.start()
         self.shell(f"sudo {HERE}/setup.sh {BUILD_DIR} {self.run_dir}")
         for image in (CORE, BOOTSTRAP):
-            wait_until(
-                lambda image=image: self.shell(f"sudo docker pull -q {image}"),  # type: ignore[misc]
-                600,
-                errors=(RuntimeError,),
-                description=f"docker pull {image}",
-            )
+            # CI loads the core image it built, which no registry has
+            if subprocess.run(
+                ["sudo", "docker", "image", "inspect", image], capture_output=True, check=False
+            ).returncode:
+                wait_until(
+                    lambda image=image: self.shell(f"sudo docker pull -q {image}"),  # type: ignore[misc]
+                    600,
+                    errors=(RuntimeError,),
+                    description=f"docker pull {image}",
+                )
         logger.debug("starting bootstrap")
         docker.start_bootstrap(self.shell, self.run_dir, BINDS)
         BlueOS(self.base_url).wait_ready()
