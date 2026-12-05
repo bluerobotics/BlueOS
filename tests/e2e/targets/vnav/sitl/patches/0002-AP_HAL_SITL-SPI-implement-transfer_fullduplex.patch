@@ -1,0 +1,58 @@
+From 4c40f88abcc192b76c336e9a3f378dd4990e21e0 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Sat, 5 Dec 2026 00:43:52 -0300
+Subject: [PATCH 02/23] AP_HAL_SITL: SPI: implement transfer_fullduplex
+
+Both transfer_fullduplex() overloads called abort(), and drivers such
+as AP_InertialSensor_LSM6DSV use them. Send the transfer to the
+simulated bus as one SPI_TRANSACTION_1LONG message.
+---
+ libraries/AP_HAL_SITL/SPIDevice.cpp | 12 ++++++++++++
+ libraries/AP_HAL_SITL/SPIDevice.h   |  6 ++----
+ 2 files changed, 14 insertions(+), 4 deletions(-)
+
+diff --git a/libraries/AP_HAL_SITL/SPIDevice.cpp b/libraries/AP_HAL_SITL/SPIDevice.cpp
+index 21597f5768..9de399ce08 100644
+--- a/libraries/AP_HAL_SITL/SPIDevice.cpp
++++ b/libraries/AP_HAL_SITL/SPIDevice.cpp
+@@ -257,6 +257,18 @@ bool SPIDevice::transfer(const uint8_t *send, uint32_t send_len,
+     return true;
+ }
+ 
++bool SPIDevice::transfer_fullduplex(const uint8_t *send, uint8_t *recv, uint32_t len)
++{
++    bus.sem.check_owner();
++
++    struct spi_ioc_transfer msgs[1] = { };
++    msgs[0].tx_buf = (uint64_t) send;
++    msgs[0].rx_buf = (uint64_t) recv;
++    msgs[0].len = len;
++
++    return bus.ioctl(device_desc.cs_pin, SPI_TRANSACTION_1LONG, &msgs) != -1;
++}
++
+ AP_HAL::Device::PeriodicHandle SPIDevice::register_periodic_callback(uint32_t period_usec, AP_HAL::Device::PeriodicCb cb)
+ {
+     return bus.register_periodic_callback(period_usec, cb);
+diff --git a/libraries/AP_HAL_SITL/SPIDevice.h b/libraries/AP_HAL_SITL/SPIDevice.h
+index 542cace317..6ded9ea061 100644
+--- a/libraries/AP_HAL_SITL/SPIDevice.h
++++ b/libraries/AP_HAL_SITL/SPIDevice.h
+@@ -48,12 +48,10 @@ public:
+                   uint8_t *recv, uint32_t recv_len) override;
+ 
+     bool transfer_fullduplex(const uint8_t *send, uint8_t *recv,
+-                             uint32_t len) override {
+-        abort();
+-    }
++                             uint32_t len) override;
+ 
+     bool transfer_fullduplex(uint8_t *send_recv, uint32_t len) override {
+-        abort();
++        return transfer_fullduplex(send_recv, send_recv, len);
+     }
+ 
+     AP_HAL::Semaphore *get_semaphore() override;
+-- 
+2.56.1
+

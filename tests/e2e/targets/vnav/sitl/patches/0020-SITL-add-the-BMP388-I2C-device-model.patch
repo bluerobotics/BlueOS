@@ -1,0 +1,239 @@
+From 8c253881ec1d679b65eee313284496982fa1d49a Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Sat, 5 Dec 2026 00:45:14 -0300
+Subject: [PATCH 20/23] SITL: add the BMP388 I2C device model
+
+Model the BMP388 barometer of the Navigator at I2C bus 11, address 0x76,
+chip id 0x50. The BMP280 model uses the same address, so list only one of
+them in SITL_VNAV_CHIPS. The raw values come from a bisection of the
+driver formulas for the SITL pressure and temperature. The model adds the
+SIM_BARO_RND noise that AP_Baro_SITL adds, taken from instance 0, so the
+pressure changes on every read and AP_Baro_Backend::update_healthy_flag()
+does not mark the baro unhealthy.
+---
+ libraries/SITL/SIM_BMP388.cpp | 127 ++++++++++++++++++++++++++++++++++
+ libraries/SITL/SIM_BMP388.h   |  29 ++++++++
+ libraries/SITL/SIM_I2C.cpp    |   7 ++
+ libraries/SITL/SIM_config.h   |   4 ++
+ 4 files changed, 167 insertions(+)
+ create mode 100644 libraries/SITL/SIM_BMP388.cpp
+ create mode 100644 libraries/SITL/SIM_BMP388.h
+
+diff --git a/libraries/SITL/SIM_BMP388.cpp b/libraries/SITL/SIM_BMP388.cpp
+new file mode 100644
+index 0000000000..2a55afbb4b
+--- /dev/null
++++ b/libraries/SITL/SIM_BMP388.cpp
+@@ -0,0 +1,127 @@
++#include "SIM_BMP388.h"
++
++#if AP_SIM_BMP388_ENABLED
++
++#include <AP_Baro/AP_Baro.h>
++#include <SITL/SITL.h>
++
++using namespace SITL;
++
++namespace {
++constexpr uint8_t REG_ID = 0x00;
++constexpr uint8_t REG_STATUS = 0x03;
++constexpr uint8_t REG_DATA = 0x04;
++constexpr uint8_t REG_CAL_T = 0x31;
++constexpr uint8_t REG_CAL_P = 0x36;
++constexpr uint8_t REG_PWR_CTRL = 0x1B;
++constexpr uint8_t REG_CMD = 0x7E;
++constexpr uint8_t BMP388_ID = 0x50;
++constexpr uint8_t SOFT_RESET = 0xB6;
++constexpr uint8_t PWR_CTRL_NORMAL = 0x30;
++constexpr uint32_t RAW_MAX = (1U << 24) - 1;
++
++// NVM calibration, same layout as calib_t and calib_p in AP_Baro_BMP388.h. The values give about 25 degC at
++// raw_t 8.4e6 and 100 kPa at raw_p 6.5e6.
++constexpr uint8_t CAL_T[5] = { 0x6C, 0x6B, 0x0C, 0x4B, 0xF6 };  // t1 27500, t2 19212, t3 -10
++constexpr uint8_t CAL_P[16] = { 0x94, 0x7E, 0x20, 0x4E, 0x03, 0x00, 0x78, 0x05, 0x78, 0x05, 0x00, 0x00,
++                                0x00, 0x00, 0x00, 0x00 };  // p1 32404, p2 20000, p3 3, p4 0, p5 1400, p6 1400
++}
++
++BMP388::BMP388()
++{
++    regs[REG_ID] = BMP388_ID;
++    memcpy(&regs[REG_CAL_T], CAL_T, sizeof(CAL_T));
++    memcpy(&regs[REG_CAL_P], CAL_P, sizeof(CAL_P));
++}
++
++double BMP388::compensate_temperature(uint32_t raw_t) const
++{
++    const uint16_t t1 = regs[REG_CAL_T] | (regs[REG_CAL_T + 1] << 8);
++    const uint16_t t2 = regs[REG_CAL_T + 2] | (regs[REG_CAL_T + 3] << 8);
++    const int8_t t3 = regs[REG_CAL_T + 4];
++    const double partial1 = raw_t - t1 * 256.0;
++    return partial1 * (t2 / 1073741824.0) + partial1 * partial1 * (t3 / 281474976710656.0);
++}
++
++double BMP388::compensate_pressure(uint32_t raw_p, double t) const
++{
++    const uint8_t *c = &regs[REG_CAL_P];
++    const int16_t p1 = c[0] | (c[1] << 8), p2 = c[2] | (c[3] << 8);
++    const int16_t p5 = c[6] | (c[7] << 8), p6 = c[8] | (c[9] << 8);
++    const int16_t p9 = c[12] | (c[13] << 8);
++    const double par_p1 = (p1 - 16384) / 1048576.0, par_p2 = (p2 - 16384) / 536870912.0;
++    const double par_p3 = int8_t(c[4]) / 4294967296.0, par_p4 = int8_t(c[5]) / 137438953472.0;
++    const double par_p5 = p5 * 8.0, par_p6 = p6 / 64.0;
++    const double par_p7 = int8_t(c[10]) / 256.0, par_p8 = int8_t(c[11]) / 32768.0;
++    const double par_p9 = p9 / 281474976710656.0, par_p10 = int8_t(c[14]) / 281474976710656.0;
++    const double par_p11 = int8_t(c[15]) / 36893488147419103232.0;
++    const double out1 = par_p5 + par_p6 * t + par_p7 * t * t + par_p8 * t * t * t;
++    const double out2 = raw_p * (par_p1 + par_p2 * t + par_p3 * t * t + par_p4 * t * t * t);
++    const double out3 = double(raw_p) * raw_p * (par_p9 + par_p10 * t) + double(raw_p) * raw_p * raw_p * par_p11;
++    return out1 + out2 + out3;
++}
++
++// Both compensations rise with the raw value, so invert them with a bisection.
++void BMP388::fill_measurement()
++{
++    float pressure_pa, temp_k;
++    // SIM_BARO_RND noise like AP_Baro_SITL: the firmware marks a baro unhealthy when its data stays equal too long
++    const float alt = AP::sitl()->state.altitude + AP::sitl()->baro[0].noise * rand_float();
++    AP_Baro::get_pressure_temperature_for_alt_amsl(alt, pressure_pa, temp_k);
++    const double want_t = temp_k - C_TO_KELVIN(0);
++
++    uint32_t lo = 0, hi = RAW_MAX;
++    while (lo < hi) {
++        const uint32_t mid = (lo + hi) / 2;
++        if (compensate_temperature(mid) < want_t) {
++            lo = mid + 1;
++        } else {
++            hi = mid;
++        }
++    }
++    const uint32_t raw_t = lo;
++    const double t = compensate_temperature(raw_t);
++
++    lo = 0;
++    hi = RAW_MAX;
++    while (lo < hi) {
++        const uint32_t mid = (lo + hi) / 2;
++        if (compensate_pressure(mid, t) < pressure_pa) {
++            lo = mid + 1;
++        } else {
++            hi = mid;
++        }
++    }
++    for (uint8_t i = 0; i < 3; i++) {
++        regs[REG_DATA + i] = lo >> (8 * i);
++        regs[REG_DATA + 3 + i] = raw_t >> (8 * i);
++    }
++}
++
++uint8_t BMP388::read_reg(uint8_t reg)
++{
++    if (reg == REG_STATUS || reg == REG_DATA) {
++        const bool normal = (regs[REG_PWR_CTRL] & PWR_CTRL_NORMAL) == PWR_CTRL_NORMAL;
++        if (reg == REG_DATA && normal) {
++            fill_measurement();
++        }
++        if (reg == REG_STATUS) {
++            // cmd_rdy, plus drdy_press and drdy_temp once the measurement is on
++            return 0x10 | (normal ? (regs[REG_PWR_CTRL] & 3) << 5 : 0);
++        }
++    }
++    return regs[reg];
++}
++
++void BMP388::write_reg(uint8_t reg, uint8_t value)
++{
++    if (reg == REG_CMD) {
++        if (value == SOFT_RESET) {
++            regs[REG_PWR_CTRL] = 0;
++        }
++    } else if (reg == REG_PWR_CTRL) {
++        regs[reg] = value;
++    }
++}
++
++#endif  // AP_SIM_BMP388_ENABLED
+diff --git a/libraries/SITL/SIM_BMP388.h b/libraries/SITL/SIM_BMP388.h
+new file mode 100644
+index 0000000000..2e4038dcfb
+--- /dev/null
++++ b/libraries/SITL/SIM_BMP388.h
+@@ -0,0 +1,29 @@
++#pragma once
++
++#include "SIM_config.h"
++
++#if AP_SIM_BMP388_ENABLED
++
++#include "SIM_I2CRegisterRAM.h"
++
++namespace SITL {
++
++// Bosch BMP388, compensation formulas as in AP_Baro_BMP388.cpp. The raw values are found by inverting them with
++// a bisection for the SITL pressure and temperature.
++class BMP388 : public I2CRegisterRAM {
++public:
++    BMP388();
++
++protected:
++    uint8_t read_reg(uint8_t reg) override;
++    void write_reg(uint8_t reg, uint8_t value) override;
++
++private:
++    double compensate_temperature(uint32_t raw_t) const;
++    double compensate_pressure(uint32_t raw_p, double temperature) const;
++    void fill_measurement();
++};
++
++} // namespace SITL
++
++#endif  // AP_SIM_BMP388_ENABLED
+diff --git a/libraries/SITL/SIM_I2C.cpp b/libraries/SITL/SIM_I2C.cpp
+index 170e1dbadb..9ce701ac7b 100644
+--- a/libraries/SITL/SIM_I2C.cpp
++++ b/libraries/SITL/SIM_I2C.cpp
+@@ -31,6 +31,7 @@
+ #include "SIM_BattMonitor_SMBus_Maxell.h"
+ #include "SIM_BattMonitor_SMBus_Rotoye.h"
+ #include "SIM_BMP280.h"
++#include "SIM_BMP388.h"
+ #include "SIM_ICM40609.h"
+ #include "SIM_IIS2MDC.h"
+ #include "SIM_INA3221.h"
+@@ -115,6 +116,9 @@ static IIS2MDC iis2mdc;
+ #if AP_SIM_BMP280_ENABLED
+ static BMP280 bmp280;
+ #endif
++#if AP_SIM_BMP388_ENABLED
++static BMP388 bmp388;
++#endif
+ #if AP_SIM_PCA9685_ENABLED
+ static PCA9685 pca9685;
+ #endif
+@@ -181,6 +185,9 @@ struct i2c_device_at_address {
+ #if AP_SIM_BMP280_ENABLED
+     { 11, 0x76, bmp280, "bmp280" },  // Linux i2c-1 on the Navigator
+ #endif
++#if AP_SIM_BMP388_ENABLED
++    { 11, 0x76, bmp388, "bmp388" },  // same address as the BMP280: list only one in SITL_VNAV_CHIPS
++#endif
+ #if AP_SIM_PCA9685_ENABLED
+     { 14, 0x40, pca9685, "pca9685" },  // Linux i2c-4 on the Navigator
+ #endif
+diff --git a/libraries/SITL/SIM_config.h b/libraries/SITL/SIM_config.h
+index ef51b52240..434a433884 100644
+--- a/libraries/SITL/SIM_config.h
++++ b/libraries/SITL/SIM_config.h
+@@ -317,6 +317,10 @@
+ #define AP_SIM_IIS2MDC_ENABLED AP_SIM_VNAV_BRIDGE_ENABLED
+ #endif
+ 
++#ifndef AP_SIM_BMP388_ENABLED
++#define AP_SIM_BMP388_ENABLED AP_SIM_VNAV_BRIDGE_ENABLED
++#endif
++
+ #ifndef AP_SIM_MS5525_ENABLED
+ #define AP_SIM_MS5525_ENABLED (CONFIG_HAL_BOARD == HAL_BOARD_SITL)
+ #endif
+-- 
+2.56.1
+

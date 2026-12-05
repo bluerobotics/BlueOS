@@ -1,0 +1,233 @@
+From 2254d84402e6ad69dcac326d6bb22a028f1de20c Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Sat, 5 Dec 2026 00:44:15 -0300
+Subject: [PATCH 13/23] SITL: add the MMC5983 SPI device model
+
+Registers as AP_Compass_MMC5XX3 uses them, with the SET and RESET
+measurements of its offset method. The field comes from the SITL state
+with the inverse of ROTATION_YAW_180, the mounting rotation in the
+Navigator hwdef. With the bridge off the driver can probe the model in
+SITL (AP_SIM_MMC5983_PROBE_ENABLED).
+---
+ libraries/AP_Compass/AP_Compass.cpp |  4 ++
+ libraries/AP_HAL_SITL/SPIDevice.cpp |  1 +
+ libraries/SITL/SIM_MMC5983.cpp      | 91 +++++++++++++++++++++++++++++
+ libraries/SITL/SIM_MMC5983.h        | 27 +++++++++
+ libraries/SITL/SIM_SPI.cpp          |  7 +++
+ libraries/SITL/SIM_config.h         |  9 +++
+ 6 files changed, 139 insertions(+)
+ create mode 100644 libraries/SITL/SIM_MMC5983.cpp
+ create mode 100644 libraries/SITL/SIM_MMC5983.h
+
+diff --git a/libraries/AP_Compass/AP_Compass.cpp b/libraries/AP_Compass/AP_Compass.cpp
+index 4068c4cf14..6eef4cc04e 100644
+--- a/libraries/AP_Compass/AP_Compass.cpp
++++ b/libraries/AP_Compass/AP_Compass.cpp
+@@ -1380,6 +1380,10 @@ void Compass::_detect_backends(void)
+     }
+ #endif
+ 
++#if AP_SIM_MMC5983_PROBE_ENABLED
++    probe_spi_dev(DRIVER_MMC5XX3, AP_Compass_MMC5XX3::probe, "mmc5983", false, ROTATION_YAW_180);
++#endif
++
+ #if AP_COMPASS_DRONECAN_ENABLED
+     // probe DroneCAN before I2C and SPI so that DroneCAN compasses
+     // default to first in the list for a new board
+diff --git a/libraries/AP_HAL_SITL/SPIDevice.cpp b/libraries/AP_HAL_SITL/SPIDevice.cpp
+index eea38d5ce2..790ac58e85 100644
+--- a/libraries/AP_HAL_SITL/SPIDevice.cpp
++++ b/libraries/AP_HAL_SITL/SPIDevice.cpp
+@@ -113,6 +113,7 @@ SPIDesc SPIDeviceManager::device_table[] = {
+     { "ramtron", 0, 0 },
+     { "dataflash", 1, 0},
+     { "lsm6dsv", 11, 2},
++    { "mmc5983", 11, 1},
+ };
+ 
+ AP_HAL::SPIDevice *
+diff --git a/libraries/SITL/SIM_MMC5983.cpp b/libraries/SITL/SIM_MMC5983.cpp
+new file mode 100644
+index 0000000000..50eabbbcb2
+--- /dev/null
++++ b/libraries/SITL/SIM_MMC5983.cpp
+@@ -0,0 +1,91 @@
++#include "SIM_MMC5983.h"
++
++#if AP_SIM_MMC5983_ENABLED
++
++#include <AP_Math/AP_Math.h>
++#include <SITL/SITL.h>
++
++using namespace SITL;
++
++// register numbers and bits are the ones the driver uses, see AP_Compass_MMC5xx3.cpp
++namespace {
++constexpr uint8_t REG_XOUT_0 = 0x00;
++constexpr uint8_t REG_STATUS = 0x08;
++constexpr uint8_t REG_CONTROL0 = 0x09;
++constexpr uint8_t REG_CONTROL1 = 0x0A;
++constexpr uint8_t REG_PRODUCT_ID = 0x2F;
++
++constexpr uint8_t PRODUCT_ID_MMC5983 = 0x30;
++constexpr uint8_t BIT_TMM = 0x01;
++constexpr uint8_t BIT_COIL_SET = 0x08;
++constexpr uint8_t BIT_COIL_RESET = 0x10;
++constexpr uint8_t BIT_SW_RST = 0x80;
++constexpr uint8_t BIT_MEAS_M_DONE = 0x01;
++
++constexpr float COUNTS_PER_MGAUSS = 4096.0f / 1000.0f;  // 16 bit mode, as the driver uses it
++constexpr float ZERO_COUNTS = 32768.0f;
++}
++
++// The driver takes the field as (reading after RESET - reading after SET) / 2 and later subtracts the offset
++// it finds. The model gives -field after SET and +field after RESET, so that the driver gets the field, with no
++// bridge offset.
++void MMC5983::measure()
++{
++    // The Navigator hwdef mounts the chip with ROTATION_YAW_180: the driver applies it to the sensor frame data,
++    // so give it the body frame field with the inverse applied.
++    Vector3f field = AP::sitl()->state.bodyMagField;
++    field.rotate_inverse(ROTATION_YAW_180);
++    for (uint8_t i = 0; i < 3; i++) {
++        const uint16_t counts = constrain_float(ZERO_COUNTS + coil_sign * field[i] * COUNTS_PER_MGAUSS, 0, 65535);
++        regs[REG_XOUT_0 + 2 * i] = counts >> 8;
++        regs[REG_XOUT_0 + 2 * i + 1] = counts & 0xff;
++    }
++    regs[REG_STATUS] |= BIT_MEAS_M_DONE;
++}
++
++uint8_t MMC5983::read_register(uint8_t reg)
++{
++    switch (reg) {
++    case REG_PRODUCT_ID:
++        return PRODUCT_ID_MMC5983;
++    case REG_CONTROL0:
++        return 0;  // write only
++    default:
++        return regs[reg & 0x3f];
++    }
++}
++
++void MMC5983::write_register(uint8_t reg, uint8_t value)
++{
++    switch (reg) {
++    case REG_CONTROL0:
++        if (value & BIT_COIL_SET) {
++            coil_sign = -1.0f;
++        }
++        if (value & BIT_COIL_RESET) {
++            coil_sign = 1.0f;
++        }
++        if (value & BIT_TMM) {
++            measure();
++        }
++        break;
++    case REG_CONTROL1:
++        if (value & BIT_SW_RST) {
++            memset(regs, 0, sizeof(regs));
++            coil_sign = 1.0f;
++        } else {
++            regs[reg] = value;
++        }
++        break;
++    case REG_PRODUCT_ID:
++    case REG_STATUS:
++        break;
++    default:
++        if (reg > REG_CONTROL1 && reg < REG_PRODUCT_ID) {
++            regs[reg & 0x3f] = value;
++        }
++        break;
++    }
++}
++
++#endif  // AP_SIM_MMC5983_ENABLED
+diff --git a/libraries/SITL/SIM_MMC5983.h b/libraries/SITL/SIM_MMC5983.h
+new file mode 100644
+index 0000000000..7ffdf9c8c7
+--- /dev/null
++++ b/libraries/SITL/SIM_MMC5983.h
+@@ -0,0 +1,27 @@
++#pragma once
++
++#include "SIM_config.h"
++
++#if AP_SIM_MMC5983_ENABLED
++
++#include "SIM_SPIRegisterDevice.h"
++
++namespace SITL {
++
++// register-level MMC5983 on a simulated SPI bus, for AP_Compass_MMC5XX3 (16 bit output, SET/RESET method)
++class MMC5983 : public SPIRegisterDevice {
++protected:
++    uint8_t read_register(uint8_t reg) override;
++    void write_register(uint8_t reg, uint8_t value) override;
++
++private:
++    void measure();
++
++    uint8_t regs[64];
++    // sign of the bridge offset term for the last SET/RESET, see measure()
++    float coil_sign = 1.0f;
++};
++
++} // namespace SITL
++
++#endif  // AP_SIM_MMC5983_ENABLED
+diff --git a/libraries/SITL/SIM_SPI.cpp b/libraries/SITL/SIM_SPI.cpp
+index 13553fe863..d8e355884c 100644
+--- a/libraries/SITL/SIM_SPI.cpp
++++ b/libraries/SITL/SIM_SPI.cpp
+@@ -27,6 +27,7 @@
+ #include "SIM_JEDEC_MX25L3206E.h"
+ #include "SIM_ICM20602.h"
+ #include "SIM_LSM6DSV.h"
++#include "SIM_MMC5983.h"
+ 
+ #include "SIM_VNAVBridge.h"
+ 
+@@ -47,6 +48,9 @@ static ICM20602 icm20602;
+ #if AP_SIM_LSM6DSV_ENABLED
+ static LSM6DSV lsm6dsv;
+ #endif
++#if AP_SIM_MMC5983_ENABLED
++static MMC5983 mmc5983;
++#endif
+ 
+ struct spi_device_at_cs_pin {
+     uint8_t bus;
+@@ -66,6 +70,9 @@ struct spi_device_at_cs_pin {
+ #if AP_SIM_LSM6DSV_ENABLED
+     { 11, 2, lsm6dsv, "lsm6dsv" },  // Linux spidev1.2 on the Navigator, same chip select as the ICM-20602
+ #endif
++#if AP_SIM_MMC5983_ENABLED
++    { 11, 1, mmc5983, "mmc5983" },  // Linux spidev1.1 on the Navigator
++#endif
+ };
+ 
+ static bool device_present(const spi_device_at_cs_pin &dev)
+diff --git a/libraries/SITL/SIM_config.h b/libraries/SITL/SIM_config.h
+index aabd4e725d..40dc44cf96 100644
+--- a/libraries/SITL/SIM_config.h
++++ b/libraries/SITL/SIM_config.h
+@@ -288,6 +288,15 @@
+ #define AP_SIM_LSM6DSV_PROBE_ENABLED (AP_SIM_LSM6DSV_ENABLED && !AP_SIM_VNAV_BRIDGE_ENABLED)
+ #endif
+ 
++#ifndef AP_SIM_MMC5983_ENABLED
++#define AP_SIM_MMC5983_ENABLED AP_SIM_VNAV_BRIDGE_ENABLED
++#endif
++
++// with the bridge on, the bridge client is the only master of the MMC5983
++#ifndef AP_SIM_MMC5983_PROBE_ENABLED
++#define AP_SIM_MMC5983_PROBE_ENABLED (AP_SIM_MMC5983_ENABLED && !AP_SIM_VNAV_BRIDGE_ENABLED)
++#endif
++
+ #ifndef AP_SIM_MS5525_ENABLED
+ #define AP_SIM_MS5525_ENABLED (CONFIG_HAL_BOARD == HAL_BOARD_SITL)
+ #endif
+-- 
+2.56.1
+

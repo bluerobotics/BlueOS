@@ -1,0 +1,89 @@
+From b061422a5b49d529ebb4f9bd0eafa63b72c8cc6f Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Sat, 5 Dec 2026 00:41:09 -0300
+Subject: [PATCH 10/23] SITL: I2C: select the simulated chips with
+ SITL_VNAV_CHIPS
+
+Add a chip name to the I2C device table. With the vnav-bridge on, a
+device whose name is not in the comma-separated SITL_VNAV_CHIPS list does
+not answer. Two devices that share a bus address can be in the table if
+only one is listed.
+---
+ libraries/SITL/SIM_I2C.cpp | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+
+diff --git a/libraries/SITL/SIM_I2C.cpp b/libraries/SITL/SIM_I2C.cpp
+index baf9dfc9a1..0bc476cc86 100644
+--- a/libraries/SITL/SIM_I2C.cpp
++++ b/libraries/SITL/SIM_I2C.cpp
+@@ -22,6 +22,7 @@
+ #include <SITL/SITL.h>
+ 
+ #include "SIM_I2C.h"
++#include "SIM_VNAVBridge.h"
+ 
+ #include "SIM_Airspeed_DLVR.h"
+ #include "SIM_AS5600.h"
+@@ -149,6 +150,8 @@ struct i2c_device_at_address {
+     uint8_t bus;
+     uint8_t addr;
+     I2CDevice &device;
++    // vnav-bridge devices only answer when listed in SITL_VNAV_CHIPS
++    const char *chip;
+     // true once the autopilot has addressed this device; only active
+     // devices are updated, which saves simulating the many unused ones
+     bool active;
+@@ -234,6 +237,15 @@ struct i2c_device_at_address {
+ #endif  // AP_SIM_RF_LIGHTWARE_GRF_I2C_ENABLED
+ };
+ 
++static bool device_enabled(const i2c_device_at_address &d)
++{
++#if AP_SIM_VNAV_BRIDGE_ENABLED
++    return d.chip == nullptr || VNAVBridge::chip_listed(d.chip);
++#else
++    return true;
++#endif
++}
++
+ void I2C::init()
+ {
+     if (initialised) {
+@@ -242,6 +254,9 @@ void I2C::init()
+     initialised = true;
+ 
+     for (auto &i : i2c_devices) {
++        if (!device_enabled(i)) {
++            continue;
++        }
+         i.device.init();
+         i.active = i.device.update_from_power_on();
+     }
+@@ -255,8 +270,14 @@ void I2C::init()
+     // two devices at the same address on the same bus:
+     for (uint8_t i=0; i<ARRAY_SIZE(i2c_devices)-1; i++) {
+         const auto &dev_i = i2c_devices[i];
++        if (!device_enabled(dev_i)) {
++            continue;
++        }
+         for (uint8_t j=i+1; j<ARRAY_SIZE(i2c_devices); j++) {
+             const auto &dev_j = i2c_devices[j];
++            if (!device_enabled(dev_j)) {
++                continue;
++            }
+             if (dev_i.bus == dev_j.bus &&
+                 dev_i.addr == dev_j.addr) {
+                 AP_HAL::panic("Two devices at the same address on the same bus");
+@@ -290,6 +311,9 @@ int I2C::ioctl_rdwr(i2c_rdwr_ioctl_data *data)
+         if (dev_at_address.bus != bus) {
+             continue;
+         }
++        if (!device_enabled(dev_at_address)) {
++            continue;
++        }
+         // the physics thread updates the device from its next step
+         dev_at_address.active = true;
+         return dev_at_address.device.rdwr(data);
+-- 
+2.56.1
+

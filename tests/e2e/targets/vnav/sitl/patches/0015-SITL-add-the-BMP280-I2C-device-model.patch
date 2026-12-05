@@ -1,0 +1,270 @@
+From 5539a70e4d2005195f62377260b2d76cf01ff78f Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Fri, 4 Dec 2026 21:00:36 -0300
+Subject: [PATCH 15/23] SITL: add the BMP280 I2C device model
+
+Add a BMP280 barometer at I2C bus 11, address 0x76. The model turns the
+SITL pressure and temperature into raw values that the datasheet
+formulas, and AP_Baro_BMP280, compensate back. The model gave the same
+value on every read while the vehicle did not move, and
+AP_Baro_Backend::update_healthy_flag() marks a baro unhealthy when its
+pressure and temperature stay equal for BARO_DATA_CHANGE_TIMEOUT_MS (2 s
+in ArduSub 4.5.3, 20 s in 4.7.x). A real chip has ADC noise, so the
+model adds the SIM_BARO_RND noise that AP_Baro_SITL adds, taken from
+instance 0. The model is off unless AP_SIM_BMP280_ENABLED is 1.
+---
+ libraries/SITL/SIM_BMP280.cpp | 145 ++++++++++++++++++++++++++++++++++
+ libraries/SITL/SIM_BMP280.h   |  40 ++++++++++
+ libraries/SITL/SIM_I2C.cpp    |   7 ++
+ libraries/SITL/SIM_config.h   |   4 +
+ 4 files changed, 196 insertions(+)
+ create mode 100644 libraries/SITL/SIM_BMP280.cpp
+ create mode 100644 libraries/SITL/SIM_BMP280.h
+
+diff --git a/libraries/SITL/SIM_BMP280.cpp b/libraries/SITL/SIM_BMP280.cpp
+new file mode 100644
+index 0000000000..a59da0d0db
+--- /dev/null
++++ b/libraries/SITL/SIM_BMP280.cpp
+@@ -0,0 +1,145 @@
++#include "SIM_BMP280.h"
++
++#if AP_SIM_BMP280_ENABLED
++
++#include <AP_Baro/AP_Baro.h>
++#include <SITL/SITL.h>
++
++using namespace SITL;
++
++namespace {
++constexpr uint8_t REG_CALIB = 0x88;
++constexpr uint8_t REG_ID = 0xD0;
++constexpr uint8_t REG_RESET = 0xE0;
++constexpr uint8_t REG_STATUS = 0xF3;
++constexpr uint8_t REG_CTRL_MEAS = 0xF4;
++constexpr uint8_t REG_DATA = 0xF7;
++constexpr uint8_t BMP280_ID = 0x58;
++constexpr uint8_t RESET_VALUE = 0xB6;
++constexpr int32_t ADC_MAX = (1 << 20) - 1;
++}
++
++constexpr BMP280::Calib BMP280::calib;
++
++BMP280::BMP280()
++{
++    const uint16_t words[12] = { calib.t1, uint16_t(calib.t2), uint16_t(calib.t3), calib.p1, uint16_t(calib.p2),
++                                 uint16_t(calib.p3), uint16_t(calib.p4), uint16_t(calib.p5), uint16_t(calib.p6),
++                                 uint16_t(calib.p7), uint16_t(calib.p8), uint16_t(calib.p9) };
++    for (uint8_t i = 0; i < 12; i++) {
++        regs[REG_CALIB + 2 * i] = words[i] & 0xff;
++        regs[REG_CALIB + 2 * i + 1] = words[i] >> 8;
++    }
++    regs[REG_ID] = BMP280_ID;
++}
++
++int32_t BMP280::compensate_temperature(int32_t adc_t, int32_t &t_fine) const
++{
++    const int32_t var1 = (((adc_t >> 3) - (int32_t(calib.t1) << 1)) * int32_t(calib.t2)) >> 11;
++    const int32_t var2 = (((((adc_t >> 4) - int32_t(calib.t1)) * ((adc_t >> 4) - int32_t(calib.t1))) >> 12) *
++                          int32_t(calib.t3)) >> 14;
++    t_fine = var1 + var2;
++    return (t_fine * 5 + 128) >> 8;  // 0.01 degC
++}
++
++uint32_t BMP280::compensate_pressure(int32_t adc_p, int32_t t_fine) const
++{
++    int64_t var1 = int64_t(t_fine) - 128000;
++    int64_t var2 = var1 * var1 * calib.p6;
++    var2 += (var1 * calib.p5) << 17;
++    var2 += int64_t(calib.p4) << 35;
++    var1 = ((var1 * var1 * calib.p3) >> 8) + ((var1 * calib.p2) << 12);
++    var1 = ((int64_t(1) << 47) + var1) * calib.p1 >> 33;
++    if (var1 == 0) {
++        return 0;
++    }
++    int64_t p = 1048576 - adc_p;
++    p = (((p << 31) - var2) * 3125) / var1;
++    var1 = (int64_t(calib.p9) * (p >> 13) * (p >> 13)) >> 25;
++    var2 = (int64_t(calib.p8) * p) >> 19;
++    return ((p + var1 + var2) >> 8) + (int64_t(calib.p7) << 4);
++}
++
++// The compensation is monotonic in the raw value, so invert it with a bisection.
++void BMP280::fill_measurement()
++{
++    float pressure_pa, temp_k;
++    // SIM_BARO_RND noise like AP_Baro_SITL: the firmware marks a baro unhealthy when its data stays equal too long
++    const float alt = AP::sitl()->state.altitude + AP::sitl()->baro[0].noise * rand_float();
++    AP_Baro::get_pressure_temperature_for_alt_amsl(alt, pressure_pa, temp_k);
++    const int32_t want_t = (temp_k - C_TO_KELVIN(0)) * 100;
++    const uint32_t want_p = pressure_pa * 256;
++
++    int32_t lo = 0, hi = ADC_MAX, t_fine = 0;
++    while (lo < hi) {
++        const int32_t mid = (lo + hi) / 2;
++        if (compensate_temperature(mid, t_fine) < want_t) {
++            lo = mid + 1;
++        } else {
++            hi = mid;
++        }
++    }
++    const int32_t adc_t = lo;
++    compensate_temperature(adc_t, t_fine);
++
++    lo = 0;
++    hi = ADC_MAX;
++    while (lo < hi) {
++        const int32_t mid = (lo + hi) / 2;
++        if (compensate_pressure(mid, t_fine) > want_p) {  // pressure falls as the raw value rises
++            lo = mid + 1;
++        } else {
++            hi = mid;
++        }
++    }
++    const int32_t adc_p = lo;
++
++    data[0] = adc_p >> 12;
++    data[1] = adc_p >> 4;
++    data[2] = (adc_p & 0xf) << 4;
++    data[3] = adc_t >> 12;
++    data[4] = adc_t >> 4;
++    data[5] = (adc_t & 0xf) << 4;
++}
++
++uint8_t BMP280::read_reg(uint8_t reg)
++{
++    if (reg >= REG_DATA && reg < REG_DATA + sizeof(data)) {
++        if (reg == REG_DATA) {
++            if ((regs[REG_CTRL_MEAS] & 3) == 0) {
++                // sleep mode: the data registers keep their reset value 0x80000
++                memset(data, 0, sizeof(data));
++                data[0] = data[3] = 0x80;
++            } else {
++                fill_measurement();
++            }
++        }
++        return data[reg - REG_DATA];
++    }
++    if (reg == REG_STATUS) {
++        return 0;  // not measuring, NVM copy done
++    }
++    return regs[reg];
++}
++
++void BMP280::write_reg(uint8_t reg, uint8_t value)
++{
++    switch (reg) {
++    case REG_RESET:
++        if (value == RESET_VALUE) {
++            regs[REG_CTRL_MEAS] = 0;
++            regs[0xF5] = 0;
++        }
++        break;
++    case REG_ID:
++    case REG_STATUS:
++        break;
++    default:
++        if (reg < REG_CALIB || reg >= REG_CALIB + 24) {
++            regs[reg] = value;
++        }
++        break;
++    }
++}
++
++#endif  // AP_SIM_BMP280_ENABLED
+diff --git a/libraries/SITL/SIM_BMP280.h b/libraries/SITL/SIM_BMP280.h
+new file mode 100644
+index 0000000000..53dc73afb4
+--- /dev/null
++++ b/libraries/SITL/SIM_BMP280.h
+@@ -0,0 +1,40 @@
++#pragma once
++
++#include "SIM_config.h"
++
++#if AP_SIM_BMP280_ENABLED
++
++#include "SIM_I2CRegisterRAM.h"
++
++namespace SITL {
++
++// Bosch BMP280, register layout and compensation formulas from the datasheet (also used by AP_Baro_BMP280)
++class BMP280 : public I2CRegisterRAM {
++public:
++    BMP280();
++
++protected:
++    uint8_t read_reg(uint8_t reg) override;
++    void write_reg(uint8_t reg, uint8_t value) override;
++
++private:
++    struct Calib {
++        uint16_t t1;
++        int16_t t2, t3;
++        uint16_t p1;
++        int16_t p2, p3, p4, p5, p6, p7, p8, p9;
++    };
++
++    // the example values from the datasheet
++    static constexpr Calib calib { 27504, 26435, -1000, 36477, -10685, 3024, 2855, 140, -7, 15500, -14600, 6000 };
++
++    int32_t compensate_temperature(int32_t adc_t, int32_t &t_fine) const;
++    uint32_t compensate_pressure(int32_t adc_p, int32_t t_fine) const;  // Q24.8 Pa
++    void fill_measurement();
++
++    uint8_t data[6];
++};
++
++} // namespace SITL
++
++#endif  // AP_SIM_BMP280_ENABLED
+diff --git a/libraries/SITL/SIM_I2C.cpp b/libraries/SITL/SIM_I2C.cpp
+index 0bc476cc86..a25c98e04a 100644
+--- a/libraries/SITL/SIM_I2C.cpp
++++ b/libraries/SITL/SIM_I2C.cpp
+@@ -29,6 +29,7 @@
+ #include "SIM_BattMonitor_SMBus_Generic.h"
+ #include "SIM_BattMonitor_SMBus_Maxell.h"
+ #include "SIM_BattMonitor_SMBus_Rotoye.h"
++#include "SIM_BMP280.h"
+ #include "SIM_ICM40609.h"
+ #include "SIM_INA3221.h"
+ #include "SIM_IS31FL3195.h"
+@@ -102,6 +103,9 @@ static MCP9600 mcp9600;
+ #if AP_SIM_ICM40609_ENABLED
+ static ICM40609 icm40609;
+ #endif
++#if AP_SIM_BMP280_ENABLED
++static BMP280 bmp280;
++#endif
+ #if AP_SIM_MS5525_ENABLED
+ static MS5525 ms5525;
+ #endif
+@@ -156,6 +160,9 @@ struct i2c_device_at_address {
+     // devices are updated, which saves simulating the many unused ones
+     bool active;
+ } i2c_devices[] {
++#if AP_SIM_BMP280_ENABLED
++    { 11, 0x76, bmp280, "bmp280" },  // Linux i2c-1 on the Navigator
++#endif
+ #if AP_SIM_TERARANGERI2C_ENABLED
+     { 0, 0x31, terarangeri2c },   // RNGFNDx_TYPE = 14, RNGFNDx_ADDR = 49
+ #endif  // AP_SIM_TERARANGERI2C_ENABLED
+diff --git a/libraries/SITL/SIM_config.h b/libraries/SITL/SIM_config.h
+index 214d8d09b0..b3a3e4536e 100644
+--- a/libraries/SITL/SIM_config.h
++++ b/libraries/SITL/SIM_config.h
+@@ -270,6 +270,10 @@
+ #define AP_SIM_ICM40609_ENABLED (CONFIG_HAL_BOARD == HAL_BOARD_SITL)
+ #endif
+ 
++#ifndef AP_SIM_BMP280_ENABLED
++#define AP_SIM_BMP280_ENABLED AP_SIM_VNAV_BRIDGE_ENABLED
++#endif
++
+ // vnav-bridge: forward Linux I2C/SPI transfers from a TCP client to the simulated buses
+ #ifndef AP_SIM_VNAV_BRIDGE_ENABLED
+ #define AP_SIM_VNAV_BRIDGE_ENABLED 0
+-- 
+2.56.1
+

@@ -1,0 +1,204 @@
+From 2a812d083bbf37e4c1a64be6f8f479e60bf94021 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Sat, 5 Dec 2026 00:45:14 -0300
+Subject: [PATCH 22/23] SITL: add the MS5837 I2C device model
+
+Model the MS5837-30BA (Bar30) at I2C bus 16, address 0x76, on top of the
+MS5XXX model. Pressure and temperature come from the SITL depth with the
+same underwater atmosphere that AP_Baro_SITL uses in ArduSub. The model
+adds the SIM_BARO_RND noise that AP_Baro_SITL adds, taken from instance
+0, so the pressure changes on every read and
+AP_Baro_Backend::update_healthy_flag() does not mark the baro unhealthy.
+---
+ libraries/SITL/SIM_I2C.cpp    |  7 +++
+ libraries/SITL/SIM_MS5837.cpp | 84 +++++++++++++++++++++++++++++++++++
+ libraries/SITL/SIM_MS5837.h   | 38 ++++++++++++++++
+ libraries/SITL/SIM_config.h   |  4 ++
+ 4 files changed, 133 insertions(+)
+ create mode 100644 libraries/SITL/SIM_MS5837.cpp
+ create mode 100644 libraries/SITL/SIM_MS5837.h
+
+diff --git a/libraries/SITL/SIM_I2C.cpp b/libraries/SITL/SIM_I2C.cpp
+index da3ad5c83a..29a88ad377 100644
+--- a/libraries/SITL/SIM_I2C.cpp
++++ b/libraries/SITL/SIM_I2C.cpp
+@@ -45,6 +45,7 @@
+ #include "SIM_MaxSonarI2CXL.h"
+ #include "SIM_MS5525.h"
+ #include "SIM_MS5611.h"
++#include "SIM_MS5837.h"
+ #include "SIM_PCA9685.h"
+ #include "SIM_QMC5883L.h"
+ #include "SIM_RF_Benewake_TFMiniPlus.h"
+@@ -132,6 +133,9 @@ static MS5525 ms5525;
+ #if AP_SIM_MS5611_ENABLED
+ static MS5611 ms5611;
+ #endif
++#if AP_SIM_MS5837_ENABLED
++static MS5837 ms5837;
++#endif
+ #if AP_SIM_LP5562_ENABLED
+ static LP5562 lp5562;
+ #endif
+@@ -198,6 +202,9 @@ struct i2c_device_at_address {
+ #if AP_SIM_PCA9685_ENABLED
+     { 14, 0x40, pca9685, "pca9685" },  // Linux i2c-4 on the Navigator
+ #endif
++#if AP_SIM_MS5837_ENABLED
++    { 16, 0x76, ms5837, "ms5837" },  // Linux i2c-6 on the Navigator
++#endif
+ #if AP_SIM_TERARANGERI2C_ENABLED
+     { 0, 0x31, terarangeri2c },   // RNGFNDx_TYPE = 14, RNGFNDx_ADDR = 49
+ #endif  // AP_SIM_TERARANGERI2C_ENABLED
+diff --git a/libraries/SITL/SIM_MS5837.cpp b/libraries/SITL/SIM_MS5837.cpp
+new file mode 100644
+index 0000000000..126c45ebfe
+--- /dev/null
++++ b/libraries/SITL/SIM_MS5837.cpp
+@@ -0,0 +1,84 @@
++#include "SIM_MS5837.h"
++
++#if AP_SIM_MS5837_ENABLED
++
++#include <AP_Baro/AP_Baro.h>
++#include <AP_Math/crc.h>
++#include <SITL/SITL.h>
++
++using namespace SITL;
++
++namespace {
++// the example values from the datasheet
++constexpr uint16_t C1 = 34982, C2 = 36352, C3 = 20328, C4 = 22354, C5 = 26646, C6 = 26146;
++}
++
++MS5837::MS5837() :
++    prom { 0, C1, C2, C3, C4, C5, C6, 0 }
++{
++    // the driver checks the CRC in the top nibble of word 0, calculated with that nibble and word 7 at zero
++    prom[0] |= crc_crc4(prom) << 12;
++}
++
++// temperature in 0.01 degC, offset and sensitivity, with the second order compensation
++MS5837::Terms MS5837::terms(double dT) const
++{
++    double temp = 2000 + dT * C6 / 8388608;
++    double off = double(C2) * 65536 + double(C4) * dT / 128;
++    double sens = double(C1) * 32768 + double(C3) * dT / 256;
++    const double aux = sq(temp - 2000);
++    double t2, off2, sens2 = 0;
++    if (temp < 2000) {
++        t2 = 3 * sq(dT) / 8589934592.0;
++        off2 = 3 * aux / 2;
++        sens2 = 5 * aux / 8;
++        if (temp < -1500) {
++            off2 += 7 * sq(temp + 1500);
++            sens2 += 4 * sq(temp + 1500);
++        }
++    } else {
++        t2 = 2 * sq(dT) / 137438953472.0;
++        off2 = aux / 16;
++    }
++    return { temp - t2, off - off2, sens - sens2 };
++}
++
++void MS5837::convert_forward(int32_t D1, int32_t D2, float &P_Pa, float &Temp_C)
++{
++    const Terms t = terms(double(D2) - C5 * 256.0);
++    P_Pa = (D1 * t.sens / 2097152 - t.off) / 8192 * 10;  // the driver reports 0.1 mbar steps
++    Temp_C = t.temp * 0.01;
++}
++
++// The second order term depends on dT, so iterate dT until the compensated temperature matches.
++void MS5837::convert(float P_Pa, float Temp_C, uint32_t &D1, uint32_t &D2)
++{
++    double dT = (Temp_C * 100 - 2000) * 8388608 / C6;
++    for (uint8_t i = 0; i < 3; i++) {
++        dT -= (terms(dT).temp - Temp_C * 100) * 8388608 / C6;
++    }
++    const Terms t = terms(dT);
++    D1 = (P_Pa / 10 * 8192 + t.off) * 2097152 / t.sens;
++    D2 = dT + C5 * 256.0;
++}
++
++void MS5837::check_conversion_accuracy(float P_Pa, float Temp_C, uint32_t D1, uint32_t D2)
++{
++    float f_P_Pa, f_Temp_C;
++    convert_forward(D1, D2, f_P_Pa, f_Temp_C);
++    if (fabs(f_P_Pa - P_Pa) > 20 || fabs(f_Temp_C - Temp_C) > 0.05) {
++        AP_HAL::panic("Invalid MS5837 conversion");
++    }
++}
++
++void MS5837::get_pressure_temperature_readings(float &P_Pa, float &Temp_C)
++{
++    float rho, delta, theta;
++    // SIM_BARO_RND noise like AP_Baro_SITL: the firmware marks a baro unhealthy when its data stays equal too long
++    const float alt = AP::sitl()->state.altitude + AP::sitl()->baro[0].noise * rand_float();
++    AP_Baro::SimpleUnderWaterAtmosphere(-alt * 0.001f, rho, delta, theta);
++    P_Pa = SSL_AIR_PRESSURE * delta;
++    Temp_C = KELVIN_TO_C(SSL_AIR_TEMPERATURE * theta);
++}
++
++#endif  // AP_SIM_MS5837_ENABLED
+diff --git a/libraries/SITL/SIM_MS5837.h b/libraries/SITL/SIM_MS5837.h
+new file mode 100644
+index 0000000000..c00a165e00
+--- /dev/null
++++ b/libraries/SITL/SIM_MS5837.h
+@@ -0,0 +1,38 @@
++#pragma once
++
++#include "SIM_config.h"
++
++#if AP_SIM_MS5837_ENABLED
++
++#include "SIM_MS5XXX.h"
++
++namespace SITL {
++
++// TE MS5837-30BA (Blue Robotics Bar30). Commands and PROM as the MS5611 model, compensation as in
++// AP_Baro_MS5837::_calculate_5837_30ba. Pressure and temperature follow the SITL depth like AP_Baro_SITL does in
++// ArduSub, so the SITL home altitude must be 0 for a sensible depth.
++class MS5837 : public MS5XXX {
++public:
++    MS5837();
++
++protected:
++    void get_pressure_temperature_readings(float &P_Pa, float &Temp_C) override;
++    void convert(float P_Pa, float Temp_C, uint32_t &D1, uint32_t &D2) override;
++    void convert_forward(int32_t D1, int32_t D2, float &P_Pa, float &Temp_C) override;
++    void check_conversion_accuracy(float P_Pa, float Temp_C, uint32_t D1, uint32_t D2) override;
++    void load_prom(uint16_t *_loaded_prom, uint8_t len) const override {
++        memcpy(_loaded_prom, prom, len);
++    }
++
++private:
++    struct Terms {
++        double temp, off, sens;
++    };
++    Terms terms(double dT) const;
++
++    uint16_t prom[8];
++};
++
++} // namespace SITL
++
++#endif  // AP_SIM_MS5837_ENABLED
+diff --git a/libraries/SITL/SIM_config.h b/libraries/SITL/SIM_config.h
+index 16722e1209..750a771ee2 100644
+--- a/libraries/SITL/SIM_config.h
++++ b/libraries/SITL/SIM_config.h
+@@ -325,6 +325,10 @@
+ #define AP_SIM_ADS1115_ENABLED AP_SIM_VNAV_BRIDGE_ENABLED
+ #endif
+ 
++#ifndef AP_SIM_MS5837_ENABLED
++#define AP_SIM_MS5837_ENABLED AP_SIM_VNAV_BRIDGE_ENABLED
++#endif
++
+ #ifndef AP_SIM_MS5525_ENABLED
+ #define AP_SIM_MS5525_ENABLED (CONFIG_HAL_BOARD == HAL_BOARD_SITL)
+ #endif
+-- 
+2.56.1
+

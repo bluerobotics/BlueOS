@@ -13,12 +13,13 @@ CONFIG_DIR = "/root/.config/blueos"
 logger = logging.getLogger(__name__)
 
 
-def startup_json(run_dir: Path) -> Path:
+def startup_json(run_dir: Path, binds: dict[str, dict[str, str]] | None = None) -> Path:
     config = json.loads(STARTUP_JSON.read_text())
     image, separator, tag = CORE.rpartition(":")
     if not separator or "/" in tag:
         raise ValueError(f"E2E_CORE_IMAGE '{CORE}' needs an explicit tag, like name:tag")
     config["core"]["image"], config["core"]["tag"] = image, tag
+    config["core"]["binds"].update(binds or {})
     path = run_dir / "startup.json"
     path.write_text(json.dumps(config, indent=4))
     return path
@@ -63,6 +64,14 @@ def start_blueos(ssh: Ssh, run_dir: Path) -> None:
     logger.debug("starting bootstrap")
     ssh.put(startup_json(run_dir), f"{CONFIG_DIR}/bootstrap/startup.json")
     run_bootstrap(ssh.run)
+
+
+def start_bootstrap(
+    shell: Callable[[str], object], run_dir: Path, binds: dict[str, dict[str, str]] | None = None
+) -> None:
+    shell(f"sudo mkdir -p {CONFIG_DIR}/bootstrap /var/logs/blueos")
+    shell(f"sudo install {startup_json(run_dir, binds)} {CONFIG_DIR}/bootstrap/startup.json")
+    run_bootstrap(shell)
 
 
 def run_bootstrap(run: Callable[[str], object]) -> None:

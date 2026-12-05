@@ -1,0 +1,357 @@
+From b097b80686ad09e6f538fff5006249335066d336 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Fri, 4 Dec 2026 20:32:03 -0300
+Subject: [PATCH 11/23] SITL: add the ICM20602 SPI device model
+
+Add a register-level ICM-20602 for the Invensense v1 driver. It answers
+WHO_AM_I, keeps the config registers, and fills a FIFO with accel, temp
+and gyro frames at the configured rate from the SITL aircraft state.
+The Navigator hwdef mounts the chip with ROTATION_ROLL_180_YAW_270 and
+the driver applies that rotation to the data it reads, so the model
+applies the inverse rotation to the body frame accel and gyro before the
+data goes into the FIFO. The model is off unless AP_SIM_ICM20602_ENABLED
+is 1.
+---
+ libraries/SITL/SIM_ICM20602.cpp | 236 ++++++++++++++++++++++++++++++++
+ libraries/SITL/SIM_ICM20602.h   |  37 +++++
+ libraries/SITL/SIM_SPI.cpp      |   7 +
+ libraries/SITL/SIM_config.h     |   4 +
+ 4 files changed, 284 insertions(+)
+ create mode 100644 libraries/SITL/SIM_ICM20602.cpp
+ create mode 100644 libraries/SITL/SIM_ICM20602.h
+
+diff --git a/libraries/SITL/SIM_ICM20602.cpp b/libraries/SITL/SIM_ICM20602.cpp
+new file mode 100644
+index 0000000000..60457892c0
+--- /dev/null
++++ b/libraries/SITL/SIM_ICM20602.cpp
+@@ -0,0 +1,236 @@
++#include "SIM_ICM20602.h"
++
++#if AP_SIM_ICM20602_ENABLED
++
++#include <AP_HAL/AP_HAL.h>
++#include <AP_Math/AP_Math.h>
++#include <SITL/SITL.h>
++
++using namespace SITL;
++
++// register numbers and bits are the ones the driver uses, see AP_InertialSensor_Invensense_registers.h
++namespace {
++constexpr uint8_t REG_SMPLRT_DIV   = 0x19;
++constexpr uint8_t REG_CONFIG       = 0x1A;
++constexpr uint8_t REG_GYRO_CONFIG  = 0x1B;
++constexpr uint8_t REG_ACCEL_CONFIG = 0x1C;
++constexpr uint8_t REG_FIFO_EN      = 0x23;
++constexpr uint8_t REG_INT_STATUS   = 0x3A;
++constexpr uint8_t REG_TEMP_OUT_H   = 0x41;
++constexpr uint8_t REG_USER_CTRL    = 0x6A;
++constexpr uint8_t REG_PWR_MGMT_1   = 0x6B;
++constexpr uint8_t REG_FIFO_COUNTH  = 0x72;
++constexpr uint8_t REG_FIFO_COUNTL  = 0x73;
++constexpr uint8_t REG_FIFO_R_W     = 0x74;
++constexpr uint8_t REG_WHO_AM_I     = 0x75;
++
++constexpr uint8_t WHO_AM_I_ICM20602 = 0x12;
++constexpr uint8_t PWR_MGMT_1_RESET_VALUE = 0x41;  // sleep bit set after reset
++constexpr uint8_t BIT_DEVICE_RESET = 0x80;
++constexpr uint8_t BIT_FIFO_RESET = 0x04;
++constexpr uint8_t BIT_SIG_COND_RESET = 0x01;
++constexpr uint8_t BIT_FIFO_EN = 0x40;
++constexpr uint8_t BIT_RAW_RDY_INT = 0x01;
++
++constexpr float TEMP_C = 30.0f;  // ICM-20602 datasheet: T = raw/326.8 + 25
++}
++
++void ICM20602::reset()
++{
++    memset(regs, 0, sizeof(regs));
++    regs[REG_PWR_MGMT_1] = PWR_MGMT_1_RESET_VALUE;
++    fifo_reset();
++}
++
++void ICM20602::fifo_reset()
++{
++    fifo_len = 0;
++    last_sample_us = AP_HAL::micros64();
++}
++
++uint16_t ICM20602::sample_rate_hz() const
++{
++    const uint8_t dlpf_cfg = regs[REG_CONFIG] & 7;
++    const bool fchoice_b = (regs[REG_GYRO_CONFIG] & 3) != 0;
++    if (fchoice_b || dlpf_cfg == 0 || dlpf_cfg == 7) {
++        return 8000;
++    }
++    return 1000 / (1 + regs[REG_SMPLRT_DIV]);
++}
++
++uint8_t ICM20602::frame_size() const
++{
++    // one 16-bit word per enabled source: temp, gyro x/y/z, accel
++    return 2 * (__builtin_popcount(regs[REG_FIFO_EN] & 0x80) + __builtin_popcount(regs[REG_FIFO_EN] & 0x70) +
++                (3 * __builtin_popcount(regs[REG_FIFO_EN] & 0x08)));
++}
++
++static void put_be16(uint8_t *p, float v, float scale)
++{
++    const int16_t i = constrain_float(roundf(v * scale), INT16_MIN, INT16_MAX);
++    p[0] = i >> 8;
++    p[1] = i & 0xff;
++}
++
++void ICM20602::fill_fifo()
++{
++    const uint64_t now = AP_HAL::micros64();
++    const uint8_t fsize = frame_size();
++    if (!(regs[REG_USER_CTRL] & BIT_FIFO_EN) || fsize == 0) {
++        last_sample_us = now;
++        return;
++    }
++    const uint32_t period_us = 1000000UL / sample_rate_hz();
++    uint32_t n = (now - last_sample_us) / period_us;
++    if (n == 0) {
++        return;
++    }
++    last_sample_us += n * period_us;
++    // a long stall would only overflow the FIFO anyway
++    n = MIN(n, uint32_t(fifo_capacity / fsize + 1));
++
++    const auto &state = AP::sitl()->state;
++    const float accel_lsb_per_ms2 = (16384.0f / (1 << ((regs[REG_ACCEL_CONFIG] >> 3) & 3))) / GRAVITY_MSS;
++    // datasheet sensitivities, which are what the driver divides by (16.4 LSB/dps at 2000 dps)
++    static const float gyro_lsb_per_dps[4] = { 131.0f, 65.5f, 32.8f, 16.4f };
++    const float gyro_lsb_per_rads = gyro_lsb_per_dps[(regs[REG_GYRO_CONFIG] >> 3) & 3] / radians(1);
++    // The Navigator hwdef mounts the chip with this rotation: the driver applies it to the sensor frame data, so
++    // give it the body frame data with the inverse applied.
++    Vector3f body_accel(state.xAccel, state.yAccel, state.zAccel);
++    Vector3f body_gyro(radians(state.rollRate), radians(state.pitchRate), radians(state.yawRate));
++    body_accel.rotate_inverse(ROTATION_ROLL_180_YAW_270);
++    body_gyro.rotate_inverse(ROTATION_ROLL_180_YAW_270);
++    // The driver reads (raw1, raw0, -raw2) as (x, y, z) for both sensors, so store them that way round.
++    const float accel[3] = { body_accel.y, body_accel.x, -body_accel.z };
++    const float gyro[3] = { body_gyro.y, body_gyro.x, -body_gyro.z };
++    const float raw_temp = (TEMP_C - 25.0f) * 326.8f;
++    const uint8_t fifo_en = regs[REG_FIFO_EN];
++
++    for (uint32_t i = 0; i < n; i++) {
++        if (fifo_len + fsize > fifo_capacity) {
++            return;  // FIFO_MODE_STOP: drop new samples when full
++        }
++        uint8_t *p = &fifo[fifo_len];
++        if (fifo_en & 0x08) {
++            for (uint8_t a = 0; a < 3; a++, p += 2) {
++                put_be16(p, accel[a], accel_lsb_per_ms2);
++            }
++        }
++        if (fifo_en & 0x80) {
++            put_be16(p, raw_temp, 1.0f);
++            p += 2;
++        }
++        for (uint8_t g = 0; g < 3; g++) {
++            if (fifo_en & (0x40 >> g)) {
++                put_be16(p, gyro[g], gyro_lsb_per_rads);
++                p += 2;
++            }
++        }
++        fifo_len += fsize;
++    }
++}
++
++uint8_t ICM20602::read_register(uint8_t reg)
++{
++    switch (reg) {
++    case REG_WHO_AM_I:
++        return WHO_AM_I_ICM20602;
++    case REG_INT_STATUS:
++        return BIT_RAW_RDY_INT;
++    case REG_TEMP_OUT_H:
++    case REG_TEMP_OUT_H + 1: {
++        const int16_t t = (TEMP_C - 25.0f) * 326.8f;
++        return reg == REG_TEMP_OUT_H ? t >> 8 : t & 0xff;
++    }
++    case REG_FIFO_COUNTH:
++        return fifo_len >> 8;
++    case REG_FIFO_COUNTL:
++        return fifo_len & 0xff;
++    case REG_FIFO_R_W: {
++        if (fifo_len == 0) {
++            return 0xff;
++        }
++        const uint8_t v = fifo[0];
++        fifo_len--;
++        memmove(fifo, fifo + 1, fifo_len);
++        return v;
++    }
++    default:
++        return regs[reg & 0x7f];
++    }
++}
++
++void ICM20602::write_register(uint8_t reg, uint8_t value)
++{
++    switch (reg) {
++    case REG_PWR_MGMT_1:
++        if (value & BIT_DEVICE_RESET) {
++            reset();
++        } else {
++            regs[reg] = value;
++        }
++        break;
++    case REG_USER_CTRL:
++        if (value & (BIT_FIFO_RESET | BIT_SIG_COND_RESET)) {
++            fifo_reset();
++        }
++        regs[reg] = value & ~(BIT_FIFO_RESET | BIT_SIG_COND_RESET);
++        break;
++    case REG_WHO_AM_I:
++    case REG_INT_STATUS:
++    case REG_FIFO_COUNTH:
++    case REG_FIFO_COUNTL:
++    case REG_FIFO_R_W:
++        break;
++    default:
++        regs[reg & 0x7f] = value;
++        break;
++    }
++}
++
++int ICM20602::rdwr(uint8_t count, SPI::spi_ioc_transfer *&data)
++{
++    if (!initialised) {
++        reset();
++        initialised = true;
++    }
++    const uint8_t *tx = (const uint8_t *)data[0].tx_buf;
++    if (tx == nullptr || data[0].len < 1) {
++        return -1;
++    }
++    fill_fifo();
++
++    uint8_t reg = tx[0] & 0x7f;
++    if ((tx[0] & 0x80) && count == 1 && data[0].rx_buf != 0) {
++        // full duplex read, as spidev sends it: the first rx byte is clocked out with the register number
++        uint8_t *rx = (uint8_t *)data[0].rx_buf;
++        rx[0] = 0;
++        for (uint32_t i = 1; i < data[0].len; i++) {
++            rx[i] = read_register(reg);
++            if (reg != REG_FIFO_R_W) {
++                reg++;
++            }
++        }
++        return data[0].len;
++    }
++    if (tx[0] & 0x80) {
++        if (count != 2 || data[1].rx_buf == 0) {
++            return -1;
++        }
++        uint8_t *rx = (uint8_t *)data[1].rx_buf;
++        for (uint32_t i = 0; i < data[1].len; i++) {
++            rx[i] = read_register(reg);
++            if (reg != REG_FIFO_R_W) {
++                reg++;
++            }
++        }
++        return data[1].len;
++    }
++    for (uint32_t i = 1; i < data[0].len; i++) {
++        write_register(reg, tx[i]);
++        reg++;
++    }
++    return data[0].len;
++}
++
++#endif  // AP_SIM_ICM20602_ENABLED
+diff --git a/libraries/SITL/SIM_ICM20602.h b/libraries/SITL/SIM_ICM20602.h
+new file mode 100644
+index 0000000000..4b7cda0e60
+--- /dev/null
++++ b/libraries/SITL/SIM_ICM20602.h
+@@ -0,0 +1,37 @@
++#pragma once
++
++#include "SIM_config.h"
++
++#if AP_SIM_ICM20602_ENABLED
++
++#include "SIM_SPIDevice.h"
++
++namespace SITL {
++
++// register-level ICM-20602 on a simulated SPI bus, for AP_InertialSensor_Invensense.
++// All calls come from the bus thread holding the SPI bus semaphore, so there is no lock here.
++class ICM20602 : public SPIDevice {
++public:
++    int rdwr(uint8_t count, SPI::spi_ioc_transfer *&data) override;
++
++private:
++    static constexpr uint16_t fifo_capacity = 1008;  // 1 kB FIFO, rounded down to whole 14-byte frames
++
++    uint8_t read_register(uint8_t reg);
++    void write_register(uint8_t reg, uint8_t value);
++    void reset();
++    void fifo_reset();
++    void fill_fifo();
++    uint16_t sample_rate_hz() const;
++    uint8_t frame_size() const;
++
++    uint8_t regs[128];
++    uint8_t fifo[fifo_capacity];
++    uint16_t fifo_len;
++    uint64_t last_sample_us;
++    bool initialised;
++};
++
++} // namespace SITL
++
++#endif  // AP_SIM_ICM20602_ENABLED
+diff --git a/libraries/SITL/SIM_SPI.cpp b/libraries/SITL/SIM_SPI.cpp
+index a31b511f51..4729bb97e7 100644
+--- a/libraries/SITL/SIM_SPI.cpp
++++ b/libraries/SITL/SIM_SPI.cpp
+@@ -25,6 +25,7 @@
+ 
+ #include "SIM_RAMTRON_FM25V02.h"
+ #include "SIM_JEDEC_MX25L3206E.h"
++#include "SIM_ICM20602.h"
+ 
+ #include "SIM_VNAVBridge.h"
+ 
+@@ -39,6 +40,9 @@ static RAMTRON_FM25V02 ramtron_FM25V02;  // 32kB 2-byte-addressing
+ #if AP_SIM_JEDEC_MX25L3206E_ENABLED
+ static JEDEC_MX25L3206E jedec_MX25L3206E;
+ #endif
++#if AP_SIM_ICM20602_ENABLED
++static ICM20602 icm20602;
++#endif
+ 
+ struct spi_device_at_cs_pin {
+     uint8_t bus;
+@@ -52,6 +56,9 @@ struct spi_device_at_cs_pin {
+ #if AP_SIM_JEDEC_MX25L3206E_ENABLED
+     { 1, 0, jedec_MX25L3206E, nullptr },
+ #endif
++#if AP_SIM_ICM20602_ENABLED
++    { 11, 2, icm20602, "icm20602" },  // Linux spidev1.2 on the Navigator
++#endif
+ };
+ 
+ static bool device_present(const spi_device_at_cs_pin &dev)
+diff --git a/libraries/SITL/SIM_config.h b/libraries/SITL/SIM_config.h
+index aa188d49b4..2544e8085b 100644
+--- a/libraries/SITL/SIM_config.h
++++ b/libraries/SITL/SIM_config.h
+@@ -275,6 +275,10 @@
+ #define AP_SIM_VNAV_BRIDGE_ENABLED 0
+ #endif
+ 
++#ifndef AP_SIM_ICM20602_ENABLED
++#define AP_SIM_ICM20602_ENABLED AP_SIM_VNAV_BRIDGE_ENABLED
++#endif
++
+ #ifndef AP_SIM_MS5525_ENABLED
+ #define AP_SIM_MS5525_ENABLED (CONFIG_HAL_BOARD == HAL_BOARD_SITL)
+ #endif
+-- 
+2.56.1
+

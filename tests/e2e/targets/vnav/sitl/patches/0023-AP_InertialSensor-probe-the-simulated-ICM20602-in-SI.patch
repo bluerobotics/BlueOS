@@ -1,0 +1,61 @@
+From 587447fbb902ffc48bf94d6ae1440e67ff2cc072 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Fri, 4 Dec 2026 20:32:03 -0300
+Subject: [PATCH 23/23] AP_InertialSensor: probe the simulated ICM20602 in SITL
+
+When AP_SIM_ICM20602_PROBE_ENABLED is 1, probe the simulated ICM-20602
+as an extra IMU after the default SITL IMUs. The probe uses
+ROTATION_ROLL_180_YAW_270, the rotation of the Navigator hwdef, because
+the model applies the inverse of it. With the bridge on the probe is off:
+the bridge client is the only master of the chip.
+---
+ libraries/AP_HAL_SITL/SPIDevice.cpp               | 1 +
+ libraries/AP_InertialSensor/AP_InertialSensor.cpp | 3 +++
+ libraries/SITL/SIM_config.h                       | 5 +++++
+ 3 files changed, 9 insertions(+)
+
+diff --git a/libraries/AP_HAL_SITL/SPIDevice.cpp b/libraries/AP_HAL_SITL/SPIDevice.cpp
+index d1aff60d26..e6bf389d93 100644
+--- a/libraries/AP_HAL_SITL/SPIDevice.cpp
++++ b/libraries/AP_HAL_SITL/SPIDevice.cpp
+@@ -112,6 +112,7 @@ SPIDeviceManager::SPIDeviceManager()
+ SPIDesc SPIDeviceManager::device_table[] = {
+     { "ramtron", 0, 0 },
+     { "dataflash", 1, 0},
++    { "icm20602", 11, 2},
+     { "lsm6dsv", 11, 2},
+     { "mmc5983", 11, 1},
+     { "led", 10, 0},
+diff --git a/libraries/AP_InertialSensor/AP_InertialSensor.cpp b/libraries/AP_InertialSensor/AP_InertialSensor.cpp
+index ae73f0f07e..af722b57c4 100644
+--- a/libraries/AP_InertialSensor/AP_InertialSensor.cpp
++++ b/libraries/AP_InertialSensor/AP_InertialSensor.cpp
+@@ -1224,6 +1224,9 @@ AP_InertialSensor::detect_backends(void)
+     for (uint8_t i=0; i<AP::sitl()->imu_count; i++) {
+         ADD_BACKEND(AP_InertialSensor_SITL::detect(*this, i==1?INS_SITL_SENSOR_B:INS_SITL_SENSOR_A));
+     }
++#if AP_SIM_ICM20602_PROBE_ENABLED
++    ADD_BACKEND(AP_InertialSensor_Invensense::probe(*this, hal.spi->get_device("icm20602"), ROTATION_ROLL_180_YAW_270));
++#endif
+ #if AP_SIM_LSM6DSV_PROBE_ENABLED
+     ADD_BACKEND(AP_InertialSensor_LSM6DSV::probe(*this, hal.spi->get_device("lsm6dsv"), ROTATION_YAW_270));
+ #endif
+diff --git a/libraries/SITL/SIM_config.h b/libraries/SITL/SIM_config.h
+index 750a771ee2..9e419d1486 100644
+--- a/libraries/SITL/SIM_config.h
++++ b/libraries/SITL/SIM_config.h
+@@ -287,6 +287,11 @@
+ #define AP_SIM_ICM20602_ENABLED AP_SIM_VNAV_BRIDGE_ENABLED
+ #endif
+ 
++// with the bridge on, the bridge client is the only master of the ICM-20602
++#ifndef AP_SIM_ICM20602_PROBE_ENABLED
++#define AP_SIM_ICM20602_PROBE_ENABLED (AP_SIM_ICM20602_ENABLED && !AP_SIM_VNAV_BRIDGE_ENABLED)
++#endif
++
+ #ifndef AP_SIM_LSM6DSV_ENABLED
+ #define AP_SIM_LSM6DSV_ENABLED AP_SIM_VNAV_BRIDGE_ENABLED
+ #endif
+-- 
+2.56.1
+

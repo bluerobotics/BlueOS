@@ -1,0 +1,121 @@
+From 14ac075d553c17d1e0ed174e2eeafdf96e5f9346 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Sat, 5 Dec 2026 00:40:53 -0300
+Subject: [PATCH 09/23] SITL: SPI: select the simulated chips with
+ SITL_VNAV_CHIPS
+
+With the vnav-bridge on, only the chips named in the comma-separated
+SITL_VNAV_CHIPS answer on the simulated SPI buses. A chip not in the
+list reads back zeros, as a bus with no chip on it. Chips that share a
+chip select can now exist in the table together.
+---
+ libraries/SITL/SIM_SPI.cpp | 46 +++++++++++++++++++++++++++++++++-----
+ 1 file changed, 41 insertions(+), 5 deletions(-)
+
+diff --git a/libraries/SITL/SIM_SPI.cpp b/libraries/SITL/SIM_SPI.cpp
+index 5a370d6bf6..a31b511f51 100644
+--- a/libraries/SITL/SIM_SPI.cpp
++++ b/libraries/SITL/SIM_SPI.cpp
+@@ -26,7 +26,10 @@
+ #include "SIM_RAMTRON_FM25V02.h"
+ #include "SIM_JEDEC_MX25L3206E.h"
+ 
++#include "SIM_VNAVBridge.h"
++
+ #include <signal.h>
++#include <string.h>
+ 
+ using namespace SITL;
+ 
+@@ -41,28 +44,43 @@ struct spi_device_at_cs_pin {
+     uint8_t bus;
+     uint8_t cs_pin;
+     SPIDevice &device;
++    const char *name;  // chip name for SITL_VNAV_CHIPS, nullptr: always present
+ } spi_devices[] {
+ #if AP_SIM_RAMTRON_FM25V02_ENABLED
+-    { 0, 0, ramtron_FM25V02 },
++    { 0, 0, ramtron_FM25V02, nullptr },
+ #endif
+ #if AP_SIM_JEDEC_MX25L3206E_ENABLED
+-    { 1, 0, jedec_MX25L3206E },
++    { 1, 0, jedec_MX25L3206E, nullptr },
+ #endif
+ };
+ 
++static bool device_present(const spi_device_at_cs_pin &dev)
++{
++#if AP_SIM_VNAV_BRIDGE_ENABLED
++    return dev.name == nullptr || VNAVBridge::chip_listed(dev.name);
++#else
++    return true;
++#endif
++}
++
+ void SPI::init()
+ {
+     for (auto &i : spi_devices) {
+-        i.device.init();
++        if (device_present(i)) {
++            i.device.init();
++        }
+     }
+ 
+     // sanity check the spi_devices structure to ensure we don't have
+     // two devices at the same address on the same bus:
+     for (uint8_t i=0; i<ARRAY_SIZE(spi_devices)-1; i++) {
+         const auto &dev_i = spi_devices[i];
++        if (!device_present(dev_i)) {
++            continue;
++        }
+         for (uint8_t j=i+1; j<ARRAY_SIZE(spi_devices); j++) {
+             const auto &dev_j = spi_devices[j];
+-            if (dev_i.bus == dev_j.bus &&
++            if (device_present(dev_j) && dev_i.bus == dev_j.bus &&
+                 dev_i.cs_pin == dev_j.cs_pin) {
+                 AP_HAL::panic("Two devices on the same cs_pin on the same bus");
+             }
+@@ -73,6 +91,9 @@ void SPI::init()
+ void SPI::update(const class Aircraft &aircraft)
+ {
+     for (auto daa : spi_devices) {
++        if (!device_present(daa)) {
++            continue;
++        }
+         daa.device.update(aircraft);
+     }
+ }
+@@ -80,6 +101,7 @@ void SPI::update(const class Aircraft &aircraft)
+ int SPI::ioctl_transaction(uint8_t bus, uint8_t cs_pin, uint8_t count, spi_ioc_transfer *data)
+ {
+     WITH_SEMAPHORE(sem);
++    bool no_chip = false;
+     for (auto &dev_at_cs_pin : spi_devices) {
+         if (dev_at_cs_pin.cs_pin != cs_pin) {
+             continue;
+@@ -87,7 +109,21 @@ int SPI::ioctl_transaction(uint8_t bus, uint8_t cs_pin, uint8_t count, spi_ioc_t
+         if (dev_at_cs_pin.bus != bus) {
+             continue;
+         }
+-        return dev_at_cs_pin.device.rdwr(count, data);
++        if (device_present(dev_at_cs_pin)) {
++            return dev_at_cs_pin.device.rdwr(count, data);
++        }
++        no_chip = true;
++    }
++    if (no_chip) {
++        // no chip on the line: the bus reads back zeros
++        int total = 0;
++        for (uint8_t i = 0; i < count; i++) {
++            if (data[i].rx_buf != 0) {
++                memset((void *)data[i].rx_buf, 0, data[i].len);
++            }
++            total += data[i].len;
++        }
++        return total;
+     }
+     GCS_SEND_TEXT(MAV_SEVERITY_WARNING, "Unhandled spi message: bus=%u cs_pin=%u", bus, cs_pin);
+     return -1;
+-- 
+2.56.1
+

@@ -1,0 +1,115 @@
+From 08b37ce471778013ac76a16fcc6e03e5cdba49fd Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Fri, 4 Dec 2026 20:32:03 -0300
+Subject: [PATCH 01/23] AP_HAL_SITL: SPI: run the periodic callbacks
+
+The SPI bus never ran its periodic callbacks in SITL: the tick function
+was commented out. Run it from the IO thread, as the I2C bus does. A
+driver that uses register_periodic_callback() on a SITL SPI device now
+gets its callback.
+---
+ libraries/AP_HAL_SITL/SPIDevice.cpp | 36 ++++++++++++++---------------
+ libraries/AP_HAL_SITL/SPIDevice.h   |  3 +++
+ libraries/AP_HAL_SITL/Scheduler.cpp |  4 ++++
+ 3 files changed, 25 insertions(+), 18 deletions(-)
+
+diff --git a/libraries/AP_HAL_SITL/SPIDevice.cpp b/libraries/AP_HAL_SITL/SPIDevice.cpp
+index 3d9c7b69fb..21597f5768 100644
+--- a/libraries/AP_HAL_SITL/SPIDevice.cpp
++++ b/libraries/AP_HAL_SITL/SPIDevice.cpp
+@@ -42,7 +42,7 @@ public:
+     int ioctl(uint8_t cs_pin, uint8_t ioctl_number, void *data) {
+         return _ioctl(cs_pin, ioctl_number, data);
+     }
+-    // void _timer_tick(); // in lieu of a thread-per-bus
++    void _timer_tick(); // in lieu of a thread-per-bus
+     AP_HAL::Device::PeriodicHandle register_periodic_callback(uint32_t period_usec, AP_HAL::Device::PeriodicCb cb);
+ 
+     class SPIBus *next;
+@@ -87,17 +87,17 @@ AP_HAL::Device::PeriodicHandle SPIBus::register_periodic_callback(uint32_t perio
+     return callback;
+ }
+ 
+-// void SPIBus::_timer_tick()
+-// {
+-//     const uint64_t now = AP_HAL::micros64();
+-//     for (struct callback_info *ci = callbacks; ci != nullptr; ci = ci->next) {
+-//         if (ci->next_usec < now) {
+-//             WITH_SEMAPHORE(sem);
+-//             ci->cb();
+-//             ci->next_usec += ci->period_usec;
+-//         }
+-//     }
+-// }
++void SPIBus::_timer_tick()
++{
++    const uint64_t now = AP_HAL::micros64();
++    for (struct callback_info *ci = callbacks; ci != nullptr; ci = ci->next) {
++        if (ci->next_usec < now) {
++            WITH_SEMAPHORE(sem);
++            ci->next_usec += ci->period_usec;
++            ci->cb();
++        }
++    }
++}
+ 
+ /*
+  * SPIDeviceManager
+@@ -164,12 +164,12 @@ SPIDeviceManager::get_device_ptr(const char *name)
+     return NEW_NOTHROW SPIDevice(*busp, desc);
+ }
+ 
+-// void SPIDeviceManager::_timer_tick()
+-// {
+-//     for (auto &bus : buses) {
+-//         bus._timer_tick();
+-//     }
+-// }
++void SPIDeviceManager::_timer_tick()
++{
++    for (SPIBus *busp = buses; busp; busp = busp->next) {
++        busp->_timer_tick();
++    }
++}
+ 
+ /*
+  * SPIDevice
+diff --git a/libraries/AP_HAL_SITL/SPIDevice.h b/libraries/AP_HAL_SITL/SPIDevice.h
+index 59153eba58..542cace317 100644
+--- a/libraries/AP_HAL_SITL/SPIDevice.h
++++ b/libraries/AP_HAL_SITL/SPIDevice.h
+@@ -77,6 +77,9 @@ public:
+ 
+     AP_HAL::SPIDevice *get_device_ptr(const char *name) override;
+ 
++    // in lieu of a thread-per-bus:
++    void _timer_tick();
++
+     static SPIDesc device_table[];
+     static SPIBus *buses;
+ };
+diff --git a/libraries/AP_HAL_SITL/Scheduler.cpp b/libraries/AP_HAL_SITL/Scheduler.cpp
+index 312884ce76..be54f12b9f 100644
+--- a/libraries/AP_HAL_SITL/Scheduler.cpp
++++ b/libraries/AP_HAL_SITL/Scheduler.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include "AP_HAL_SITL.h"
+ #include <AP_HAL_SITL/I2CDevice.h>
++#include <AP_HAL_SITL/SPIDevice.h>
+ #include "Scheduler.h"
+ #include "UARTDriver.h"
+ #include <sys/time.h>
+@@ -285,6 +286,9 @@ void Scheduler::_run_io_procs()
+ 
+     // in lieu of a thread-per-bus:
+     ((HALSITL::I2CDeviceManager*)(hal.i2c_mgr))->_timer_tick();
++#if !defined(HAL_BUILD_AP_PERIPH)
++    ((HALSITL::SPIDeviceManager*)(hal.spi))->_timer_tick();
++#endif
+ 
+ #if SITL_STACK_CHECKING_ENABLED
+     check_thread_stacks();
+-- 
+2.56.1
+
