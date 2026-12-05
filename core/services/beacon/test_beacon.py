@@ -1,6 +1,7 @@
 import asyncio
 import enum
 import json
+import logging
 import os
 import socket
 import sys
@@ -37,6 +38,11 @@ class AsyncServiceInfo:
         return f"AsyncServiceInfo({self.type!r}, {self.name!r}, {sorted(self.kwargs.items())!r})"
 
 
+class InterceptHandler(logging.Handler):
+    def emit(self, record: logging.LogRecord) -> None:
+        pass
+
+
 class FakeApp:
     def __init__(self, *_args: Any, **_kwargs: Any) -> None:
         pass
@@ -64,7 +70,9 @@ _STUBS = {
     "commonwealth.utils.apis": module(
         "commonwealth.utils.apis", PrettyJSONResponse=MagicMock(), use_local_docs_assets=MagicMock()
     ),
-    "commonwealth.utils.logs": module("commonwealth.utils.logs", init_logger=MagicMock()),
+    "commonwealth.utils.logs": module(
+        "commonwealth.utils.logs", init_logger=MagicMock(), InterceptHandler=InterceptHandler
+    ),
     "fastapi": module("fastapi", FastAPI=FakeApp, Request=Request),
     "fastapi.responses": module("fastapi.responses", HTMLResponse=MagicMock()),
     "fastapi_versioning": module(
@@ -80,7 +88,10 @@ _saved = {name: sys.modules.pop(name, None) for name in ("main", "settings", "ty
 sys.modules.update(_STUBS)
 
 # main.py creates a Beacon at import time, which would write to the real settings folder
-with patch.dict(os.environ, {"XDG_CONFIG_HOME": tempfile.mkdtemp(prefix="beacon-test-")}):
+# basicConfig does nothing when the root logger already has a handler (pytest adds some), so its call is recorded
+with patch.dict(os.environ, {"XDG_CONFIG_HOME": tempfile.mkdtemp(prefix="beacon-test-")}), patch.object(
+    logging, "basicConfig"
+) as basic_config:
     import main as beacon
     from settings import Interface, InvalidIpAddress
     from typedefs import InterfaceType, IpInfo
@@ -91,6 +102,11 @@ for module_name, saved_module in _saved.items():
         sys.modules[module_name] = saved_module
     else:
         sys.modules.pop(module_name, None)
+
+
+def test_stdlib_records_go_through_the_intercept_handler() -> None:
+    handlers = basic_config.call_args.kwargs["handlers"]
+    assert [type(handler) for handler in handlers] == [InterceptHandler]
 
 
 def ipv4(address: str) -> SimpleNamespace:

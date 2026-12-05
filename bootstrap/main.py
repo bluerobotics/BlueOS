@@ -6,11 +6,21 @@ import sys
 import docker
 from loguru import logger
 from bootstrap.bootstrap import Bootstrapper
+from bootstrap.logs import sanitize_record
 
 
 if __name__ == "__main__":
     version = os.environ.get("GIT_DESCRIBE_TAGS", None)
-    logger.add("/var/logs/blueos/services/bootstrap/bootstrap_{time}.log", enqueue=True, rotation="30 minutes")
+    logger.configure(patcher=sanitize_record)
+    logger.remove()
+    # diagnose prints repr() of local values, which can hold a raw control character or a secret.
+    logger.add(sys.stderr, diagnose=False)
+    logger.add(
+        "/var/logs/blueos/services/bootstrap/bootstrap_{time}.log",
+        enqueue=True,
+        rotation="30 minutes",
+        diagnose=False,
+    )
     logger.info(f"Running BlueOS Bootstrap {version}")
     if os.environ.get("BLUEOS_CONFIG_PATH", None) is None:
         logger.info("Please supply the host path for the config files as the BLUEOS_CONFIG_PATH environment variable.")
