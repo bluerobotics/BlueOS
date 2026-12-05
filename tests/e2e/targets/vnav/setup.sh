@@ -46,9 +46,14 @@ for _ in $(seq 50); do
 done
 [ $missing = 0 ] || { echo "the forwarders did not create $DEVICES" >&2; exit 1; }
 
-# The firmware maps the GPIO registers at 0xfe200000
-# The tests drive the input pins by writing the file, so the user who started the target owns it
-truncate -s $((0xfe201000)) "$STATE/mem"
+# The firmware maps the GPIO registers at 0xfe200000 of /dev/mem. The memory is a loop device on a sparse file, because
+# a 32-bit process cannot open a regular file that long (EOVERFLOW). Its node lives here and not in /dev: devtmpfs is
+# mounted noexec, which stops the firmware from mapping the device with PROT_EXEC.
+# The tests drive the input pins by writing the node, so the user who started the target owns it
+truncate -s $((0xfe201000)) "$STATE/mem.img"
+LOOP=$(losetup --find --show "$STATE/mem.img")
+echo "$LOOP" > "$STATE/loop"
+mknod "$STATE/mem" b $((0x$(stat -c %t "$LOOP"))) $((0x$(stat -c %T "$LOOP")))
 chown "${SUDO_UID:-0}" "$STATE/mem"
 if ! mountpoint -q /dev/mem; then
     mount --bind "$STATE/mem" /dev/mem
