@@ -196,6 +196,48 @@ def test_init_logger_escapes_before_the_file_sink_exists(
     assert _record_starts(err) == 1
 
 
+def _log_local_variable_error() -> None:
+    try:
+        secret = "hunter2-secret"
+        raise ValueError(len(secret))
+    except ValueError:
+        logger.exception("failed")
+        logger.complete()
+
+
+def test_diagnose_is_off_on_every_sink_by_default(
+    log_file: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("BLUEOS_LOG_DIAGNOSE", raising=False)
+    logger.remove()
+    logs.init_logger("test")
+    _log_local_variable_error()
+    assert "hunter2-secret" not in capsys.readouterr().err
+    assert "hunter2-secret" not in _read(log_file)
+
+
+def test_diagnose_switch_turns_it_on_for_stderr_only(
+    log_file: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("BLUEOS_LOG_DIAGNOSE", "1")
+    logger.remove()
+    logs.init_logger("test")
+    _log_local_variable_error()
+    assert "hunter2-secret" in capsys.readouterr().err
+    assert "hunter2-secret" not in _read(log_file)
+
+
+def test_diagnose_switch_ignores_other_values(
+    log_file: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("BLUEOS_LOG_DIAGNOSE", "0")
+    logger.remove()
+    logs.init_logger("test")
+    _log_local_variable_error()
+    assert "hunter2-secret" not in capsys.readouterr().err
+    assert "hunter2-secret" not in _read(log_file)
+
+
 SGR = re.compile(r"\x1b\[[0-9;]*m")
 
 

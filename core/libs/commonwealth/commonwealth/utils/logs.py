@@ -1,5 +1,6 @@
 import functools
 import logging
+import os
 import re
 import sys
 from datetime import datetime, timezone
@@ -175,8 +176,11 @@ def init_logger(service_name: str) -> None:
     try:
         logger.remove()
         logger.configure(patcher=sanitize_record)
-        # diagnose prints repr() of local values, which can hold a raw control character or a secret.
-        logger.add(sys.stderr, format=ISO8601_LOG_FORMAT, enqueue=True, diagnose=False)
+        # diagnose prints repr() of local values after the escape step, and a custom __repr__ can return raw control
+        # characters or a secret. It stays off for the log files (users send them to support); the switch is only for
+        # a developer who reads the terminal.
+        diagnose = os.environ.get("BLUEOS_LOG_DIAGNOSE") == "1"
+        logger.add(sys.stderr, format=ISO8601_LOG_FORMAT, enqueue=True, diagnose=diagnose)
         logger.add(get_new_log_path(service_name), rotation="10 MB", format=ISO8601_LOG_FORMAT, diagnose=False)
     except Exception as e:
         print(f"Error: unable to set logging path: {e}")
