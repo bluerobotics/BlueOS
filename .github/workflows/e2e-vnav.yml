@@ -28,14 +28,22 @@ jobs:
         include:
           - board: default
             chips: ''
+            artifact: arm64-v8
+          # The 32-bit core a 32-bit Raspberry Pi OS runs: ardupilot_manager picks the armhf navigator firmware
+          - board: default-32bit
+            chips: ''
+            artifact: arm-v7
+            platform: linux/arm/v7
           # The other chips a Navigator can carry: LSM6DSV IMU, IIS2MDC compass, BMP388 barometer
           - board: alternative
             chips: lsm6dsv,iis2mdc,bmp388,ads1115,pca9685,ms5837,led
+            artifact: arm64-v8
             # The Navigator LSM6DSV is supported from 4.7.0, the stable 4.5.3 finds no IMU
             firmware: https://firmware.ardupilot.org/Sub/stable-4.7.2/navigator64/ardusub
     env:
       SITL_VNAV_CHIPS: ${{ matrix.chips }}
       E2E_FIRMWARE_URL: ${{ matrix.firmware }}
+      E2E_CORE_PLATFORM: ${{ matrix.platform }}
     timeout-minutes: 60
     defaults:
       run:
@@ -51,27 +59,41 @@ jobs:
         working-directory: .
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends --assume-yes build-essential git i2c-tools jq libfuse3-dev \
-            "linux-headers-$(uname -r)" pkg-config python3-venv
+          sudo apt-get install --no-install-recommends --assume-yes build-essential \
+            gcc-arm-linux-gnueabihf git i2c-tools libc6-dev-armhf-cross libfuse3-dev "linux-headers-$(uname -r)" \
+            pkg-config python3-venv
 
       - name: Install the latest version of uv
         uses: astral-sh/setup-uv@v8.0.0
 
+      # The runners of ubuntu-24.04-arm are not all the same: Neoverse-N2 CPUs run 32-bit programs and Neoverse-V3
+      # CPUs do not
+      - name: Describe the runner
+        run: |
+          lscpu | grep --extended-regexp "Model name|CPU op-mode"
+          if [ -n "$E2E_CORE_PLATFORM" ] && ! lscpu | grep --quiet "CPU op-mode.*32-bit"; then
+            echo "::warning::This runner has no 32-bit mode, the 32-bit tests did not run. Re-run the job."
+            echo "VNAV_SKIP=true" >> $GITHUB_ENV
+            echo "The 32-bit tests did not run: this runner has no 32-bit mode. Re-run the job." \
+              >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Download the core image
-        if: inputs.core-artifact
+        if: env.VNAV_SKIP != 'true' && inputs.core-artifact
         uses: actions/download-artifact@v8
         with:
-          name: BlueOS-core-docker-image-arm64-v8
+          name: BlueOS-core-docker-image-${{ matrix.artifact }}
           path: tests/e2e/.cache/core
 
       - name: Choose the core image
-        if: inputs.core-artifact
+        if: env.VNAV_SKIP != 'true' && inputs.core-artifact
         run: |
           # The image tag is a short hash from a full clone, which can be longer than one from this shallow clone
           IMAGE=$(docker load --input .cache/core/*.tar | grep --only-matching "[^ ]*:${GITHUB_SHA::7}[0-9a-f]*")
           echo "E2E_CORE_IMAGE=${IMAGE}" >> $GITHUB_ENV
 
       - name: Restore the SITL build
+        if: env.VNAV_SKIP != 'true'
         id: cache-sitl
         uses: actions/cache/restore@v5
         with:
@@ -81,11 +103,12 @@ jobs:
           key: e2e-vnav-sitl-${{ hashFiles('tests/e2e/targets/vnav/sitl/**', 'tests/e2e/targets/vnav/build.sh') }}
 
       - name: Build the virtual Navigator
+        if: env.VNAV_SKIP != 'true'
         run: ./targets/vnav/build.sh
 
       # Saved here and not after the job, because a failing test would skip the save of the cache action
       - name: Save the SITL build
-        if: steps.cache-sitl.outputs.cache-hit != 'true'
+        if: env.VNAV_SKIP != 'true' && steps.cache-sitl.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: |
@@ -94,6 +117,7 @@ jobs:
           key: e2e-vnav-sitl-${{ hashFiles('tests/e2e/targets/vnav/sitl/**', 'tests/e2e/targets/vnav/build.sh') }}
 
       - name: Run tests
+        if: env.VNAV_SKIP != 'true'
         run: uv run --group vnav pytest -v --log-cli-level=DEBUG --basetemp=.run/pytest --junitxml=.run/pytest/junit.xml
 
       - name: Summary
