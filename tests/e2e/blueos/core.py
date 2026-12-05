@@ -1,4 +1,5 @@
 import contextlib
+import time
 from typing import TypedDict
 
 from blueos.ardupilot import ArdupilotManager
@@ -70,3 +71,25 @@ class BlueOS:
 
         wait_until(stopped, 60, interval=0.5, errors=(AssertionError,), description="BlueOS stopping")
         self.wait_ready()
+
+    def restart_firmware(self, timeout: float = 240) -> None:
+        """Restarts the autopilot through ardupilot_manager, returns once the new firmware sends messages"""
+        started = time.monotonic()
+        uptime = self.mavlink.message("SYSTEM_TIME")["time_boot_ms"]
+        self.ardupilot.restart()
+
+        # mavlink2rest keeps the last message of the old firmware until the new one sends its own, with a lower uptime
+        # shortcut: this misses a restart of a firmware younger than the first message of the new one, use a boot id then
+        def restarted() -> None:
+            nonlocal uptime
+            now = self.mavlink.message("SYSTEM_TIME")["time_boot_ms"]
+            uptime, before = max(uptime, now), uptime
+            assert now < before, "the firmware did not restart"
+
+        wait_until(
+            restarted,
+            max(timeout - (time.monotonic() - started), 1),
+            interval=0.5,
+            errors=(AssertionError, OSError, RuntimeError),
+            description="the firmware",
+        )

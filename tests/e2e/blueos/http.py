@@ -4,7 +4,7 @@ import urllib.request
 from typing import Any
 
 
-def request(method: str, url: str, body: dict[str, Any] | None = None) -> Any:
+def request(method: str, url: str, body: Any = None) -> Any:
     data = json.dumps(body).encode() if body else None
     http_request = urllib.request.Request(url, data=data, method=method, headers={"Content-Type": "application/json"})
     try:

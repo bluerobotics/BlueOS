@@ -13,6 +13,11 @@ class FlightController(TypedDict):
     flags: list[str]
 
 
+class Serial(TypedDict):
+    port: str
+    endpoint: str
+
+
 class FirmwareInfo(TypedDict):
     version: str
     type: str
@@ -39,3 +44,10 @@ class ArdupilotManager:
 
     def restart(self) -> None:
         request("POST", f"{self.url}/restart")
+
+    def serials(self) -> list[Serial]:
+        serials: list[Serial] = request("GET", f"{self.url}/serials")
+        return serials
+
+    def set_serials(self, serials: list[Serial]) -> None:
+        request("PUT", f"{self.url}/serials", serials)
