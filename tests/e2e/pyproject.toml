@@ -6,6 +6,9 @@ dependencies = [
   "pytest==7.4.2",
 ]
 
+[dependency-groups]
+vnav = ["pymavlink==2.4.49"]
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["scenarios"]
