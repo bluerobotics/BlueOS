@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the virtual Navigator into tests/e2e/.cache/vnav: the SITL with the chip models, the forwarder and the dtlink
-# module. Needs gcc, libfuse3-dev, pkg-config, the kernel headers, python3-venv and the ArduPilot build packages.
+# module. Needs gcc (and gcc-arm-linux-gnueabihf for the 32-bit client), libfuse3-dev, pkg-config, the kernel headers,
+# python3-venv and the ArduPilot build packages.
 # The SITL build is skipped when .cache/vnav/ardusub exists: delete it after a change in sitl/.
 set -euo pipefail
 
@@ -11,6 +12,10 @@ OUT="$(cd "$OUT" && pwd)"
 
 gcc -O2 -Wall -o "$OUT/vnav-forwarder" "$HERE/native/vnav-forwarder.c" $(pkg-config --cflags --libs fuse3)
 gcc -O2 -Wall -o "$OUT/bench" "$HERE/native/bench.c"
+# The same checks as a 32-bit client: the kernel sends it the compat ioctls
+if command -v arm-linux-gnueabihf-gcc > /dev/null; then
+    arm-linux-gnueabihf-gcc -static -O2 -Wall -o "$OUT/bench32" "$HERE/native/bench.c"
+fi
 make -C "$HERE/native/dtlink"
 cp "$HERE/native/dtlink/dtlink.ko" "$OUT/"
 
