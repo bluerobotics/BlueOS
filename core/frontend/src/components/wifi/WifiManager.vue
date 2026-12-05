@@ -72,8 +72,8 @@
             @mouseleave="frozen_networks = undefined"
           >
             <wifi-network-card
-              v-for="(network, key) in filtered_networks"
-              :key="key"
+              v-for="network in filtered_networks"
+              :key="network.ssid"
               class="available-network"
               :network="network"
               @click="openConnectionDialog"
