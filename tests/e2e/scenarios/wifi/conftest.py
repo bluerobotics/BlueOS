@@ -6,7 +6,9 @@ from features.network import Router, WifiNetwork
 
 
 @pytest.fixture(autouse=True)
-def forget_networks_saved_by_test(blueos: BlueOS) -> Iterator[None]:
+def forget_networks_saved_by_test(router: Router, blueos: BlueOS) -> Iterator[None]:
+    # The router comes first, targets without wifi skip these tests through it
+    del router
     blueos.wifi.wait_ready()
     saved = {network["ssid"] for network in blueos.wifi.saved()}
     yield
