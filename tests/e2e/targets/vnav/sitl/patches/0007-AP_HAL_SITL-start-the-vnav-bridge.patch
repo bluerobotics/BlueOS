@@ -1,0 +1,36 @@
+From 98635dabc479abfa7cf25b91e0573eec39ed91c1 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Fri, 4 Dec 2026 21:00:36 -0300
+Subject: [PATCH 07/23] AP_HAL_SITL: start the vnav-bridge
+
+With AP_SIM_VNAV_BRIDGE_ENABLED, start the bridge server at SITL setup.
+---
+ libraries/AP_HAL_SITL/SITL_State.cpp | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/libraries/AP_HAL_SITL/SITL_State.cpp b/libraries/AP_HAL_SITL/SITL_State.cpp
+index 1a388d19f0..ed7601fd36 100644
+--- a/libraries/AP_HAL_SITL/SITL_State.cpp
++++ b/libraries/AP_HAL_SITL/SITL_State.cpp
+@@ -27,6 +27,7 @@
+ 
+ #include <AP_Param/AP_Param.h>
+ #include <SITL/SIM_JSBSim.h>
++#include <SITL/SIM_VNAVBridge.h>
+ #include <AP_HAL/utility/Socket_native.h>
+ 
+ #include <AP_HAL/SIMState.h>
+@@ -46,6 +47,10 @@ void SITL_State::_sitl_setup()
+ 
+     fprintf(stdout, "Starting SITL input\n");
+ 
++#if AP_SIM_VNAV_BRIDGE_ENABLED
++    SITL::VNAVBridge::start();
++#endif
++
+     _sitl = AP::sitl();
+ 
+     if (_sitl != nullptr) {
+-- 
+2.56.1
+

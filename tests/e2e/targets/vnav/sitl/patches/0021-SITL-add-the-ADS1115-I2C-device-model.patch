@@ -1,0 +1,189 @@
+From 31739c4935a386f2a0c8b4eba4780ec4db1144e8 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Sat, 5 Dec 2026 00:45:14 -0300
+Subject: [PATCH 21/23] SITL: add the ADS1115 I2C device model
+
+Model the ADS1115 ADC of the Navigator at I2C bus 11, address 0x48. Input
+P3 is the battery voltage and P2 the battery current from the SITL
+battery state, inverted with the pins, scales and offset of the Navigator
+hwdef.dat. Other inputs have fixed values.
+---
+ libraries/SITL/SIM_ADS1115.cpp | 81 ++++++++++++++++++++++++++++++++++
+ libraries/SITL/SIM_ADS1115.h   | 28 ++++++++++++
+ libraries/SITL/SIM_I2C.cpp     |  7 +++
+ libraries/SITL/SIM_config.h    |  4 ++
+ 4 files changed, 120 insertions(+)
+ create mode 100644 libraries/SITL/SIM_ADS1115.cpp
+ create mode 100644 libraries/SITL/SIM_ADS1115.h
+
+diff --git a/libraries/SITL/SIM_ADS1115.cpp b/libraries/SITL/SIM_ADS1115.cpp
+new file mode 100644
+index 0000000000..91565b3cdf
+--- /dev/null
++++ b/libraries/SITL/SIM_ADS1115.cpp
+@@ -0,0 +1,81 @@
++#include "SIM_ADS1115.h"
++
++#if AP_SIM_ADS1115_ENABLED
++
++#include <AP_Math/AP_Math.h>
++#include <SITL/SITL.h>
++
++using namespace SITL;
++
++namespace {
++constexpr uint8_t REG_CONVERSION = 0;
++constexpr uint8_t REG_CONFIG = 1;
++constexpr uint8_t REG_LO_THRESH = 2;
++constexpr uint8_t REG_HI_THRESH = 3;
++constexpr float FULL_SCALE_V[8] = { 6.144f, 4.096f, 2.048f, 1.024f, 0.512f, 0.256f, 0.256f, 0.256f };
++constexpr float OTHER_INPUT_V = 1.0f;
++// navigator hwdef.dat
++constexpr float BATT_VOLT_SCALE = 11.0f;
++constexpr float BATT_CURR_SCALE = 37.8788f;  // A per V
++constexpr float BATT_CURR_OFFSET = 0.330f;   // V at zero current
++}
++
++int16_t ADS1115::conversion() const
++{
++    const uint8_t mux = (config >> 12) & 7;
++    float volts = 0;  // differential inputs
++    if (mux == 7) {
++        volts = AP::sitl()->state.battery_voltage / BATT_VOLT_SCALE;
++    } else if (mux == 6) {
++        volts = AP::sitl()->state.battery_current / BATT_CURR_SCALE + BATT_CURR_OFFSET;
++    } else if (mux >= 4) {
++        volts = OTHER_INPUT_V;
++    }
++    return constrain_float(volts / FULL_SCALE_V[(config >> 9) & 7] * 32768, -32768, 32767);
++}
++
++int ADS1115::rdwr(I2C::i2c_rdwr_ioctl_data *&data)
++{
++    for (uint8_t m = 0; m < data->nmsgs; m++) {
++        const auto &msg = data->msgs[m];
++        if (msg.flags & I2C_M_RD) {
++            for (uint16_t i = 0; i < msg.len; i++) {
++                uint16_t value = 0;
++                switch (pointer) {
++                case REG_CONVERSION:
++                    value = conversion();
++                    break;
++                case REG_CONFIG:
++                    value = config | 0x8000;  // single-shot conversions finish at once
++                    break;
++                case REG_LO_THRESH:
++                    value = lo_thresh;
++                    break;
++                case REG_HI_THRESH:
++                    value = hi_thresh;
++                    break;
++                }
++                msg.buf[i] = (i & 1) ? value & 0xff : value >> 8;
++            }
++        } else if (msg.len > 0) {
++            pointer = msg.buf[0] & 3;
++            if (msg.len == 3) {
++                const uint16_t value = (msg.buf[1] << 8) | msg.buf[2];
++                switch (pointer) {
++                case REG_CONFIG:
++                    config = value;
++                    break;
++                case REG_LO_THRESH:
++                    lo_thresh = value;
++                    break;
++                case REG_HI_THRESH:
++                    hi_thresh = value;
++                    break;
++                }
++            }
++        }
++    }
++    return 0;
++}
++
++#endif  // AP_SIM_ADS1115_ENABLED
+diff --git a/libraries/SITL/SIM_ADS1115.h b/libraries/SITL/SIM_ADS1115.h
+new file mode 100644
+index 0000000000..4d455f442d
+--- /dev/null
++++ b/libraries/SITL/SIM_ADS1115.h
+@@ -0,0 +1,28 @@
++#pragma once
++
++#include "SIM_config.h"
++
++#if AP_SIM_ADS1115_ENABLED
++
++#include "SIM_I2CDevice.h"
++
++namespace SITL {
++
++// TI ADS1115 as the Navigator wires it: P3 is the battery voltage divider and P2 the current sensor (the pins and
++// scales of navigator/hwdef.dat). They are computed from the SITL battery state. Other inputs are fixed.
++class ADS1115 : public I2CDevice {
++public:
++    int rdwr(I2C::i2c_rdwr_ioctl_data *&data) override;
++
++private:
++    int16_t conversion() const;
++
++    uint8_t pointer;
++    uint16_t config = 0x8583;  // power-on value
++    uint16_t lo_thresh = 0x8000;
++    uint16_t hi_thresh = 0x7FFF;
++};
++
++} // namespace SITL
++
++#endif  // AP_SIM_ADS1115_ENABLED
+diff --git a/libraries/SITL/SIM_I2C.cpp b/libraries/SITL/SIM_I2C.cpp
+index 9ce701ac7b..da3ad5c83a 100644
+--- a/libraries/SITL/SIM_I2C.cpp
++++ b/libraries/SITL/SIM_I2C.cpp
+@@ -24,6 +24,7 @@
+ #include "SIM_I2C.h"
+ #include "SIM_VNAVBridge.h"
+ 
++#include "SIM_ADS1115.h"
+ #include "SIM_Airspeed_DLVR.h"
+ #include "SIM_AK09916.h"
+ #include "SIM_AS5600.h"
+@@ -107,6 +108,9 @@ static MCP9600 mcp9600;
+ #if AP_SIM_ICM40609_ENABLED
+ static ICM40609 icm40609;
+ #endif
++#if AP_SIM_ADS1115_ENABLED
++static ADS1115 ads1115;
++#endif
+ #if AP_SIM_AK09916_ENABLED
+ static AK09916 ak09916;
+ #endif
+@@ -176,6 +180,9 @@ struct i2c_device_at_address {
+     // devices are updated, which saves simulating the many unused ones
+     bool active;
+ } i2c_devices[] {
++#if AP_SIM_ADS1115_ENABLED
++    { 11, 0x48, ads1115, "ads1115" },  // Linux i2c-1 on the Navigator
++#endif
+ #if AP_SIM_AK09916_ENABLED
+     { 11, 0x0C, ak09916, "ak09916" },  // Linux i2c-1 on the Navigator
+ #endif
+diff --git a/libraries/SITL/SIM_config.h b/libraries/SITL/SIM_config.h
+index 434a433884..16722e1209 100644
+--- a/libraries/SITL/SIM_config.h
++++ b/libraries/SITL/SIM_config.h
+@@ -321,6 +321,10 @@
+ #define AP_SIM_BMP388_ENABLED AP_SIM_VNAV_BRIDGE_ENABLED
+ #endif
+ 
++#ifndef AP_SIM_ADS1115_ENABLED
++#define AP_SIM_ADS1115_ENABLED AP_SIM_VNAV_BRIDGE_ENABLED
++#endif
++
+ #ifndef AP_SIM_MS5525_ENABLED
+ #define AP_SIM_MS5525_ENABLED (CONFIG_HAL_BOARD == HAL_BOARD_SITL)
+ #endif
+-- 
+2.56.1
+

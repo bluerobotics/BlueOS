@@ -1,0 +1,146 @@
+From 42fab70f65a618e1f37a49565012838f3410dcc2 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Sat, 5 Dec 2026 00:43:44 -0300
+Subject: [PATCH 19/23] SITL: add the IIS2MDC I2C device model
+
+Model the IIS2MDC magnetometer of the Navigator at I2C bus 11, address
+0x1E. The field is the SITL body field with the inverse of
+ROTATION_ROLL_180_YAW_270 and the Z sign flip that the ArduPilot driver
+undoes.
+---
+ libraries/SITL/SIM_I2C.cpp     |  7 ++++++
+ libraries/SITL/SIM_IIS2MDC.cpp | 43 ++++++++++++++++++++++++++++++++++
+ libraries/SITL/SIM_IIS2MDC.h   | 23 ++++++++++++++++++
+ libraries/SITL/SIM_config.h    |  4 ++++
+ 4 files changed, 77 insertions(+)
+ create mode 100644 libraries/SITL/SIM_IIS2MDC.cpp
+ create mode 100644 libraries/SITL/SIM_IIS2MDC.h
+
+diff --git a/libraries/SITL/SIM_I2C.cpp b/libraries/SITL/SIM_I2C.cpp
+index 24edbbbe55..170e1dbadb 100644
+--- a/libraries/SITL/SIM_I2C.cpp
++++ b/libraries/SITL/SIM_I2C.cpp
+@@ -32,6 +32,7 @@
+ #include "SIM_BattMonitor_SMBus_Rotoye.h"
+ #include "SIM_BMP280.h"
+ #include "SIM_ICM40609.h"
++#include "SIM_IIS2MDC.h"
+ #include "SIM_INA3221.h"
+ #include "SIM_IS31FL3195.h"
+ #include "SIM_RF_LightWareI2C_Legacy16Bit.h"
+@@ -108,6 +109,9 @@ static ICM40609 icm40609;
+ #if AP_SIM_AK09916_ENABLED
+ static AK09916 ak09916;
+ #endif
++#if AP_SIM_IIS2MDC_ENABLED
++static IIS2MDC iis2mdc;
++#endif
+ #if AP_SIM_BMP280_ENABLED
+ static BMP280 bmp280;
+ #endif
+@@ -171,6 +175,9 @@ struct i2c_device_at_address {
+ #if AP_SIM_AK09916_ENABLED
+     { 11, 0x0C, ak09916, "ak09916" },  // Linux i2c-1 on the Navigator
+ #endif
++#if AP_SIM_IIS2MDC_ENABLED
++    { 11, 0x1E, iis2mdc, "iis2mdc" },  // Linux i2c-1 on the Navigator
++#endif
+ #if AP_SIM_BMP280_ENABLED
+     { 11, 0x76, bmp280, "bmp280" },  // Linux i2c-1 on the Navigator
+ #endif
+diff --git a/libraries/SITL/SIM_IIS2MDC.cpp b/libraries/SITL/SIM_IIS2MDC.cpp
+new file mode 100644
+index 0000000000..ce0cb42056
+--- /dev/null
++++ b/libraries/SITL/SIM_IIS2MDC.cpp
+@@ -0,0 +1,43 @@
++#include "SIM_IIS2MDC.h"
++
++#if AP_SIM_IIS2MDC_ENABLED
++
++#include <AP_Math/AP_Math.h>
++#include <SITL/SITL.h>
++
++using namespace SITL;
++
++namespace {
++constexpr uint8_t REG_WHO_AM_I = 0x4F;
++constexpr uint8_t REG_STATUS = 0x67;
++constexpr uint8_t REG_OUTX_L = 0x68;
++constexpr uint8_t WHO_AM_I_IIS2MDC = 0x40;
++constexpr uint8_t STATUS_ZYXDA = 0x08;
++constexpr float MILLIGAUSS_PER_LSB = 1.5f;
++constexpr enum Rotation MOUNTING = ROTATION_ROLL_180_YAW_270;  // navigator hwdef.dat
++}
++
++IIS2MDC::IIS2MDC()
++{
++    regs[REG_WHO_AM_I] = WHO_AM_I_IIS2MDC;
++}
++
++uint8_t IIS2MDC::read_reg(uint8_t reg)
++{
++    if (reg == REG_STATUS) {
++        return STATUS_ZYXDA;
++    }
++    if (reg == REG_OUTX_L) {
++        Vector3f f = AP::sitl()->state.bodyMagField;
++        f.rotate_inverse(MOUNTING);
++        f.z = -f.z;
++        for (uint8_t i = 0; i < 3; i++) {
++            const int16_t raw = constrain_float(f[i] / MILLIGAUSS_PER_LSB, -32768, 32767);
++            regs[REG_OUTX_L + 2 * i] = raw & 0xff;
++            regs[REG_OUTX_L + 2 * i + 1] = raw >> 8;
++        }
++    }
++    return regs[reg];
++}
++
++#endif  // AP_SIM_IIS2MDC_ENABLED
+diff --git a/libraries/SITL/SIM_IIS2MDC.h b/libraries/SITL/SIM_IIS2MDC.h
+new file mode 100644
+index 0000000000..eee443ed65
+--- /dev/null
++++ b/libraries/SITL/SIM_IIS2MDC.h
+@@ -0,0 +1,23 @@
++#pragma once
++
++#include "SIM_config.h"
++
++#if AP_SIM_IIS2MDC_ENABLED
++
++#include "SIM_I2CRegisterRAM.h"
++
++namespace SITL {
++
++// ST IIS2MDC magnetometer, continuous mode. Register map from AP_Compass_IIS2MDC.cpp. The field is the SITL body
++// field with the inverse of the mounting rotation applied, and with the Z sign flip that the driver undoes.
++class IIS2MDC : public I2CRegisterRAM {
++public:
++    IIS2MDC();
++
++protected:
++    uint8_t read_reg(uint8_t reg) override;
++};
++
++} // namespace SITL
++
++#endif  // AP_SIM_IIS2MDC_ENABLED
+diff --git a/libraries/SITL/SIM_config.h b/libraries/SITL/SIM_config.h
+index 57cd8fa3c4..ef51b52240 100644
+--- a/libraries/SITL/SIM_config.h
++++ b/libraries/SITL/SIM_config.h
+@@ -313,6 +313,10 @@
+ #define AP_SIM_AK09916_ENABLED AP_SIM_VNAV_BRIDGE_ENABLED
+ #endif
+ 
++#ifndef AP_SIM_IIS2MDC_ENABLED
++#define AP_SIM_IIS2MDC_ENABLED AP_SIM_VNAV_BRIDGE_ENABLED
++#endif
++
+ #ifndef AP_SIM_MS5525_ENABLED
+ #define AP_SIM_MS5525_ENABLED (CONFIG_HAL_BOARD == HAL_BOARD_SITL)
+ #endif
+-- 
+2.56.1
+

@@ -1,0 +1,41 @@
+From 83e086ab877dec54076941fc3a7af280c41fa8ed Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Fri, 4 Dec 2026 21:00:36 -0300
+Subject: [PATCH 17/23] AP_HAL_SITL: take the servos from the PCA9685
+
+With AP_SIM_VNAV_BRIDGE_ENABLED, read servo outputs 1 to 16 from the
+simulated PCA9685, because the firmware outside SITL drives the servos
+through it.
+---
+ libraries/AP_HAL_SITL/SITL_State.cpp | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/libraries/AP_HAL_SITL/SITL_State.cpp b/libraries/AP_HAL_SITL/SITL_State.cpp
+index ed7601fd36..2562c2c474 100644
+--- a/libraries/AP_HAL_SITL/SITL_State.cpp
++++ b/libraries/AP_HAL_SITL/SITL_State.cpp
+@@ -27,6 +27,7 @@
+ 
+ #include <AP_Param/AP_Param.h>
+ #include <SITL/SIM_JSBSim.h>
++#include <SITL/SIM_PCA9685.h>
+ #include <SITL/SIM_VNAVBridge.h>
+ #include <AP_HAL/utility/Socket_native.h>
+ 
+@@ -315,6 +316,13 @@ void SITL_State::_simulator_servos(struct sitl_input &input)
+         }
+     }
+ 
++#if AP_SIM_PCA9685_ENABLED && AP_SIM_VNAV_BRIDGE_ENABLED
++    // the firmware outside SITL drives the servos through the simulated PCA9685
++    for (uint8_t i=0; i<MIN(16, SITL_NUM_CHANNELS); i++) {
++        input.servos[i] = SITL::PCA9685::pulse_us(i);
++    }
++#endif
++
+     // FETtec ESC simulation support.  Input signals of 1000-2000
+     // are positive thrust, 0 to 1000 are negative thrust.  Deeper
+     // changes required to support negative thrust - potentially
+-- 
+2.56.1
+

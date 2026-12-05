@@ -1,0 +1,207 @@
+From 77efdcc19c8fa5dbb50b92613da173e53cf97e2f Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Fri, 4 Dec 2026 21:00:36 -0300
+Subject: [PATCH 16/23] SITL: add the PCA9685 I2C device model
+
+Add a PCA9685 PWM driver at I2C bus 14, address 0x40. The model turns the
+LEDn registers, PRESCALE and the clock into pulse widths and offers them
+with PCA9685::pulse_us(). The model is off unless AP_SIM_PCA9685_ENABLED
+is 1.
+---
+ libraries/SITL/SIM_I2C.cpp     |  7 +++
+ libraries/SITL/SIM_PCA9685.cpp | 85 ++++++++++++++++++++++++++++++++++
+ libraries/SITL/SIM_PCA9685.h   | 42 +++++++++++++++++
+ libraries/SITL/SIM_config.h    |  4 ++
+ 4 files changed, 138 insertions(+)
+ create mode 100644 libraries/SITL/SIM_PCA9685.cpp
+ create mode 100644 libraries/SITL/SIM_PCA9685.h
+
+diff --git a/libraries/SITL/SIM_I2C.cpp b/libraries/SITL/SIM_I2C.cpp
+index a25c98e04a..896a9313b5 100644
+--- a/libraries/SITL/SIM_I2C.cpp
++++ b/libraries/SITL/SIM_I2C.cpp
+@@ -41,6 +41,7 @@
+ #include "SIM_MaxSonarI2CXL.h"
+ #include "SIM_MS5525.h"
+ #include "SIM_MS5611.h"
++#include "SIM_PCA9685.h"
+ #include "SIM_QMC5883L.h"
+ #include "SIM_RF_Benewake_TFMiniPlus.h"
+ #include "SIM_Temperature_MCP9600.h"
+@@ -106,6 +107,9 @@ static ICM40609 icm40609;
+ #if AP_SIM_BMP280_ENABLED
+ static BMP280 bmp280;
+ #endif
++#if AP_SIM_PCA9685_ENABLED
++static PCA9685 pca9685;
++#endif
+ #if AP_SIM_MS5525_ENABLED
+ static MS5525 ms5525;
+ #endif
+@@ -163,6 +167,9 @@ struct i2c_device_at_address {
+ #if AP_SIM_BMP280_ENABLED
+     { 11, 0x76, bmp280, "bmp280" },  // Linux i2c-1 on the Navigator
+ #endif
++#if AP_SIM_PCA9685_ENABLED
++    { 14, 0x40, pca9685, "pca9685" },  // Linux i2c-4 on the Navigator
++#endif
+ #if AP_SIM_TERARANGERI2C_ENABLED
+     { 0, 0x31, terarangeri2c },   // RNGFNDx_TYPE = 14, RNGFNDx_ADDR = 49
+ #endif  // AP_SIM_TERARANGERI2C_ENABLED
+diff --git a/libraries/SITL/SIM_PCA9685.cpp b/libraries/SITL/SIM_PCA9685.cpp
+new file mode 100644
+index 0000000000..ec4c6ac038
+--- /dev/null
++++ b/libraries/SITL/SIM_PCA9685.cpp
+@@ -0,0 +1,85 @@
++#include "SIM_PCA9685.h"
++
++#if AP_SIM_PCA9685_ENABLED
++
++using namespace SITL;
++
++namespace {
++constexpr uint8_t REG_MODE1 = 0x00;
++constexpr uint8_t REG_LED0_ON_L = 0x06;
++constexpr uint8_t REG_ALL_LED_ON_L = 0xFA;
++constexpr uint8_t REG_PRESCALE = 0xFE;
++constexpr uint8_t REG_MODE1_RESET_VALUE = 0x11;  // sleep and ALLCALL set after power-on
++constexpr uint8_t REG_PRESCALE_RESET_VALUE = 0x1E;
++constexpr uint16_t FULL_BIT = 0x1000;
++}
++
++PCA9685 *PCA9685::instance;
++
++PCA9685::PCA9685()
++{
++    regs[REG_MODE1] = REG_MODE1_RESET_VALUE;
++    regs[REG_PRESCALE] = REG_PRESCALE_RESET_VALUE;
++    regs[0x05] = 0xE0;  // ALLCALLADR
++    regs[0x02] = 0xE2;  // SUBADR1
++    regs[0x03] = 0xE4;
++    regs[0x04] = 0xE8;
++    instance = this;
++}
++
++uint16_t PCA9685::pulse_us(uint8_t channel)
++{
++    return (instance != nullptr && channel < 16) ? instance->pulses[channel] : 0;
++}
++
++uint16_t PCA9685::compute_pulse_us(uint8_t channel) const
++{
++    const uint8_t *r = &regs[REG_LED0_ON_L + 4 * channel];
++    const uint16_t on = r[0] | (r[1] << 8);
++    const uint16_t off = r[2] | (r[3] << 8);
++    const float period_us = 1e6f * 4096 * (regs[REG_PRESCALE] + 1) / (extclk_latched ? EXTERNAL_CLOCK_HZ : INTERNAL_CLOCK_HZ);
++    if (off & FULL_BIT) {
++        return 0;  // full off wins over full on
++    }
++    if (on & FULL_BIT) {
++        return period_us;
++    }
++    return period_us * ((off - on) & 0xFFF) / 4096;
++}
++
++void PCA9685::update_pulses()
++{
++    for (uint8_t i = 0; i < 16; i++) {
++        pulses[i] = compute_pulse_us(i);
++    }
++}
++
++void PCA9685::write_reg(uint8_t reg, uint8_t value)
++{
++    switch (reg) {
++    case REG_MODE1:
++        // EXTCLK can only be set in sleep mode, and only a sleeping chip latches it. It is cleared by power-on reset only.
++        if ((value & MODE1_EXTCLK) && (regs[REG_MODE1] & MODE1_SLEEP) && (value & MODE1_SLEEP)) {
++            extclk_latched = true;
++        }
++        // RESTART reads back as 0 and SLEEP and EXTCLK follow the written value
++        regs[REG_MODE1] = value & ~MODE1_RESTART;
++        break;
++    case REG_PRESCALE:
++        if (regs[REG_MODE1] & MODE1_SLEEP) {  // writable in sleep mode only
++            regs[reg] = value;
++        }
++        break;
++    default:
++        regs[reg] = value;
++        if (reg >= REG_ALL_LED_ON_L && reg < REG_ALL_LED_ON_L + 4) {
++            for (uint8_t ch = 0; ch < 16; ch++) {
++                regs[REG_LED0_ON_L + 4 * ch + (reg - REG_ALL_LED_ON_L)] = value;
++            }
++        }
++        break;
++    }
++    update_pulses();
++}
++
++#endif  // AP_SIM_PCA9685_ENABLED
+diff --git a/libraries/SITL/SIM_PCA9685.h b/libraries/SITL/SIM_PCA9685.h
+new file mode 100644
+index 0000000000..72bbe975a4
+--- /dev/null
++++ b/libraries/SITL/SIM_PCA9685.h
+@@ -0,0 +1,42 @@
++#pragma once
++
++#include "SIM_config.h"
++
++#if AP_SIM_PCA9685_ENABLED
++
++#include "SIM_I2CRegisterRAM.h"
++
++namespace SITL {
++
++// NXP PCA9685 16-channel PWM driver, as RCOutput_PCA9685 in AP_HAL_Linux uses it
++class PCA9685 : public I2CRegisterRAM {
++public:
++    PCA9685();
++
++    // pulse width of a channel in microseconds, 0 when the channel is off or the chip was never programmed
++    static uint16_t pulse_us(uint8_t channel);
++
++protected:
++    void write_reg(uint8_t reg, uint8_t value) override;
++    bool auto_increment() const override { return regs[0] & MODE1_AI; }
++
++private:
++    static constexpr uint8_t MODE1_RESTART = 0x80;
++    static constexpr uint8_t MODE1_EXTCLK = 0x40;
++    static constexpr uint8_t MODE1_AI = 0x20;
++    static constexpr uint8_t MODE1_SLEEP = 0x10;
++    static constexpr float INTERNAL_CLOCK_HZ = 25e6f;
++    static constexpr float EXTERNAL_CLOCK_HZ = 24.576e6f;
++
++    uint16_t compute_pulse_us(uint8_t channel) const;
++    void update_pulses();
++
++    uint16_t pulses[16] {};
++    bool extclk_latched;
++
++    static PCA9685 *instance;
++};
++
++} // namespace SITL
++
++#endif  // AP_SIM_PCA9685_ENABLED
+diff --git a/libraries/SITL/SIM_config.h b/libraries/SITL/SIM_config.h
+index b3a3e4536e..ce8bf37e74 100644
+--- a/libraries/SITL/SIM_config.h
++++ b/libraries/SITL/SIM_config.h
+@@ -274,6 +274,10 @@
+ #define AP_SIM_BMP280_ENABLED AP_SIM_VNAV_BRIDGE_ENABLED
+ #endif
+ 
++#ifndef AP_SIM_PCA9685_ENABLED
++#define AP_SIM_PCA9685_ENABLED AP_SIM_VNAV_BRIDGE_ENABLED
++#endif
++
+ // vnav-bridge: forward Linux I2C/SPI transfers from a TCP client to the simulated buses
+ #ifndef AP_SIM_VNAV_BRIDGE_ENABLED
+ #define AP_SIM_VNAV_BRIDGE_ENABLED 0
+-- 
+2.56.1
+

@@ -1,0 +1,50 @@
+From bd28a594bfd3ebf92b9fa8ecede8ad467589b2f6 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Fri, 4 Dec 2026 20:32:03 -0300
+Subject: [PATCH 03/23] AP_HAL_SITL: SPI: use the bus number as the device bus
+ id
+
+The table of bus ids only knew buses 0 and 1 and the constructor
+panicked for any other bus. The table maps each bus to its own number,
+so remove it and use the bus number directly. A device on a higher
+bus, such as the buses of the vnav-bridge, can now be created.
+---
+ libraries/AP_HAL_SITL/SPIDevice.cpp | 15 +--------------
+ 1 file changed, 1 insertion(+), 14 deletions(-)
+
+diff --git a/libraries/AP_HAL_SITL/SPIDevice.cpp b/libraries/AP_HAL_SITL/SPIDevice.cpp
+index 9de399ce08..d424c3acb6 100644
+--- a/libraries/AP_HAL_SITL/SPIDevice.cpp
++++ b/libraries/AP_HAL_SITL/SPIDevice.cpp
+@@ -108,16 +108,6 @@ SPIDeviceManager::SPIDeviceManager()
+ {
+ }
+ 
+-static const struct SPIDriverInfo {
+-    // SPIDriver *driver;
+-    uint8_t busid; // used for device IDs in parameters
+-    // uint8_t dma_channel_rx;
+-    // uint8_t dma_channel_tx;
+-} spi_devices[] = {
+-    { 0, },
+-    { 1, },
+-};
+-
+ // name, bus, cs_pin
+ SPIDesc SPIDeviceManager::device_table[] = {
+     { "ramtron", 0, 0 },
+@@ -179,10 +169,7 @@ SPIDevice::SPIDevice(SPIBus &_bus, SPIDesc &_device_desc)
+     : bus(_bus)
+     , device_desc(_device_desc)
+ {
+-    if (_bus.bus >= ARRAY_SIZE(spi_devices)) {
+-        AP_HAL::panic("SPIDevice: bus %u out of range", (unsigned)_bus.bus);
+-    }
+-    set_device_bus(spi_devices[_bus.bus].busid);
++    set_device_bus(_bus.bus);
+     set_device_address(_device_desc.cs_pin);
+ }
+ 
+-- 
+2.56.1
+

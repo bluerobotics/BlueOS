@@ -1,0 +1,316 @@
+From d329f14b376262ec333c0fb9940baa84fcfa2574 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Fri, 4 Dec 2026 21:00:36 -0300
+Subject: [PATCH 06/23] SITL: add the vnav-bridge TCP server
+
+Add a TCP server that runs Linux I2C and SPI transfers from a client on
+the simulated buses. Linux bus N is SITL bus 10 + N. It is off unless
+AP_SIM_VNAV_BRIDGE_ENABLED is 1. The port is SITL_VNAV_PORT, default
+5770. The server listens on 127.0.0.1 only, because its client runs on
+the same host.
+---
+ libraries/SITL/SIM_VNAVBridge.cpp | 248 ++++++++++++++++++++++++++++++
+ libraries/SITL/SIM_VNAVBridge.h   |  19 +++
+ libraries/SITL/SIM_config.h       |   5 +
+ 3 files changed, 272 insertions(+)
+ create mode 100644 libraries/SITL/SIM_VNAVBridge.cpp
+ create mode 100644 libraries/SITL/SIM_VNAVBridge.h
+
+diff --git a/libraries/SITL/SIM_VNAVBridge.cpp b/libraries/SITL/SIM_VNAVBridge.cpp
+new file mode 100644
+index 0000000000..5398cf143d
+--- /dev/null
++++ b/libraries/SITL/SIM_VNAVBridge.cpp
+@@ -0,0 +1,248 @@
++#include "SIM_VNAVBridge.h"
++
++#if AP_SIM_VNAV_BRIDGE_ENABLED
++
++#include <AP_HAL/AP_HAL.h>
++#include <SITL/SITL.h>
++
++#include <arpa/inet.h>
++#include <errno.h>
++#include <netinet/in.h>
++#include <netinet/tcp.h>
++#include <pthread.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/socket.h>
++#include <unistd.h>
++
++using namespace SITL;
++
++namespace {
++
++constexpr uint8_t PROTOCOL_VERSION = 0;
++constexpr uint8_t OP_I2C = 1;
++constexpr uint8_t OP_SPI = 2;
++constexpr uint8_t I2C_MAX_MSGS = 42;
++constexpr uint8_t SPI_MAX_MSGS = 2;
++constexpr uint8_t SPI_FLAG_TX = 2;
++constexpr uint8_t SPI_FLAG_RX = 4;
++constexpr uint8_t BUS_OFFSET = 10;  // Linux bus N is SITL bus 10 + N
++constexpr uint16_t DEFAULT_PORT = 5770;
++constexpr size_t PAYLOAD_MAX = 4096;  // per message; a bigger transfer closes the connection
++
++bool read_all(int fd, void *buf, size_t len)
++{
++    uint8_t *p = (uint8_t *)buf;
++    while (len > 0) {
++        const ssize_t n = ::recv(fd, p, len, 0);
++        if (n <= 0) {
++            if (n < 0 && errno == EINTR) {
++                continue;
++            }
++            return false;
++        }
++        p += n;
++        len -= n;
++    }
++    return true;
++}
++
++bool write_all(int fd, const void *buf, size_t len)
++{
++    const uint8_t *p = (const uint8_t *)buf;
++    while (len > 0) {
++        const ssize_t n = ::send(fd, p, len, MSG_NOSIGNAL);
++        if (n <= 0) {
++            if (n < 0 && errno == EINTR) {
++                continue;
++            }
++            return false;
++        }
++        p += n;
++        len -= n;
++    }
++    return true;
++}
++
++struct Msg {
++    uint8_t flags;
++    uint8_t addr;
++    uint16_t len;
++    uint8_t buf[PAYLOAD_MAX];
++};
++
++// Run one request. Fills `out` with the response data and returns the status.
++int32_t execute(uint8_t op, uint8_t bus, uint8_t target, uint8_t nmsgs, Msg *msgs, uint8_t *out, size_t &out_len)
++{
++    out_len = 0;
++    SITL::SIM *sitl = AP::sitl();
++    if (sitl == nullptr) {
++        return -EAGAIN;  // SITL is not up yet, the forwarder may retry
++    }
++
++    if (op == OP_I2C) {
++        SITL::I2C::i2c_msg i2c_msgs[I2C_MAX_MSGS];
++        for (uint8_t i = 0; i < nmsgs; i++) {
++            i2c_msgs[i] = { uint8_t(BUS_OFFSET + bus), msgs[i].addr, uint8_t(msgs[i].flags & 1 ? I2C_M_RD : 0),
++                            msgs[i].buf, msgs[i].len };
++        }
++        SITL::I2C::i2c_rdwr_ioctl_data data { i2c_msgs, nmsgs };
++        if (sitl->i2c_ioctl(I2C_RDWR, &data) < 0) {
++            return -EREMOTEIO;
++        }
++        for (uint8_t i = 0; i < nmsgs; i++) {
++            if (msgs[i].flags & 1) {
++                memcpy(out + out_len, msgs[i].buf, msgs[i].len);
++                out_len += msgs[i].len;
++            }
++        }
++        return nmsgs;
++    }
++
++    SITL::SPI::spi_ioc_transfer xfers[SPI_MAX_MSGS] {};
++    int32_t total = 0;
++    for (uint8_t i = 0; i < nmsgs; i++) {
++        // a transfer without tx sends zeros; the rx data goes into the same buffer
++        if (!(msgs[i].flags & SPI_FLAG_TX)) {
++            memset(msgs[i].buf, 0, msgs[i].len);
++        }
++        xfers[i].tx_buf = (msgs[i].flags & SPI_FLAG_TX) ? uint64_t(uintptr_t(msgs[i].buf)) : 0;
++        xfers[i].rx_buf = (msgs[i].flags & SPI_FLAG_RX) ? uint64_t(uintptr_t(msgs[i].buf)) : 0;
++        xfers[i].len = msgs[i].len;
++        total += msgs[i].len;
++    }
++    if (xfers[0].tx_buf == 0) {
++        // the SITL devices read their command from the first transfer's tx buffer
++        xfers[0].tx_buf = uint64_t(uintptr_t(msgs[0].buf));
++    }
++    const uint8_t type = nmsgs == 1 ? SPI_TRANSACTION_1LONG : SPI_TRANSACTION_2LONG;
++    if (sitl->spi_ioctl(BUS_OFFSET + bus, target, type, xfers) < 0) {
++        return -EREMOTEIO;
++    }
++    for (uint8_t i = 0; i < nmsgs; i++) {
++        if (msgs[i].flags & SPI_FLAG_RX) {
++            memcpy(out + out_len, msgs[i].buf, msgs[i].len);
++            out_len += msgs[i].len;
++        }
++    }
++    return total;
++}
++
++void *connection_thread(void *arg)
++{
++    const int fd = int(intptr_t(arg));
++    const int one = 1;
++    ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
++
++    Msg *msgs = new Msg[I2C_MAX_MSGS];
++    uint8_t *out = new uint8_t[I2C_MAX_MSGS * PAYLOAD_MAX];
++    uint8_t *resp = new uint8_t[sizeof(int32_t) + I2C_MAX_MSGS * PAYLOAD_MAX];
++
++    for (;;) {
++        uint8_t head[5];  // version, op, bus, target, nmsgs
++        if (!read_all(fd, head, sizeof(head))) {
++            break;
++        }
++        const uint8_t op = head[1], bus = head[2], target = head[3], nmsgs = head[4];
++        const bool valid = head[0] == PROTOCOL_VERSION && nmsgs >= 1 &&
++                     ((op == OP_I2C && nmsgs <= I2C_MAX_MSGS) || (op == OP_SPI && nmsgs <= SPI_MAX_MSGS)) &&
++                     BUS_OFFSET + bus < 256;
++        if (!valid) {
++            // the message layout of an unknown request is not known, so framing is lost: answer and close
++            const int32_t status = -EINVAL;
++            write_all(fd, &status, sizeof(status));
++            break;
++        }
++        bool alive = true;
++        for (uint8_t i = 0; i < nmsgs && alive; i++) {
++            uint8_t mh[4];  // flags, addr, len (u16 LE)
++            alive = read_all(fd, mh, sizeof(mh));
++            if (!alive) {
++                break;
++            }
++            msgs[i].flags = mh[0];
++            msgs[i].addr = mh[1];
++            msgs[i].len = mh[2] | (mh[3] << 8);
++            const bool has_payload = op == OP_I2C ? !(mh[0] & 1) : (mh[0] & SPI_FLAG_TX);
++            if (msgs[i].len > PAYLOAD_MAX) {
++                // too big to buffer: drop the connection rather than lose framing
++                alive = false;
++                break;
++            }
++            if (has_payload) {
++                alive = read_all(fd, msgs[i].buf, msgs[i].len);
++            }
++        }
++        if (!alive) {
++            break;
++        }
++
++        size_t out_len = 0;
++        int32_t status = execute(op, bus, target, nmsgs, msgs, out, out_len);
++        if (status < 0) {
++            out_len = 0;
++        }
++        memcpy(resp, &status, sizeof(status));  // little-endian host
++        memcpy(resp + sizeof(status), out, out_len);
++        if (!write_all(fd, resp, sizeof(status) + out_len)) {
++            break;
++        }
++    }
++
++    delete[] msgs;
++    delete[] out;
++    delete[] resp;
++    ::close(fd);
++    return nullptr;
++}
++
++void *listener_thread(void *)
++{
++    const char *env = getenv("SITL_VNAV_PORT");
++    const uint16_t port = env != nullptr ? atoi(env) : DEFAULT_PORT;
++
++    const int lfd = ::socket(AF_INET, SOCK_STREAM, 0);
++    const int one = 1;
++    ::setsockopt(lfd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
++    sockaddr_in addr {};
++    addr.sin_family = AF_INET;
++    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++    addr.sin_port = htons(port);
++    if (::bind(lfd, (sockaddr *)&addr, sizeof(addr)) != 0 || ::listen(lfd, 8) != 0) {
++        ::fprintf(stderr, "vnav-bridge: cannot listen on port %u: %s\n", port, strerror(errno));
++        return nullptr;
++    }
++    ::fprintf(stderr, "vnav-bridge: listening on 127.0.0.1:%u\n", port);
++
++    for (;;) {
++        const int fd = ::accept(lfd, nullptr, nullptr);
++        if (fd < 0) {
++            continue;
++        }
++        pthread_t tid;
++        pthread_attr_t attr;
++        pthread_attr_init(&attr);
++        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
++        if (pthread_create(&tid, &attr, connection_thread, (void *)intptr_t(fd)) != 0) {
++            ::close(fd);
++        }
++        pthread_attr_destroy(&attr);
++    }
++    return nullptr;
++}
++
++} // namespace
++
++void VNAVBridge::start()
++{
++    static bool started;
++    if (started) {
++        return;
++    }
++    started = true;
++    pthread_t tid;
++    pthread_create(&tid, nullptr, listener_thread, nullptr);
++    pthread_detach(tid);
++}
++
++#endif  // AP_SIM_VNAV_BRIDGE_ENABLED
+diff --git a/libraries/SITL/SIM_VNAVBridge.h b/libraries/SITL/SIM_VNAVBridge.h
+new file mode 100644
+index 0000000000..23688b4d50
+--- /dev/null
++++ b/libraries/SITL/SIM_VNAVBridge.h
+@@ -0,0 +1,19 @@
++#pragma once
++
++#include "SIM_config.h"
++
++#if AP_SIM_VNAV_BRIDGE_ENABLED
++
++namespace SITL {
++
++// TCP server for the vnav-bridge protocol (version 0): a forwarder outside SITL sends Linux I2C and SPI transfers,
++// SITL runs them on its simulated buses. Port: env SITL_VNAV_PORT, default 5770.
++class VNAVBridge {
++public:
++    // start the listener thread, once
++    static void start();
++};
++
++} // namespace SITL
++
++#endif  // AP_SIM_VNAV_BRIDGE_ENABLED
+diff --git a/libraries/SITL/SIM_config.h b/libraries/SITL/SIM_config.h
+index 45ef88c40c..aa188d49b4 100644
+--- a/libraries/SITL/SIM_config.h
++++ b/libraries/SITL/SIM_config.h
+@@ -270,6 +270,11 @@
+ #define AP_SIM_ICM40609_ENABLED (CONFIG_HAL_BOARD == HAL_BOARD_SITL)
+ #endif
+ 
++// vnav-bridge: forward Linux I2C/SPI transfers from a TCP client to the simulated buses
++#ifndef AP_SIM_VNAV_BRIDGE_ENABLED
++#define AP_SIM_VNAV_BRIDGE_ENABLED 0
++#endif
++
+ #ifndef AP_SIM_MS5525_ENABLED
+ #define AP_SIM_MS5525_ENABLED (CONFIG_HAL_BOARD == HAL_BOARD_SITL)
+ #endif
+-- 
+2.56.1
+

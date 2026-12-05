@@ -1,0 +1,154 @@
+From 510d4f8c51a9d3114b0161bcd218eb1bf7687720 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Sat, 5 Dec 2026 00:45:01 -0300
+Subject: [PATCH 14/23] SITL: add the SK6812 SPI device model
+
+Add a model of the Navigator RGB LED on spidev0.0 (SITL bus 10). It
+decodes the 24 SPI bytes that NavigatorLED sends and prints each colour
+change to stdout as "LED r g b".
+---
+ libraries/AP_HAL_SITL/SPIDevice.cpp |  1 +
+ libraries/SITL/SIM_SK6812.cpp       | 37 +++++++++++++++++++++++++++++
+ libraries/SITL/SIM_SK6812.h         | 24 +++++++++++++++++++
+ libraries/SITL/SIM_SPI.cpp          |  8 +++++++
+ libraries/SITL/SIM_config.h         |  4 ++++
+ 5 files changed, 74 insertions(+)
+ create mode 100644 libraries/SITL/SIM_SK6812.cpp
+ create mode 100644 libraries/SITL/SIM_SK6812.h
+
+diff --git a/libraries/AP_HAL_SITL/SPIDevice.cpp b/libraries/AP_HAL_SITL/SPIDevice.cpp
+index 790ac58e85..d1aff60d26 100644
+--- a/libraries/AP_HAL_SITL/SPIDevice.cpp
++++ b/libraries/AP_HAL_SITL/SPIDevice.cpp
+@@ -114,6 +114,7 @@ SPIDesc SPIDeviceManager::device_table[] = {
+     { "dataflash", 1, 0},
+     { "lsm6dsv", 11, 2},
+     { "mmc5983", 11, 1},
++    { "led", 10, 0},
+ };
+ 
+ AP_HAL::SPIDevice *
+diff --git a/libraries/SITL/SIM_SK6812.cpp b/libraries/SITL/SIM_SK6812.cpp
+new file mode 100644
+index 0000000000..37f56cb6bc
+--- /dev/null
++++ b/libraries/SITL/SIM_SK6812.cpp
+@@ -0,0 +1,37 @@
++#include "SIM_SK6812.h"
++
++#if AP_SIM_SK6812_ENABLED
++
++#include <stdio.h>
++#include <string.h>
++
++using namespace SITL;
++
++int SK6812::rdwr(uint8_t count, SPI::spi_ioc_transfer *&data)
++{
++    int total = 0;
++    for (uint8_t i = 0; i < count; i++) {
++        if (data[i].rx_buf != 0) {
++            memset((void *)data[i].rx_buf, 0, data[i].len);
++        }
++        total += data[i].len;
++    }
++    const uint8_t *tx = (const uint8_t *)data[0].tx_buf;
++    if (tx == nullptr || data[0].len != 24) {
++        return total;
++    }
++    // the driver sends 0xF0 for a 1 and 0xC0 for a 0
++    uint32_t grb = 0;
++    for (uint8_t i = 0; i < 24; i++) {
++        grb = (grb << 1) | ((tx[i] & 0x30) ? 1 : 0);
++    }
++    if (!have_last || grb != last_rgb) {
++        last_rgb = grb;
++        have_last = true;
++        printf("LED %u %u %u\n", unsigned((grb >> 8) & 0xff), unsigned(grb >> 16), unsigned(grb & 0xff));
++        fflush(stdout);
++    }
++    return total;
++}
++
++#endif  // AP_SIM_SK6812_ENABLED
+diff --git a/libraries/SITL/SIM_SK6812.h b/libraries/SITL/SIM_SK6812.h
+new file mode 100644
+index 0000000000..82f0774b52
+--- /dev/null
++++ b/libraries/SITL/SIM_SK6812.h
+@@ -0,0 +1,24 @@
++#pragma once
++
++#include "SIM_config.h"
++
++#if AP_SIM_SK6812_ENABLED
++
++#include "SIM_SPIDevice.h"
++
++namespace SITL {
++
++// The Navigator RGB LED (SK6812) on SPI: NavigatorLED sends 24 SPI bytes, one per colour bit, G then R then B.
++// Each colour change is printed to stdout as "LED r g b".
++class SK6812 : public SPIDevice {
++public:
++    int rdwr(uint8_t count, SPI::spi_ioc_transfer *&data) override;
++
++private:
++    uint32_t last_rgb;
++    bool have_last;
++};
++
++} // namespace SITL
++
++#endif  // AP_SIM_SK6812_ENABLED
+diff --git a/libraries/SITL/SIM_SPI.cpp b/libraries/SITL/SIM_SPI.cpp
+index d8e355884c..f4922753df 100644
+--- a/libraries/SITL/SIM_SPI.cpp
++++ b/libraries/SITL/SIM_SPI.cpp
+@@ -28,6 +28,7 @@
+ #include "SIM_ICM20602.h"
+ #include "SIM_LSM6DSV.h"
+ #include "SIM_MMC5983.h"
++#include "SIM_SK6812.h"
+ 
+ #include "SIM_VNAVBridge.h"
+ 
+@@ -52,6 +53,10 @@ static LSM6DSV lsm6dsv;
+ static MMC5983 mmc5983;
+ #endif
+ 
++#if AP_SIM_SK6812_ENABLED
++static SK6812 rgb_led;
++#endif
++
+ struct spi_device_at_cs_pin {
+     uint8_t bus;
+     uint8_t cs_pin;
+@@ -64,6 +69,9 @@ struct spi_device_at_cs_pin {
+ #if AP_SIM_JEDEC_MX25L3206E_ENABLED
+     { 1, 0, jedec_MX25L3206E, nullptr },
+ #endif
++#if AP_SIM_SK6812_ENABLED
++    { 10, 0, rgb_led, "led" },  // Linux spidev0.0 on the Navigator
++#endif
+ #if AP_SIM_ICM20602_ENABLED
+     { 11, 2, icm20602, "icm20602" },  // Linux spidev1.2 on the Navigator
+ #endif
+diff --git a/libraries/SITL/SIM_config.h b/libraries/SITL/SIM_config.h
+index 40dc44cf96..214d8d09b0 100644
+--- a/libraries/SITL/SIM_config.h
++++ b/libraries/SITL/SIM_config.h
+@@ -297,6 +297,10 @@
+ #define AP_SIM_MMC5983_PROBE_ENABLED (AP_SIM_MMC5983_ENABLED && !AP_SIM_VNAV_BRIDGE_ENABLED)
+ #endif
+ 
++#ifndef AP_SIM_SK6812_ENABLED
++#define AP_SIM_SK6812_ENABLED AP_SIM_VNAV_BRIDGE_ENABLED
++#endif
++
+ #ifndef AP_SIM_MS5525_ENABLED
+ #define AP_SIM_MS5525_ENABLED (CONFIG_HAL_BOARD == HAL_BOARD_SITL)
+ #endif
+-- 
+2.56.1
+

@@ -1,0 +1,422 @@
+From 7ea71ce538265222c285f048f2336ab63e92a95c Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Sat, 5 Dec 2026 00:43:52 -0300
+Subject: [PATCH 12/23] SITL: add the LSM6DSV SPI device model
+
+Registers and tagged FIFO as AP_InertialSensor_LSM6DSV uses them. Gyro
+and accel come from the SITL state with the inverse of ROTATION_YAW_270,
+the mounting rotation in the Navigator hwdef. With the bridge off the
+driver can probe the model in SITL (AP_SIM_LSM6DSV_PROBE_ENABLED). The
+model shares chip select 2 with the ICM-20602, so list only one of them
+in SITL_VNAV_CHIPS.
+---
+ libraries/AP_HAL_SITL/SPIDevice.cpp           |   3 +-
+ .../AP_InertialSensor/AP_InertialSensor.cpp   |   3 +
+ libraries/SITL/SIM_LSM6DSV.cpp                | 209 ++++++++++++++++++
+ libraries/SITL/SIM_LSM6DSV.h                  |  39 ++++
+ libraries/SITL/SIM_SPI.cpp                    |   7 +
+ libraries/SITL/SIM_SPIRegisterDevice.h        |  49 ++++
+ libraries/SITL/SIM_config.h                   |   9 +
+ 7 files changed, 318 insertions(+), 1 deletion(-)
+ create mode 100644 libraries/SITL/SIM_LSM6DSV.cpp
+ create mode 100644 libraries/SITL/SIM_LSM6DSV.h
+ create mode 100644 libraries/SITL/SIM_SPIRegisterDevice.h
+
+diff --git a/libraries/AP_HAL_SITL/SPIDevice.cpp b/libraries/AP_HAL_SITL/SPIDevice.cpp
+index d424c3acb6..eea38d5ce2 100644
+--- a/libraries/AP_HAL_SITL/SPIDevice.cpp
++++ b/libraries/AP_HAL_SITL/SPIDevice.cpp
+@@ -111,7 +111,8 @@ SPIDeviceManager::SPIDeviceManager()
+ // name, bus, cs_pin
+ SPIDesc SPIDeviceManager::device_table[] = {
+     { "ramtron", 0, 0 },
+-    { "dataflash", 1, 0}
++    { "dataflash", 1, 0},
++    { "lsm6dsv", 11, 2},
+ };
+ 
+ AP_HAL::SPIDevice *
+diff --git a/libraries/AP_InertialSensor/AP_InertialSensor.cpp b/libraries/AP_InertialSensor/AP_InertialSensor.cpp
+index 7faf9c5663..ae73f0f07e 100644
+--- a/libraries/AP_InertialSensor/AP_InertialSensor.cpp
++++ b/libraries/AP_InertialSensor/AP_InertialSensor.cpp
+@@ -1224,6 +1224,9 @@ AP_InertialSensor::detect_backends(void)
+     for (uint8_t i=0; i<AP::sitl()->imu_count; i++) {
+         ADD_BACKEND(AP_InertialSensor_SITL::detect(*this, i==1?INS_SITL_SENSOR_B:INS_SITL_SENSOR_A));
+     }
++#if AP_SIM_LSM6DSV_PROBE_ENABLED
++    ADD_BACKEND(AP_InertialSensor_LSM6DSV::probe(*this, hal.spi->get_device("lsm6dsv"), ROTATION_YAW_270));
++#endif
+     return;
+ #endif
+ 
+diff --git a/libraries/SITL/SIM_LSM6DSV.cpp b/libraries/SITL/SIM_LSM6DSV.cpp
+new file mode 100644
+index 0000000000..6582fa0e0b
+--- /dev/null
++++ b/libraries/SITL/SIM_LSM6DSV.cpp
+@@ -0,0 +1,209 @@
++#include "SIM_LSM6DSV.h"
++
++#if AP_SIM_LSM6DSV_ENABLED
++
++#include <AP_HAL/AP_HAL.h>
++#include <AP_Math/AP_Math.h>
++#include <SITL/SITL.h>
++
++using namespace SITL;
++
++// register numbers and bits are the ones the driver uses, see AP_InertialSensor_LSM6DSV.cpp
++namespace {
++constexpr uint8_t REG_FIFO_CTRL3 = 0x09;
++constexpr uint8_t REG_FIFO_CTRL4 = 0x0A;
++constexpr uint8_t REG_WHO_AM_I = 0x0F;
++constexpr uint8_t REG_CTRL2 = 0x11;
++constexpr uint8_t REG_CTRL3 = 0x12;
++constexpr uint8_t REG_CTRL6 = 0x15;
++constexpr uint8_t REG_CTRL8 = 0x17;
++constexpr uint8_t REG_FIFO_STATUS1 = 0x1B;
++constexpr uint8_t REG_FIFO_STATUS2 = 0x1C;
++constexpr uint8_t REG_STATUS = 0x1E;
++constexpr uint8_t REG_OUT_TEMP_L = 0x20;
++constexpr uint8_t REG_OUTX_L_G = 0x22;
++constexpr uint8_t REG_OUTX_L_A = 0x28;
++constexpr uint8_t REG_FIFO_DATA_OUT_TAG = 0x78;
++constexpr uint8_t REG_FIFO_DATA_OUT_END = 0x7E;
++
++constexpr uint8_t WHO_AM_I_LSM6DSV16X = 0x70;
++constexpr uint8_t CTRL3_RESET_VALUE = 0x04;  // IF_INC set
++constexpr uint8_t BIT_SW_RESET = 0x01;
++constexpr uint8_t STATUS_XLDA_GDA_TDA = 0x07;
++constexpr uint8_t FIFO_MODE_CONTINUOUS = 0x06;
++constexpr uint8_t TAG_GYRO_NC = 0x01 << 3;
++constexpr uint8_t TAG_ACCEL_NC = 0x02 << 3;
++
++constexpr float TEMP_C = 30.0f;  // datasheet: 0 LSB = 25 C, 256 LSB/C
++}
++
++void LSM6DSV::reset()
++{
++    memset(regs, 0, sizeof(regs));
++    regs[REG_CTRL3] = CTRL3_RESET_VALUE;
++    fifo_reset();
++}
++
++void LSM6DSV::fifo_reset()
++{
++    fifo_head = 0;
++    fifo_len = 0;
++    last_sample_us = AP_HAL::micros64();
++}
++
++// HAODR mode 1 codes 6..12 are 125 Hz to 8 kHz, the only ones the driver uses. 0 means off.
++static uint16_t odr_hz(uint8_t code)
++{
++    return (code >= 6 && code <= 12) ? 125U << (code - 6) : 0;
++}
++
++void LSM6DSV::sample(int16_t gyro[3], int16_t accel[3]) const
++{
++    const auto &state = AP::sitl()->state;
++    // datasheet sensitivities in mdps/LSB and full scale of the accel in g, which are what the driver uses
++    static const float gyro_mdps[16] = { 4.375f, 8.75f, 17.5f, 35.0f, 70.0f, 70.0f, 70.0f, 70.0f,
++                                         70.0f, 70.0f, 70.0f, 70.0f, 140.0f, 70.0f, 70.0f, 70.0f };
++    const float gyro_lsb_per_rads = 1000.0f / gyro_mdps[regs[REG_CTRL6] & 0x0f] / radians(1);
++    const float accel_lsb_per_ms2 = (32768.0f / (2 << (regs[REG_CTRL8] & 3))) / GRAVITY_MSS;
++    // The Navigator hwdef mounts the chip with ROTATION_YAW_270: the driver applies it to the sensor frame data,
++    // so give it the body frame data with the inverse applied.
++    Vector3f body_accel(state.xAccel, state.yAccel, state.zAccel);
++    Vector3f body_gyro(radians(state.rollRate), radians(state.pitchRate), radians(state.yawRate));
++    body_accel.rotate_inverse(ROTATION_YAW_270);
++    body_gyro.rotate_inverse(ROTATION_YAW_270);
++    for (uint8_t i = 0; i < 3; i++) {
++        gyro[i] = constrain_float(roundf(body_gyro[i] * gyro_lsb_per_rads), INT16_MIN, INT16_MAX);
++        accel[i] = constrain_float(roundf(body_accel[i] * accel_lsb_per_ms2), INT16_MIN, INT16_MAX);
++    }
++}
++
++void LSM6DSV::push(uint8_t tag, const int16_t axes[3])
++{
++    uint8_t *w = fifo[(fifo_head + fifo_len) % fifo_words];
++    w[0] = tag;
++    for (uint8_t i = 0; i < 3; i++) {
++        w[1 + 2 * i] = axes[i] & 0xff;
++        w[2 + 2 * i] = axes[i] >> 8;
++    }
++    fifo_len++;
++}
++
++void LSM6DSV::fill_fifo()
++{
++    const uint64_t now = AP_HAL::micros64();
++    const uint16_t hz = odr_hz(regs[REG_CTRL2] & 0x0f);
++    if ((regs[REG_FIFO_CTRL4] & 7) != FIFO_MODE_CONTINUOUS || hz == 0) {
++        last_sample_us = now;
++        return;
++    }
++    const uint32_t period_us = 1000000UL / hz;
++    uint32_t n = (now - last_sample_us) / period_us;
++    if (n == 0) {
++        return;
++    }
++    last_sample_us += n * period_us;
++    // a long stall would only overflow the FIFO anyway
++    n = MIN(n, uint32_t(fifo_words));
++
++    int16_t gyro[3], accel[3];
++    sample(gyro, accel);
++    for (uint32_t i = 0; i < n; i++) {
++        // the real FIFO overwrites the oldest word when full, here the new samples are dropped
++        if (fifo_len + 2 > fifo_words) {
++            return;
++        }
++        if (regs[REG_FIFO_CTRL3] & 0xf0) {
++            push(TAG_GYRO_NC, gyro);
++        }
++        if (regs[REG_FIFO_CTRL3] & 0x0f) {
++            push(TAG_ACCEL_NC, accel);
++        }
++    }
++}
++
++uint8_t LSM6DSV::read_register(uint8_t reg)
++{
++    switch (reg) {
++    case REG_WHO_AM_I:
++        return WHO_AM_I_LSM6DSV16X;
++    case REG_FIFO_STATUS1:
++        return fifo_len & 0xff;
++    case REG_FIFO_STATUS2:
++        return fifo_len >> 8;
++    case REG_STATUS:
++        return STATUS_XLDA_GDA_TDA;
++    case REG_OUT_TEMP_L:
++    case REG_OUT_TEMP_L + 1: {
++        const int16_t t = (TEMP_C - 25.0f) * 256.0f;
++        return reg == REG_OUT_TEMP_L ? t & 0xff : t >> 8;
++    }
++    case REG_FIFO_DATA_OUT_TAG:
++        // reading the tag pops the next word, an empty FIFO reads as tag 0
++        memset(word_out, 0, sizeof(word_out));
++        if (fifo_len > 0) {
++            memcpy(word_out, fifo[fifo_head], sizeof(word_out));
++            fifo_head = (fifo_head + 1) % fifo_words;
++            fifo_len--;
++        }
++        return word_out[0];
++    default:
++        break;
++    }
++    if (reg >= REG_OUTX_L_G && reg < REG_OUTX_L_A + 6) {
++        int16_t gyro[3], accel[3];
++        sample(gyro, accel);
++        const bool is_accel = reg >= REG_OUTX_L_A;
++        const uint8_t i = reg - (is_accel ? REG_OUTX_L_A : REG_OUTX_L_G);
++        if (i < 6) {
++            const int16_t v = (is_accel ? accel : gyro)[i / 2];
++            return (i & 1) ? v >> 8 : v & 0xff;
++        }
++    }
++    if (reg > REG_FIFO_DATA_OUT_TAG && reg <= REG_FIFO_DATA_OUT_END) {
++        return word_out[reg - REG_FIFO_DATA_OUT_TAG];
++    }
++    return regs[reg];
++}
++
++void LSM6DSV::write_register(uint8_t reg, uint8_t value)
++{
++    switch (reg) {
++    case REG_CTRL3:
++        if (value & BIT_SW_RESET) {
++            reset();
++        } else {
++            regs[reg] = value;
++        }
++        break;
++    case REG_FIFO_CTRL4:
++        if ((value & 7) != FIFO_MODE_CONTINUOUS) {
++            fifo_reset();
++        }
++        regs[reg] = value;
++        break;
++    default:
++        // WHO_AM_I, status and output registers are read only
++        if (reg != REG_WHO_AM_I && !(reg >= REG_FIFO_STATUS1 && reg < REG_OUTX_L_A + 6) &&
++            !(reg >= REG_FIFO_DATA_OUT_TAG && reg <= REG_FIFO_DATA_OUT_END)) {
++            regs[reg] = value;
++        }
++        break;
++    }
++}
++
++// the FIFO output registers are one word that the burst read wraps around
++uint8_t LSM6DSV::next_register(uint8_t reg) const
++{
++    return reg == REG_FIFO_DATA_OUT_END ? REG_FIFO_DATA_OUT_TAG : reg + 1;
++}
++
++void LSM6DSV::before_transfer()
++{
++    if (!initialised) {
++        reset();
++        initialised = true;
++    }
++    fill_fifo();
++}
++
++#endif  // AP_SIM_LSM6DSV_ENABLED
+diff --git a/libraries/SITL/SIM_LSM6DSV.h b/libraries/SITL/SIM_LSM6DSV.h
+new file mode 100644
+index 0000000000..c91fb5832a
+--- /dev/null
++++ b/libraries/SITL/SIM_LSM6DSV.h
+@@ -0,0 +1,39 @@
++#pragma once
++
++#include "SIM_config.h"
++
++#if AP_SIM_LSM6DSV_ENABLED
++
++#include "SIM_SPIRegisterDevice.h"
++
++namespace SITL {
++
++// register-level LSM6DSV16X on a simulated SPI bus, for AP_InertialSensor_LSM6DSV: registers and tagged FIFO
++class LSM6DSV : public SPIRegisterDevice {
++protected:
++    void before_transfer() override;
++    uint8_t read_register(uint8_t reg) override;
++    void write_register(uint8_t reg, uint8_t value) override;
++    uint8_t next_register(uint8_t reg) const override;
++
++private:
++    static constexpr uint16_t fifo_words = 512;
++
++    void reset();
++    void fifo_reset();
++    void fill_fifo();
++    void sample(int16_t gyro[3], int16_t accel[3]) const;
++    void push(uint8_t tag, const int16_t axes[3]);
++
++    uint8_t regs[128];
++    uint8_t fifo[fifo_words][7];
++    uint16_t fifo_head;
++    uint16_t fifo_len;
++    uint8_t word_out[7];
++    uint64_t last_sample_us;
++    bool initialised;
++};
++
++} // namespace SITL
++
++#endif  // AP_SIM_LSM6DSV_ENABLED
+diff --git a/libraries/SITL/SIM_SPI.cpp b/libraries/SITL/SIM_SPI.cpp
+index 4729bb97e7..13553fe863 100644
+--- a/libraries/SITL/SIM_SPI.cpp
++++ b/libraries/SITL/SIM_SPI.cpp
+@@ -26,6 +26,7 @@
+ #include "SIM_RAMTRON_FM25V02.h"
+ #include "SIM_JEDEC_MX25L3206E.h"
+ #include "SIM_ICM20602.h"
++#include "SIM_LSM6DSV.h"
+ 
+ #include "SIM_VNAVBridge.h"
+ 
+@@ -43,6 +44,9 @@ static JEDEC_MX25L3206E jedec_MX25L3206E;
+ #if AP_SIM_ICM20602_ENABLED
+ static ICM20602 icm20602;
+ #endif
++#if AP_SIM_LSM6DSV_ENABLED
++static LSM6DSV lsm6dsv;
++#endif
+ 
+ struct spi_device_at_cs_pin {
+     uint8_t bus;
+@@ -59,6 +63,9 @@ struct spi_device_at_cs_pin {
+ #if AP_SIM_ICM20602_ENABLED
+     { 11, 2, icm20602, "icm20602" },  // Linux spidev1.2 on the Navigator
+ #endif
++#if AP_SIM_LSM6DSV_ENABLED
++    { 11, 2, lsm6dsv, "lsm6dsv" },  // Linux spidev1.2 on the Navigator, same chip select as the ICM-20602
++#endif
+ };
+ 
+ static bool device_present(const spi_device_at_cs_pin &dev)
+diff --git a/libraries/SITL/SIM_SPIRegisterDevice.h b/libraries/SITL/SIM_SPIRegisterDevice.h
+new file mode 100644
+index 0000000000..9b8baba35c
+--- /dev/null
++++ b/libraries/SITL/SIM_SPIRegisterDevice.h
+@@ -0,0 +1,49 @@
++#pragma once
++
++#include "SIM_SPIDevice.h"
++
++namespace SITL {
++
++// SPI chip with a register map where bit 7 of the first byte means read, as spidev and the AP drivers send it.
++// All calls come from the SPI lock in SIM_SPI.cpp, so there is no lock here.
++class SPIRegisterDevice : public SPIDevice {
++public:
++    int rdwr(uint8_t count, SPI::spi_ioc_transfer *&data) override {
++        const uint8_t *tx = (const uint8_t *)data[0].tx_buf;
++        if (tx == nullptr || data[0].len < 1) {
++            return -1;
++        }
++        before_transfer();
++        uint8_t reg = tx[0] & 0x7f;
++        if (!(tx[0] & 0x80)) {
++            for (uint32_t i = 1; i < data[0].len; i++) {
++                write_register(reg, tx[i]);
++                reg = next_register(reg);
++            }
++            return data[0].len;
++        }
++        // full duplex: the first rx byte is clocked out with the register number. Otherwise a second transfer reads.
++        const bool duplex = count == 1 && data[0].rx_buf != 0;
++        if (!duplex && (count != 2 || data[1].rx_buf == 0)) {
++            return -1;
++        }
++        uint8_t *rx = (uint8_t *)(duplex ? data[0].rx_buf : data[1].rx_buf);
++        const uint32_t len = duplex ? data[0].len : data[1].len;
++        for (uint32_t i = duplex ? 1 : 0; i < len; i++) {
++            rx[i] = read_register(reg);
++            reg = next_register(reg);
++        }
++        if (duplex) {
++            rx[0] = 0;
++        }
++        return len;
++    }
++
++protected:
++    virtual void before_transfer() {}
++    virtual uint8_t read_register(uint8_t reg) = 0;
++    virtual void write_register(uint8_t reg, uint8_t value) = 0;
++    virtual uint8_t next_register(uint8_t reg) const { return reg + 1; }
++};
++
++} // namespace SITL
+diff --git a/libraries/SITL/SIM_config.h b/libraries/SITL/SIM_config.h
+index 2544e8085b..aabd4e725d 100644
+--- a/libraries/SITL/SIM_config.h
++++ b/libraries/SITL/SIM_config.h
+@@ -279,6 +279,15 @@
+ #define AP_SIM_ICM20602_ENABLED AP_SIM_VNAV_BRIDGE_ENABLED
+ #endif
+ 
++#ifndef AP_SIM_LSM6DSV_ENABLED
++#define AP_SIM_LSM6DSV_ENABLED AP_SIM_VNAV_BRIDGE_ENABLED
++#endif
++
++// with the bridge on, the bridge client is the only master of the LSM6DSV
++#ifndef AP_SIM_LSM6DSV_PROBE_ENABLED
++#define AP_SIM_LSM6DSV_PROBE_ENABLED (AP_SIM_LSM6DSV_ENABLED && !AP_SIM_VNAV_BRIDGE_ENABLED)
++#endif
++
+ #ifndef AP_SIM_MS5525_ENABLED
+ #define AP_SIM_MS5525_ENABLED (CONFIG_HAL_BOARD == HAL_BOARD_SITL)
+ #endif
+-- 
+2.56.1
+

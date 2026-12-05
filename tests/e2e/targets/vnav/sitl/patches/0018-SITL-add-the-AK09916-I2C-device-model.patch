@@ -1,0 +1,167 @@
+From f10baa2983a38e3f25aab757bc2628c2d8d26cf8 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Sat, 5 Dec 2026 00:42:58 -0300
+Subject: [PATCH 18/23] SITL: add the AK09916 I2C device model
+
+Model the AK09915 magnetometer of the Navigator (device id 0x10) at I2C
+bus 11, address 0x0C. The field is the SITL body field with the inverse of
+ROTATION_YAW_270, so the ArduPilot driver reads back the body field.
+---
+ libraries/SITL/SIM_AK09916.cpp | 60 ++++++++++++++++++++++++++++++++++
+ libraries/SITL/SIM_AK09916.h   | 28 ++++++++++++++++
+ libraries/SITL/SIM_I2C.cpp     |  7 ++++
+ libraries/SITL/SIM_config.h    |  4 +++
+ 4 files changed, 99 insertions(+)
+ create mode 100644 libraries/SITL/SIM_AK09916.cpp
+ create mode 100644 libraries/SITL/SIM_AK09916.h
+
+diff --git a/libraries/SITL/SIM_AK09916.cpp b/libraries/SITL/SIM_AK09916.cpp
+new file mode 100644
+index 0000000000..635140c76b
+--- /dev/null
++++ b/libraries/SITL/SIM_AK09916.cpp
+@@ -0,0 +1,60 @@
++#include "SIM_AK09916.h"
++
++#if AP_SIM_AK09916_ENABLED
++
++#include <AP_Math/AP_Math.h>
++#include <SITL/SITL.h>
++
++using namespace SITL;
++
++namespace {
++constexpr uint8_t REG_COMPANY_ID = 0x00;
++constexpr uint8_t REG_DEVICE_ID = 0x01;
++constexpr uint8_t REG_ST1 = 0x10;
++constexpr uint8_t REG_HXL = 0x11;
++constexpr uint8_t REG_CNTL2 = 0x31;
++constexpr uint8_t REG_CNTL3 = 0x32;
++constexpr uint8_t COMPANY_ID_AKM = 0x48;
++constexpr uint8_t DEVICE_ID_AK09915 = 0x10;
++constexpr float MILLIGAUSS_PER_LSB = 1.5f;  // 0.15 uT
++constexpr enum Rotation MOUNTING = ROTATION_YAW_270;  // navigator hwdef.dat
++}
++
++AK09916::AK09916()
++{
++    regs[REG_COMPANY_ID] = COMPANY_ID_AKM;
++    regs[REG_DEVICE_ID] = DEVICE_ID_AK09915;
++}
++
++void AK09916::fill_measurement()
++{
++    Vector3f f = AP::sitl()->state.bodyMagField;
++    f.rotate_inverse(MOUNTING);
++    for (uint8_t i = 0; i < 3; i++) {
++        const int16_t raw = constrain_float(f[i] / MILLIGAUSS_PER_LSB, -32752, 32752);
++        regs[REG_HXL + 2 * i] = raw & 0xff;
++        regs[REG_HXL + 2 * i + 1] = raw >> 8;
++    }
++    regs[REG_ST1] = (regs[REG_CNTL2] & 0x1f) != 0;  // DRDY only in a measurement mode
++}
++
++uint8_t AK09916::read_reg(uint8_t reg)
++{
++    if (reg == REG_ST1) {
++        fill_measurement();
++    }
++    return regs[reg];
++}
++
++void AK09916::write_reg(uint8_t reg, uint8_t value)
++{
++    if (reg <= REG_ST1 + 8) {
++        return;  // id and data registers are read-only
++    }
++    regs[reg] = value;
++    if (reg == REG_CNTL3 && (value & 1)) {
++        regs[REG_CNTL2] = 0;  // soft reset
++    }
++}
++
++#endif  // AP_SIM_AK09916_ENABLED
+diff --git a/libraries/SITL/SIM_AK09916.h b/libraries/SITL/SIM_AK09916.h
+new file mode 100644
+index 0000000000..f7e148a5a4
+--- /dev/null
++++ b/libraries/SITL/SIM_AK09916.h
+@@ -0,0 +1,28 @@
++#pragma once
++
++#include "SIM_config.h"
++
++#if AP_SIM_AK09916_ENABLED
++
++#include "SIM_I2CRegisterRAM.h"
++
++namespace SITL {
++
++// AKM AK09915 (device id 0x10, BlueOS reports this chip on the Navigator), continuous measurement mode.
++// Register map from AP_Compass_AK09916.cpp. The field is the SITL truth field with the inverse of the mounting
++// rotation applied, so the driver rotation gives back the body frame.
++class AK09916 : public I2CRegisterRAM {
++public:
++    AK09916();
++
++protected:
++    uint8_t read_reg(uint8_t reg) override;
++    void write_reg(uint8_t reg, uint8_t value) override;
++
++private:
++    void fill_measurement();
++};
++
++} // namespace SITL
++
++#endif  // AP_SIM_AK09916_ENABLED
+diff --git a/libraries/SITL/SIM_I2C.cpp b/libraries/SITL/SIM_I2C.cpp
+index 896a9313b5..24edbbbe55 100644
+--- a/libraries/SITL/SIM_I2C.cpp
++++ b/libraries/SITL/SIM_I2C.cpp
+@@ -25,6 +25,7 @@
+ #include "SIM_VNAVBridge.h"
+ 
+ #include "SIM_Airspeed_DLVR.h"
++#include "SIM_AK09916.h"
+ #include "SIM_AS5600.h"
+ #include "SIM_BattMonitor_SMBus_Generic.h"
+ #include "SIM_BattMonitor_SMBus_Maxell.h"
+@@ -104,6 +105,9 @@ static MCP9600 mcp9600;
+ #if AP_SIM_ICM40609_ENABLED
+ static ICM40609 icm40609;
+ #endif
++#if AP_SIM_AK09916_ENABLED
++static AK09916 ak09916;
++#endif
+ #if AP_SIM_BMP280_ENABLED
+ static BMP280 bmp280;
+ #endif
+@@ -164,6 +168,9 @@ struct i2c_device_at_address {
+     // devices are updated, which saves simulating the many unused ones
+     bool active;
+ } i2c_devices[] {
++#if AP_SIM_AK09916_ENABLED
++    { 11, 0x0C, ak09916, "ak09916" },  // Linux i2c-1 on the Navigator
++#endif
+ #if AP_SIM_BMP280_ENABLED
+     { 11, 0x76, bmp280, "bmp280" },  // Linux i2c-1 on the Navigator
+ #endif
+diff --git a/libraries/SITL/SIM_config.h b/libraries/SITL/SIM_config.h
+index ce8bf37e74..57cd8fa3c4 100644
+--- a/libraries/SITL/SIM_config.h
++++ b/libraries/SITL/SIM_config.h
+@@ -309,6 +309,10 @@
+ #define AP_SIM_SK6812_ENABLED AP_SIM_VNAV_BRIDGE_ENABLED
+ #endif
+ 
++#ifndef AP_SIM_AK09916_ENABLED
++#define AP_SIM_AK09916_ENABLED AP_SIM_VNAV_BRIDGE_ENABLED
++#endif
++
+ #ifndef AP_SIM_MS5525_ENABLED
+ #define AP_SIM_MS5525_ENABLED (CONFIG_HAL_BOARD == HAL_BOARD_SITL)
+ #endif
+-- 
+2.56.1
+

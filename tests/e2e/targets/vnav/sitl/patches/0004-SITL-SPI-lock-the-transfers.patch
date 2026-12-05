@@ -1,0 +1,50 @@
+From 85b17b50a66a564d8a989bc6970f3d8bd909af9a Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Fri, 4 Dec 2026 20:32:03 -0300
+Subject: [PATCH 04/23] SITL: SPI: lock the transfers
+
+The SITL SPI code ran a transfer on the thread of the caller. A second
+thread can now call it at the same time, and the devices keep state in
+the transfer. Take a semaphore for the full transfer.
+---
+ libraries/SITL/SIM_SPI.cpp | 1 +
+ libraries/SITL/SIM_SPI.h   | 4 ++++
+ 2 files changed, 5 insertions(+)
+
+diff --git a/libraries/SITL/SIM_SPI.cpp b/libraries/SITL/SIM_SPI.cpp
+index 0afbf30a89..5a370d6bf6 100644
+--- a/libraries/SITL/SIM_SPI.cpp
++++ b/libraries/SITL/SIM_SPI.cpp
+@@ -79,6 +79,7 @@ void SPI::update(const class Aircraft &aircraft)
+ 
+ int SPI::ioctl_transaction(uint8_t bus, uint8_t cs_pin, uint8_t count, spi_ioc_transfer *data)
+ {
++    WITH_SEMAPHORE(sem);
+     for (auto &dev_at_cs_pin : spi_devices) {
+         if (dev_at_cs_pin.cs_pin != cs_pin) {
+             continue;
+diff --git a/libraries/SITL/SIM_SPI.h b/libraries/SITL/SIM_SPI.h
+index 47daace425..d05fe1a865 100644
+--- a/libraries/SITL/SIM_SPI.h
++++ b/libraries/SITL/SIM_SPI.h
+@@ -20,6 +20,7 @@
+ #pragma once
+ 
+ #include <AP_Param/AP_Param.h>
++#include <AP_HAL/Semaphores.h>
+ 
+ #include "stdint.h"
+ 
+@@ -54,6 +55,9 @@ public:
+     // end "the following"
+ 
+ private:
++    // transfers can come from the bus thread and from vnav-bridge threads
++    HAL_Semaphore sem;
++
+     int ioctl_transaction(uint8_t bus, uint8_t cs_pin, uint8_t count, spi_ioc_transfer *data);
+ 
+ };
+-- 
+2.56.1
+

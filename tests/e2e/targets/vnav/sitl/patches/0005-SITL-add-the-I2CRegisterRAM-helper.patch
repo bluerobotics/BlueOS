@@ -1,0 +1,66 @@
+From b5fc15fbbd915b2c56c12118c066947bcf45a659 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jo=C3=A3o=20Ant=C3=B4nio=20Cardoso?= <joao.maker@gmail.com>
+Date: Fri, 4 Dec 2026 21:00:36 -0300
+Subject: [PATCH 05/23] SITL: add the I2CRegisterRAM helper
+
+Add a base class for I2C devices with a 256-byte register file and a
+register pointer, as most register-based chips have. A write message
+sets the pointer and stores the bytes that follow. A read message
+returns bytes from the pointer. A model can override read_reg(),
+write_reg() and auto_increment().
+---
+ libraries/SITL/SIM_I2CRegisterRAM.h | 42 +++++++++++++++++++++++++++++
+ 1 file changed, 42 insertions(+)
+ create mode 100644 libraries/SITL/SIM_I2CRegisterRAM.h
+
+diff --git a/libraries/SITL/SIM_I2CRegisterRAM.h b/libraries/SITL/SIM_I2CRegisterRAM.h
+new file mode 100644
+index 0000000000..fb054d1e8c
+--- /dev/null
++++ b/libraries/SITL/SIM_I2CRegisterRAM.h
+@@ -0,0 +1,42 @@
++#pragma once
++
++#include "SIM_I2CDevice.h"
++
++namespace SITL {
++
++// I2C device with a 256-byte register file and a register pointer, as most register-based chips have.
++// Write message: first byte sets the pointer, the following bytes are stored. Read message: bytes come from the
++// pointer. The pointer increments after each byte when auto_increment() is true.
++class I2CRegisterRAM : public I2CDevice {
++public:
++    int rdwr(I2C::i2c_rdwr_ioctl_data *&data) override {
++        for (uint8_t m = 0; m < data->nmsgs; m++) {
++            const auto &msg = data->msgs[m];
++            if (msg.flags & I2C_M_RD) {
++                for (uint16_t i = 0; i < msg.len; i++) {
++                    msg.buf[i] = read_reg(pointer);
++                    pointer += auto_increment();
++                }
++            } else if (msg.len > 0) {
++                pointer = msg.buf[0];
++                for (uint16_t i = 1; i < msg.len; i++) {
++                    write_reg(pointer, msg.buf[i]);
++                    pointer += auto_increment();
++                }
++            }
++        }
++        return 0;
++    }
++
++protected:
++    virtual uint8_t read_reg(uint8_t reg) { return regs[reg]; }
++    virtual void write_reg(uint8_t reg, uint8_t value) { regs[reg] = value; }
++    virtual bool auto_increment() const { return true; }
++
++    uint8_t regs[256] {};
++
++private:
++    uint8_t pointer;
++};
++
++} // namespace SITL
+-- 
+2.56.1
+

@@ -6,9 +6,12 @@ dependencies = [
   "pytest==7.4.2",
 ]
 
+[dependency-groups]
+vnav = ["pymavlink==2.4.49"]
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
-testpaths = ["scenarios"]
+testpaths = ["scenarios", "targets"]
 log_cli = true
 log_cli_level = "INFO"
 log_cli_format = "%(asctime)s +%(relativeCreated)6.0fms %(levelname)-7s %(message)s"
