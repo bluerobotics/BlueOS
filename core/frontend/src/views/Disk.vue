@@ -251,7 +251,6 @@ export default Vue.extend({
     return {
       activeTab: 0,
       path: '/',
-      depth: 2,
       includeFiles: true,
       minSizeKb: 0,
       selectedPaths: [] as string[],
@@ -343,12 +342,11 @@ export default Vue.extend({
   methods: {
     async fetchUsage(): Promise<void> {
       const currentPath = this.path as string
-      const currentDepth = this.depth as number
       const currentIncludeFiles = this.includeFiles as boolean
       const currentMinSizeKb = this.minSizeKb as number
       await disk_store.fetchUsage({
         path: currentPath || '/',
-        depth: Math.max(currentDepth, 0),
+        depth: 1,
         include_files: currentIncludeFiles,
         min_size_bytes: Math.max(0, currentMinSizeKb * 1024),
       })
