@@ -192,14 +192,14 @@ jobs:
           fi
 
       - name: Login to DockerHub
-        if: success() && github.event_name != 'pull_request'
+        if: success() && github.event_name != 'pull_request' && (github.repository_owner == 'bluerobotics' || env.DOCKER_USERNAME != '')
         uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
 
       - name: Docker Buildx (push)
-        if: success() && github.event_name != 'pull_request'
+        if: success() && github.event_name != 'pull_request' && (github.repository_owner == 'bluerobotics' || env.DOCKER_USERNAME != '')
         run: |
           docker buildx build \
             --output "type=image,push=true" \
@@ -208,7 +208,7 @@ jobs:
             ${{ steps.prepare.outputs.buildx_registry_cache_to }}
 
       - name: Inspect image
-        if: always() && github.event_name != 'pull_request'
+        if: always() && github.event_name != 'pull_request' && (github.repository_owner == 'bluerobotics' || env.DOCKER_USERNAME != '')
         run: |
           docker buildx imagetools \
             inspect ${{ steps.prepare.outputs.docker_image }}:${{ steps.prepare.outputs.version }}
