@@ -68,12 +68,14 @@
           />
           <div
             v-if="!filtered_networks.isEmpty()"
-            @mouseenter="frozen_networks = connectable_networks"
-            @mouseleave="frozen_networks = undefined"
+            @mouseenter="freezeNetworkOrder"
+            @mouseleave="releaseNetworkOrder"
+            @focusin="freezeNetworkOrder"
+            @focusout="releaseNetworkOrder"
           >
             <wifi-network-card
-              v-for="(network, key) in filtered_networks"
-              :key="key"
+              v-for="network in filtered_networks"
+              :key="network.ssid"
               class="available-network"
               :network="network"
               @click="openConnectionDialog"
@@ -275,6 +277,19 @@ export default Vue.extend({
     beacon.registerBeaconListener(this)
   },
   methods: {
+    freezeNetworkOrder(): void {
+      this.frozen_networks ??= this.connectable_networks
+    },
+    releaseNetworkOrder(event: MouseEvent | FocusEvent): void {
+      const list = event.currentTarget as HTMLElement
+      const focus_target = event.type === 'focusout' ? event.relatedTarget : document.activeElement
+      const focus_inside = focus_target instanceof Node && list.contains(focus_target)
+      const pointer_inside = event.type === 'focusout' && list.matches(':hover')
+      if (pointer_inside || focus_inside) {
+        return
+      }
+      this.frozen_networks = undefined
+    },
     forgetNetwork(network: Network): void {
       wifi.forgettNetwork(network)
     },
