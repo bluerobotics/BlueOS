@@ -1,13 +1,16 @@
+import contextlib
 import logging
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+import tty
+from collections.abc import Iterator
 from pathlib import Path
 
 from blueos.core import BlueOS
-from features.vehicle import VirtualNavigator
+from features.vehicle import SerialPeer, VirtualNavigator
 from images import BOOTSTRAP, CORE
 from targets import docker
 from targets.target import Target
@@ -19,6 +22,9 @@ HERE = Path(__file__).resolve().parent
 BUILD_DIR = E2E_DIR / ".cache" / "vnav"
 STATE_DIR = "/var/lib/vnav"
 PCA9685_CLOCK_MHZ = 24.576
+# The GPIO registers of the BCM2711 as the firmware maps them: the file bound to /dev/mem is as long as this address
+GPIO_BASE = 0xFE200000
+GPFSEL0, GPSET0, GPCLR0, GPLEV0 = 0x00, 0x1C, 0x28, 0x34
 CONTAINERS = ("blueos-bootstrap", "blueos-core")
 # The core reads the Pi model and the SoC address range from these
 BINDS = {
@@ -26,6 +32,24 @@ BINDS = {
     "/run/vnav-dt": {"bind": "/run/vnav-dt", "mode": "ro"},
 }
 logger = logging.getLogger(__name__)
+
+
+class PtyPeer:
+    """The master side of a pseudo terminal, its slave is the serial port of the firmware"""
+
+    def __init__(self) -> None:
+        self.master, self.slave = os.openpty()
+        os.set_blocking(self.master, False)
+        tty.setraw(self.slave)
+        self.path = os.ttyname(self.slave)
+
+    def write(self, data: bytes) -> None:
+        with contextlib.suppress(BlockingIOError):
+            os.write(self.master, data)
+
+    def close(self) -> None:
+        os.close(self.master)
+        os.close(self.slave)
 
 
 class VnavVirtualNavigator:
@@ -41,6 +65,34 @@ class VnavVirtualNavigator:
         values = self.target.shell(f"sudo sh -c '{reads}'").split()
         on_low, on_high, off_low, off_high, prescale = (int(value, 16) for value in values)
         return round((((off_high << 8) | off_low) - ((on_high << 8) | on_low)) * (prescale + 1) / PCA9685_CLOCK_MHZ)
+
+    @staticmethod
+    def gpio_register(offset: int, value: int | None = None) -> int:
+        """Reads a GPIO register from the file the firmware maps as /dev/mem, writes it when there is a value"""
+        with open(f"{STATE_DIR}/mem", "r+b", buffering=0) as memory:
+            if value is not None:
+                os.pwrite(memory.fileno(), value.to_bytes(4, "little"), GPIO_BASE + offset)
+            return int.from_bytes(os.pread(memory.fileno(), 4, GPIO_BASE + offset), "little")
+
+    def set_gpio_input(self, pin: int, level: bool) -> None:
+        levels = self.gpio_register(GPLEV0)
+        self.gpio_register(GPLEV0, levels | 1 << pin if level else levels & ~(1 << pin))
+
+    def gpio_output(self, pin: int) -> dict[str, bool]:
+        mode = self.gpio_register(GPFSEL0 + 4 * (pin // 10)) >> (pin % 10 * 3) & 0b111
+        return {
+            "output": mode == 1,
+            "set": bool(self.gpio_register(GPSET0) & 1 << pin),
+            "clear": bool(self.gpio_register(GPCLR0) & 1 << pin),
+        }
+
+    @contextlib.contextmanager
+    def serial_peer(self) -> Iterator[SerialPeer]:
+        peer = PtyPeer()
+        try:
+            yield peer
+        finally:
+            peer.close()
 
     def copy_firmware_logs(self, destination: Path) -> list[Path]:
         return self.target.copy_firmware_logs(destination)

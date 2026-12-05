@@ -47,7 +47,9 @@ done
 [ $missing = 0 ] || { echo "the forwarders did not create $DEVICES" >&2; exit 1; }
 
 # The firmware maps the GPIO registers at 0xfe200000
+# The tests drive the input pins by writing the file, so the user who started the target owns it
 truncate -s $((0xfe201000)) "$STATE/mem"
+chown "${SUDO_UID:-0}" "$STATE/mem"
 if ! mountpoint -q /dev/mem; then
     mount --bind "$STATE/mem" /dev/mem
     touch "$STATE/devmem"

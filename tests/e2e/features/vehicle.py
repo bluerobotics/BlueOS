@@ -1,5 +1,16 @@
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Protocol
+
+
+class SerialPeer(Protocol):
+    """The other end of a serial port the firmware uses"""
+
+    path: str
+    """Where the firmware opens the port"""
+
+    def write(self, data: bytes) -> None:
+        """Sends bytes to the firmware, drops them when its input buffer is full"""
 
 
 class VirtualNavigator(Protocol):
@@ -14,3 +25,13 @@ class VirtualNavigator(Protocol):
 
     def copy_firmware_logs(self, destination: Path) -> list[Path]:
         """Copies the dataflash logs of the firmware, oldest first"""
+
+    def set_gpio_input(self, pin: int, level: bool) -> None:
+        """Drives a GPIO pin the firmware reads, like a sensor wired to it"""
+
+    def gpio_output(self, pin: int) -> dict[str, bool]:
+        """What the firmware did to a GPIO pin: "output" (mode), "set" and "clear" (it wrote the pin high or low at
+        least once, the target keeps no order)"""
+
+    def serial_peer(self) -> AbstractContextManager[SerialPeer]:
+        """A serial port that works only for the duration of the context"""
