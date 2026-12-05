@@ -7,7 +7,7 @@ from pathlib import Path
 
 from blueos.core import BlueOS
 from features.network import ClientPc, Router
-from targets.sil import docker
+from targets import docker
 from targets.sil.client_pc import SilClientPcDriver
 from targets.sil.router import SilRouterDriver
 from targets.sil.vm.qemu import Qemu
