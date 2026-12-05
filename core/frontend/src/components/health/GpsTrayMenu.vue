@@ -100,6 +100,8 @@ import {
 } from '@/libs/MAVLink2Rest/mavlink2rest-ts/messages/mavlink2rest-message'
 import { OneMoreTime } from '@/one-more-time'
 import autopilot_data from '@/store/autopilot'
+import type { EkfStatus } from '@/utils/gps_position'
+import { ekf_position_missing } from '@/utils/gps_position'
 
 const POSITION_GRACE_PERIOD_MS = 5000
 // Resolution of the reactive clock and of the shared fix timestamps
@@ -152,6 +154,7 @@ export default Vue.extend({
       last_position_date: undefined as undefined | Date,
       gps_detected: false,
       global_position_int: undefined as undefined | GlobalPositionInt,
+      ekf_status_report: undefined as undefined | EkfStatus,
       gps_raw_int: undefined as undefined | GpsRawInt,
       listeners: [] as Listener[],
     }
@@ -328,13 +331,7 @@ export default Vue.extend({
       if (now.getTime() - last_position_date.getTime() > this.time_limit_message) {
         return true
       }
-      if (this.global_position_int === undefined) {
-        return false
-      }
-      // GCS_MAVLINK::send_global_position_int ignores AP_AHRS::get_location failures and repeats the last location.
-      // It is zeroed until the EKF has an origin, a position lost later keeps the old coordinates and is not caught.
-      const { lat, lon } = this.global_position_int
-      return lat === 0 && lon === 0
+      return ekf_position_missing(this.global_position_int, this.ekf_status_report)
     },
     tooltip(): string {
       const { connection_description: description, satellites_number: satellites } = this
@@ -377,6 +374,16 @@ export default Vue.extend({
         this.last_message_date = new Date()
         this.last_position_date = this.last_message_date
         this.global_position_int = message?.message as GlobalPositionInt
+      }).setFrequency(0)),
+    )
+
+    this.listeners.push(
+      markRaw(mavlink2rest.startListening('EKF_STATUS_REPORT').setCallback((message) => {
+        if (message?.header.system_id !== autopilot_data.system_id || message?.header.component_id !== 1) {
+          return
+        }
+
+        this.ekf_status_report = message?.message as EkfStatus
       }).setFrequency(0)),
     )
 
