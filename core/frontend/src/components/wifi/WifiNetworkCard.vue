@@ -4,13 +4,15 @@
     :color="connected ? 'primary' : ''"
   >
     <v-row
-      flat
-      class="d-flex align-center pa-0 ma-0"
+      tag="button"
+      type="button"
+      class="network-card-button d-flex align-center pa-0 ma-0 text-left"
       @click="emitClick"
     >
-      <v-col :cols="1" />
+      <v-col tag="span" :cols="1" />
 
       <v-col
+        tag="span"
         :cols="7"
         class="d-flex flex-column justify-center"
       >
@@ -23,25 +25,25 @@
         </span>
       </v-col>
 
-      <v-col :cols="1">
+      <v-col tag="span" :cols="1">
         <v-icon class="d-flex flex-justify-center">
           {{ network_saved_icon }}
         </v-icon>
       </v-col>
 
-      <v-col :cols="1">
+      <v-col tag="span" :cols="1">
         <v-icon class="d-flex flex-justify-center">
           {{ network_protection_icon }}
         </v-icon>
       </v-col>
 
-      <v-col :cols="1">
+      <v-col tag="span" :cols="1">
         <v-icon class="d-flex flex-justify-center">
           {{ signal_strength_icon }}
         </v-icon>
       </v-col>
 
-      <v-col :cols="1" />
+      <v-col tag="span" :cols="1" />
     </v-row>
   </v-sheet>
 </template>
@@ -96,6 +98,15 @@ export default Vue.extend({
 </script>
 
 <style>
+  .network-card-button {
+    width: 100%;
+  }
+
+  .network-card-button:focus-visible {
+    outline: 2px solid currentcolor;
+    outline-offset: -2px;
+  }
+
   .network-card:hover {
     cursor: pointer;
     background-color: #2174aa;
