@@ -1,14 +1,15 @@
 name: E2E Tests vnav
 
 # BlueOS on an arm64 runner that looks like a Pi 4 with a Navigator: the sensors come from the ArduPilot SITL.
-# Unlike e2e.yml, it runs the registry images of the tag below, because the CI builds no arm64 core image.
+# The core image is the one the caller built when core-artifact is set, and the master image of the registry otherwise.
 
 on:
   workflow_call:
     inputs:
-      core-image:
-        type: string
-        default: bluerobotics/blueos-core:master
+      core-artifact:
+        description: Test the arm64 core image that the calling workflow uploaded as an artifact
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -16,7 +17,6 @@ permissions:
 
 env:
   E2E_TARGET: vnav
-  E2E_CORE_IMAGE: ${{ inputs.core-image || 'bluerobotics/blueos-core:master' }}
 
 jobs:
   vnav:
@@ -56,6 +56,20 @@ jobs:
 
       - name: Install the latest version of uv
         uses: astral-sh/setup-uv@v8.0.0
+
+      - name: Download the core image
+        if: inputs.core-artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: BlueOS-core-docker-image-arm64-v8
+          path: tests/e2e/.cache/core
+
+      - name: Choose the core image
+        if: inputs.core-artifact
+        run: |
+          # The image tag is a short hash from a full clone, which can be longer than one from this shallow clone
+          IMAGE=$(docker load --input .cache/core/*.tar | grep --only-matching "[^ ]*:${GITHUB_SHA::7}[0-9a-f]*")
+          echo "E2E_CORE_IMAGE=${IMAGE}" >> $GITHUB_ENV
 
       - name: Restore the SITL build
         id: cache-sitl

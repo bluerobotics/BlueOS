@@ -284,6 +284,12 @@ jobs:
     with:
       bootstrap-image: bluerobotics/blueos-bootstrap:master
 
+  e2e-vnav-tests:
+    needs: deploy-docker-images
+    uses: ./.github/workflows/e2e-vnav.yml
+    with:
+      core-artifact: true
+
   deploy-raspberry-image:
     needs: deploy-docker-images
     if: >-
