@@ -2,6 +2,7 @@
   <div>
     <wifi-updater v-if="!wifi_service_disabled" />
     <v-menu
+      v-model="menu_open"
       :close-on-content-click="false"
       nudge-left="500"
       nudge-bottom="25"
@@ -11,11 +12,14 @@
       >
         <v-card
           id="wifi-tray-menu-button"
+          tag="button"
+          type="button"
           class="px-1"
           elevation="0"
           color="transparent"
           v-bind="attrs"
           v-on="on"
+          @keydown.tab.exact.native="focusMenu"
         >
           <v-icon
             v-tooltip="{
@@ -29,7 +33,10 @@
           </v-icon>
         </v-card>
       </template>
-      <wifi-manager v-if="!wifi_service_disabled" />
+      <wifi-manager
+        v-if="!wifi_service_disabled"
+        ref="manager"
+      />
       <v-card
         v-else
         elevation="1"
@@ -63,6 +70,7 @@ export default Vue.extend({
   },
   data() {
     return {
+      menu_open: false,
       disabled_services: undefined as string[] | undefined,
     }
   },
@@ -87,6 +95,20 @@ export default Vue.extend({
     commander.getEnvironmentVariables().then((environment_variables) => {
       this.disabled_services = ((environment_variables?.BLUEOS_DISABLE_SERVICES as string) ?? '').split(',') as string[]
     })
+  },
+  methods: {
+    focusMenu(event: KeyboardEvent): void {
+      if (!this.menu_open) {
+        return
+      }
+      // Vuetify renders the open menu outside the tray's tab order.
+      const manager = this.$refs.manager as Vue | undefined
+      const first_button = manager?.$el.querySelector<HTMLButtonElement>('button:not([disabled])')
+      if (first_button) {
+        event.preventDefault()
+        first_button.focus()
+      }
+    },
   },
 })
 </script>
