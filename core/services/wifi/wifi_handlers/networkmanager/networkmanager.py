@@ -9,6 +9,7 @@ from typing import Any, List, Optional
 
 import sdbus
 from commonwealth.utils.general import device_id
+from exceptions import BusyError
 from loguru import logger
 from sdbus_async.networkmanager import (
     AccessPoint,
@@ -33,6 +34,7 @@ class InvalidConfigurationError(Exception):
     pass
 
 
+# pylint: disable=too-many-instance-attributes
 class NetworkManagerWifi(AbstractWifiManager):
     """NetworkManager implementation of the WiFi manager interface.
 
@@ -50,6 +52,7 @@ class NetworkManagerWifi(AbstractWifiManager):
         self._create_ap_process: Optional[subprocess.Popen[str]] = None
         self._ap_interface = "uap0"
         self._tasks: List[asyncio.Task[Any]] = []
+        self._scan_task: Optional[asyncio.Task[None]] = None
         self._nm = NetworkManager(self._bus)
         self._nm_settings = NetworkManagerSettings(self._bus)
         logger.info("NetworkManagerWifi initialized")
@@ -158,16 +161,47 @@ class NetworkManagerWifi(AbstractWifiManager):
             assert self._device_path is not None
             device = NetworkDeviceWireless(self._device_path, self._bus)
             if await device.last_scan > 10000:
-                await device.request_scan({})
-                logger.info("Requested WiFi scan")
+                self._start_scan(device)
             await asyncio.sleep(10)
 
+    def _start_scan(self, device: NetworkDeviceWireless) -> bool:
+        if self._scan_task is not None and not self._scan_task.done():
+            return False
+
+        self._scan_task = asyncio.create_task(self._track_scan(device))
+        return True
+
+    async def _track_scan(self, device: NetworkDeviceWireless) -> None:
+        async def wait_for_scan() -> None:
+            previous_scan = await device.last_scan
+            await device.request_scan({})
+            logger.info("Requested WiFi scan")
+
+            while await device.last_scan == previous_scan:
+                await asyncio.sleep(0.2)
+
+        try:
+            await asyncio.wait_for(wait_for_scan(), timeout=30)
+        except TimeoutError:
+            logger.warning("Timed out waiting for WiFi scan to finish")
+        except Exception as error:
+            logger.error(f"Error during WiFi scan: {error}")
+
+    # pylint: disable=too-many-branches
     async def get_wifi_available(self) -> List[ScannedWifiNetwork]:
         if not self._device_path or not self._nm:
             return []
 
         try:
             device = NetworkDeviceWireless(self._device_path, bus=self._bus)
+        except Exception as e:
+            logger.error(f"Error getting available networks: {e}")
+            return []
+
+        if not self._start_scan(device):
+            raise BusyError("A WiFi scan is already in progress.")
+
+        try:
             networks: List[ScannedWifiNetwork] = []
 
             ap_paths = await device.get_all_access_points()
@@ -540,6 +574,16 @@ class NetworkManagerWifi(AbstractWifiManager):
 
         # Disable hotspot first to stop any running processes
         await self.disable_hotspot(save_settings=False)
+
+        if self._scan_task and not self._scan_task.done():
+            self._scan_task.cancel()
+            try:
+                await self._scan_task
+            except (asyncio.CancelledError, CancelledError):
+                pass
+            except Exception as e:
+                logger.error(f"Error while cancelling scan task: {e}")
+        self._scan_task = None
 
         # Cancel all background tasks
         for task in self._tasks:
