@@ -15,7 +15,6 @@ from images import BOOTSTRAP, CORE
 from targets import docker
 from targets.target import Target
 from targets.vnav.sitl import Sitl
-from utils.retry import wait_until
 
 E2E_DIR = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -31,6 +30,8 @@ BINDS = {
     f"{STATE_DIR}/cpuinfo": {"bind": "/proc/cpuinfo", "mode": "ro"},
     "/run/vnav-dt": {"bind": "/run/vnav-dt", "mode": "ro"},
 }
+# linux/arm/v7 runs the 32-bit userland of the core image on a 64-bit kernel, like BlueOS on a 32-bit Raspberry Pi OS
+CORE_PLATFORM = os.environ.get("E2E_CORE_PLATFORM", "")
 logger = logging.getLogger(__name__)
 
 
@@ -94,6 +95,10 @@ class VnavVirtualNavigator:
         finally:
             peer.close()
 
+    def platform(self) -> str:
+        # ardupilot_manager looks at the userland of the core, not at the kernel
+        return "navigator" if CORE_PLATFORM == "linux/arm/v7" else "navigator64"
+
     def copy_firmware_logs(self, destination: Path) -> list[Path]:
         return self.target.copy_firmware_logs(destination)
 
@@ -128,17 +133,9 @@ class VnavTarget(Target):
         logger.debug("starting sitl")
         self.sitl.start()
         self.shell(f"sudo {HERE}/setup.sh {BUILD_DIR} {self.run_dir}")
-        for image in (CORE, BOOTSTRAP):
+        for image, platform in ((CORE, CORE_PLATFORM), (BOOTSTRAP, "")):
             # CI loads the core image it built, which no registry has
-            if subprocess.run(
-                ["sudo", "docker", "image", "inspect", image], capture_output=True, check=False
-            ).returncode:
-                wait_until(
-                    lambda image=image: self.shell(f"sudo docker pull -q {image}"),  # type: ignore[misc]
-                    600,
-                    errors=(RuntimeError,),
-                    description=f"docker pull {image}",
-                )
+            docker.pull_if_missing(image, platform)
         logger.debug("starting bootstrap")
         docker.start_bootstrap(self.shell, self.run_dir, BINDS)
         BlueOS(self.base_url).wait_ready()
@@ -180,6 +177,15 @@ class VnavTarget(Target):
             self.copy_firmware_logs(self.run_dir / "firmware-logs")
         except RuntimeError as error:
             logger.warning("no firmware logs: %s", error)
+
+    def check_bus_ioctls(self, bits: int) -> None:
+        binary = BUILD_DIR / ("bench" if bits == 64 else f"bench{bits}")
+        if not binary.exists():
+            raise NotImplementedError(f"{binary.name} was not built, no {bits}-bit compiler on this host")
+        # Some arm64 CPUs, like the Neoverse-V3, cannot run 32-bit programs
+        if bits == 32 and not re.search(r"CPU op-mode.*32-bit", self.shell("lscpu")):
+            raise NotImplementedError("this CPU cannot run 32-bit programs")
+        self.shell(f"sudo {binary} check")
 
     def round_trip_us(self) -> dict[str, dict[str, float]]:
         """The time of one I2C or SPI transfer from a process to the simulated chip, as p50 and p99 per device"""

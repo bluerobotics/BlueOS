@@ -23,6 +23,9 @@ class VirtualNavigator(Protocol):
     def pwm_us(self, channel: int) -> int:
         """The pulse width the PCA9685 gives to channel (0 is SERVO1)"""
 
+    def platform(self) -> str:
+        """The platform ardupilot_manager must report for this Navigator: navigator (32-bit userland) or navigator64"""
+
     def copy_firmware_logs(self, destination: Path) -> list[Path]:
         """Copies the dataflash logs of the firmware, oldest first"""
 

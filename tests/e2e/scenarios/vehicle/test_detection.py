@@ -1,9 +1,10 @@
 from blueos.core import BlueOS
+from features.vehicle import VirtualNavigator
 
 
-def test_blueos_detects_navigator64(vehicle: BlueOS) -> None:
-    assert vehicle.ardupilot.board()["platform"] == "navigator64"
-    assert "navigator64" in [board["platform"] for board in vehicle.ardupilot.available_boards()]
+def test_blueos_detects_navigator(vehicle: BlueOS, simulator: VirtualNavigator) -> None:
+    assert vehicle.ardupilot.board()["platform"] == simulator.platform()
+    assert simulator.platform() in [board["platform"] for board in vehicle.ardupilot.available_boards()]
 
 
 def test_firmware_is_ardusub(vehicle: BlueOS) -> None:
