@@ -12,6 +12,7 @@ from utils.dockerhub import (
     DNS_FAILURE_MESSAGE,
     TagFetcher,
     TagMetadata,
+    dockerhub_repository,
     get_current_arch,
     get_json_with_retry,
     is_name_resolution_error,
@@ -522,3 +523,83 @@ async def test_fetch_remote_tags_sha_dns_error() -> None:
     assert fetch_sha.await_count == 1
     assert {tag.tag for tag in tags} == {"master", "latest"}
     assert all(tag.sha is None for tag in tags)
+
+
+@pytest.mark.parametrize(
+    "repository, expected",
+    [
+        ("bluerobotics/blueos-core", "bluerobotics/blueos-core"),
+        ("docker.io/bluerobotics/blueos-core", "bluerobotics/blueos-core"),
+        ("index.docker.io/bluerobotics/blueos-core", "bluerobotics/blueos-core"),
+        ("registry-1.docker.io/bluerobotics/blueos-core", "bluerobotics/blueos-core"),
+        # another registry is not Docker Hub, and a namespace cannot contain dots, so neither is stripped
+        ("ghcr.io/bluerobotics/blueos-core", "ghcr.io/bluerobotics/blueos-core"),
+        ("joaozinho/blueos-core", "joaozinho/blueos-core"),
+    ],
+)
+def test_dockerhub_repository_strips_docker_hub_registry(repository: str, expected: str) -> None:
+    assert dockerhub_repository(repository) == expected
+
+
+@pytest.mark.parametrize(
+    "registry",
+    ["docker.io/", "index.docker.io/", "registry-1.docker.io/"],
+)
+async def test_fetch_remote_tags_strips_registry_from_urls_but_keeps_it_in_metadata(registry: str) -> None:
+    """Podman names the image `docker.io/...`, which Docker Hub's API does not accept in URLs"""
+    fetcher = TagFetcher()
+    repository = f"{registry}bluerobotics/blueos-core"
+    tags_payload = {
+        "results": [
+            {
+                "name": "master",
+                "last_updated": "2020-01-01",
+                "images": [
+                    {"architecture": "amd64", "last_pushed": "2020-01-01", "digest": "sha256:abc"},
+                ],
+            },
+        ]
+    }
+    requested: list[str] = []
+
+    async def fake_get_json(_session: Any, url: str, **_kwargs: Any) -> tuple[int, str, dict[str, Any]]:
+        requested.append(url)
+        return 200, "", tags_payload
+
+    with (
+        mock.patch.object(TagFetcher, "_get_token", new_callable=AsyncMock, return_value="tok") as get_token,
+        mock.patch("utils.dockerhub.get_json_with_retry", side_effect=fake_get_json),
+        mock.patch("utils.dockerhub.get_current_arch", return_value="amd64"),
+    ):
+        _errors, tags = await fetcher.fetch_remote_tags(repository, [])
+
+    get_token.assert_awaited_once_with(auth_url="https://auth.docker.io", image_name="bluerobotics/blueos-core")
+    assert requested == [
+        "https://hub.docker.com//v2/repositories/bluerobotics/blueos-core/tags/?page_size=200&page=1&ordering=last_updated"
+    ]
+    # the prefix stays so remote entries keep matching the names Podman reports for local images
+    assert [tag.repository for tag in tags] == [repository]
+    assert [tag.image for tag in tags] == ["blueos-core"]
+
+
+async def test_fetch_sha_strips_registry_from_manifest_url() -> None:
+    fetcher = TagFetcher()
+    fetcher.last_token = "tok"
+    metadata = TagMetadata(
+        repository="docker.io/bluerobotics/blueos-core",
+        image="blueos-core",
+        tag="master",
+        last_modified="2020-01-01",
+        sha=None,
+        digest="sha256:abc",
+    )
+    requested: list[str] = []
+
+    async def fake_get_json(_session: Any, url: str, **_kwargs: Any) -> tuple[int, str, dict[str, Any]]:
+        requested.append(url)
+        return 200, "", {"config": {"digest": "sha256:config"}}
+
+    with mock.patch("utils.dockerhub.get_json_with_retry", side_effect=fake_get_json):
+        assert await fetcher.fetch_sha(metadata) == "sha256:config"
+
+    assert requested == ["https://index.docker.io/v2/bluerobotics/blueos-core/manifests/sha256:abc"]
