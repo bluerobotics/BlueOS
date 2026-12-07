@@ -316,8 +316,8 @@ import Vue from 'vue'
 import {
   FirmwareInstallLog,
   firmwareInstallResult,
+  followFirmwareInstall,
   lastFirmwareInstallError,
-  readFirmwareInstallStream,
 } from '@/components/autopilot/AutopilotManagerUpdater'
 import WarningDialog from '@/components/common/WarningDialog.vue'
 import Notifier from '@/libs/notifier'
@@ -338,13 +338,8 @@ import {
 } from '@/types/autopilot'
 import { autopilot_service } from '@/types/frontend_services'
 import back_axios from '@/utils/api'
-import { sleep } from '@/utils/helper_functions'
 
 const notifier = new Notifier(autopilot_service)
-
-// The autopilot manager may restart while installing, give it time to come back before giving up
-const INSTALL_FOLLOW_ATTEMPTS = 5
-const INSTALL_FOLLOW_RETRY_DELAY_MS = 2000
 
 enum InstallStatus {
   NotStarted,
@@ -721,65 +716,28 @@ export default Vue.extend({
         }
       }
 
-      autopilot.setInstallingFirmware(true)
-      try {
-        let response: Response
-        try {
-          // Raw fetch since back_axios buffers the whole response, the install log is shown while it streams
-          response = await fetch(url, requestOptions)
-        } catch (error) {
+      // Raw fetch since back_axios buffers the whole response, the install log is shown while it streams
+      const network_error_message = this.upload_type === UploadType.File
+        ? t`Upload fail. If the file was changed, clean the form and re-select it.`
+        : t`Could not communicate with the autopilot manager.`
+      function start(): Promise<Response> {
+        return fetch(url, requestOptions).catch((error) => {
           // fetch rejects with a TypeError on network failures, like Chrome's net::ERR_UPLOAD_FILE_CHANGED
-          if (!(error instanceof TypeError)) {
-            this.failInstall(error.message)
-          } else if (this.upload_type === UploadType.File) {
-            this.failInstall(t`Upload fail. If the file was changed, clean the form and re-select it.`)
-          } else {
-            this.failInstall(t`Could not communicate with the autopilot manager.`)
-          }
-          return
-        }
-        if (!response.ok) {
-          this.failInstall(await this.installHttpErrorMessage(response))
-          return
-        }
-        try {
-          const { signal } = this.install_stream_abort_controller
-          this.finishInstall(await readFirmwareInstallStream(response, this.appendInstallLogs, signal))
-        } catch (error) {
-          // The install keeps running on the backend when the connection drops, follow it again
-          await this.followInstallAfterDisconnect()
-        }
-      } finally {
-        autopilot.setInstallingFirmware(false)
+          throw error instanceof TypeError ? new Error(network_error_message) : error
+        })
       }
+      await this.followInstall(start)
     },
-    async followInstallAfterDisconnect(): Promise<void> {
+    async followInstall(start: () => Promise<Response>): Promise<void> {
       const { signal } = this.install_stream_abort_controller
-      for (let attempt = 0; attempt < INSTALL_FOLLOW_ATTEMPTS && !signal.aborted; attempt += 1) {
-        await sleep(INSTALL_FOLLOW_RETRY_DELAY_MS)
-        const response = await fetch(`${autopilot.API_URL_V2}/install_firmware_progress`, { signal })
-          .catch(() => null)
-        // 404 means no installation is running anymore, and finished installs are not replayed
-        if (response?.status === 404) {
-          this.failInstall(
-            t`Lost connection to the autopilot manager, check the firmware version after the autopilot restarts.`,
-          )
-          return
-        }
-        if (response?.ok) {
-          // The progress stream replays the whole install log
+      try {
+        this.finishInstall(await followFirmwareInstall(start, this.appendInstallLogs, signal, () => {
           this.install_logs = []
-          const logs = await readFirmwareInstallStream(response, this.appendInstallLogs, signal).catch(() => null)
-          if (logs !== null) {
-            this.finishInstall(logs)
-            return
-          }
-        } else {
-          response?.body?.cancel().catch(() => undefined)
+        }))
+      } catch (error) {
+        if (!signal.aborted) {
+          this.failInstall(error.message)
         }
-      }
-      if (!signal.aborted) {
-        this.failInstall(t`Could not communicate with the autopilot manager.`)
       }
     },
     // Re-attaches to an installation started before this page was (re)loaded
@@ -793,24 +751,7 @@ export default Vue.extend({
       }
       this.install_status = InstallStatus.Installing
       this.install_logs = []
-      autopilot.setInstallingFirmware(true)
-      try {
-        this.finishInstall(await readFirmwareInstallStream(response, this.appendInstallLogs, signal))
-      } catch (error) {
-        await this.followInstallAfterDisconnect()
-      } finally {
-        autopilot.setInstallingFirmware(false)
-      }
-    },
-    async installHttpErrorMessage(response: Response): Promise<string> {
-      if (response.status === 423) {
-        return t`Another firmware installation is already in progress.`
-      }
-      const body = await response.json().catch(() => null)
-      if (typeof body?.detail === 'string') {
-        return body.detail
-      }
-      return response.statusText || `HTTP ${response.status}`
+      await this.followInstall(() => Promise.resolve(response))
     },
     appendInstallLogs(logs: FirmwareInstallLog[]): void {
       this.install_logs.push(...logs.filter((log) => log.stream !== 'control'))

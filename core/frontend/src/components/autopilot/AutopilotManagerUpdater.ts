@@ -1,5 +1,6 @@
 import { AxiosResponse } from 'axios'
 import { SemVer } from 'semver'
+import { t } from 'ttag'
 
 import Notifier from '@/libs/notifier'
 import autopilot_data from '@/store/autopilot'
@@ -8,8 +9,13 @@ import { Firmware, SITLFrame, Vehicle } from '@/types/autopilot'
 import { Dictionary } from '@/types/common'
 import { autopilot_service } from '@/types/frontend_services'
 import back_axios from '@/utils/api'
+import { sleep } from '@/utils/helper_functions'
 
 const notifier = new Notifier(autopilot_service)
+
+// The autopilot manager may restart while installing, give it time to come back before giving up
+const INSTALL_FOLLOW_ATTEMPTS = 5
+const INSTALL_FOLLOW_RETRY_DELAY_MS = 2000
 
 export interface FirmwareInstallLog {
   stream: string
@@ -79,6 +85,74 @@ export async function readFirmwareInstallStream(
     }
   } finally {
     signal?.removeEventListener('abort', cancel)
+  }
+}
+
+async function installHttpErrorMessage(response: Response): Promise<string> {
+  if (response.status === 423) {
+    return t`Another firmware installation is already in progress.`
+  }
+  const body = await response.json().catch(() => null)
+  if (typeof body?.detail === 'string') {
+    return body.detail
+  }
+  return response.statusText || `HTTP ${response.status}`
+}
+
+async function followInstallAfterDisconnect(
+  on_logs: (logs: FirmwareInstallLog[]) => void,
+  signal?: AbortSignal,
+  on_replay?: () => void,
+): Promise<FirmwareInstallLog[]> {
+  for (let attempt = 0; attempt < INSTALL_FOLLOW_ATTEMPTS && !signal?.aborted; attempt += 1) {
+    await sleep(INSTALL_FOLLOW_RETRY_DELAY_MS)
+    const response = await fetch(`${autopilot.API_URL_V2}/install_firmware_progress`, { signal })
+      .catch(() => null)
+    // 404 means no installation is running anymore, and finished installs are not replayed
+    if (response?.status === 404) {
+      throw new Error(
+        t`Lost connection to the autopilot manager, check the firmware version after the autopilot restarts.`,
+      )
+    }
+    if (response?.ok) {
+      // The progress stream replays the whole install log
+      on_replay?.()
+      const logs = await readFirmwareInstallStream(response, on_logs, signal).catch(() => null)
+      if (logs !== null) {
+        return logs
+      }
+    } else {
+      response?.body?.cancel().catch(() => undefined)
+    }
+  }
+  if (signal?.aborted) {
+    throw new Error('Stopped following the firmware install')
+  }
+  throw new Error(t`Could not communicate with the autopilot manager.`)
+}
+
+// Follows the install started by `start` until its end, even if the connection drops while the backend installs.
+// Rejects with a displayable message on failure. Aborting `signal` stops following, the install keeps running.
+export async function followFirmwareInstall(
+  start: () => Promise<Response>,
+  on_logs: (logs: FirmwareInstallLog[]) => void,
+  signal?: AbortSignal,
+  on_replay?: () => void,
+): Promise<FirmwareInstallLog[]> {
+  autopilot.setInstallingFirmware(true)
+  try {
+    const response = await start()
+    if (!response.ok) {
+      throw new Error(await installHttpErrorMessage(response))
+    }
+    try {
+      return await readFirmwareInstallStream(response, on_logs, signal)
+    } catch (error) {
+      // The install keeps running on the backend when the connection drops, follow it again
+      return await followInstallAfterDisconnect(on_logs, signal, on_replay)
+    }
+  } finally {
+    autopilot.setInstallingFirmware(false)
   }
 }
 
@@ -221,28 +295,20 @@ export async function installFirmwareFromUrl(
   make_default: boolean | undefined,
   default_params?: Dictionary<number>,
 ): Promise<void> {
-  const response: AxiosResponse<string> = await back_axios({
-    method: 'post',
-    url: `${autopilot.API_URL_V2}/install_firmware_from_url`,
-    // Flashing a serial board alone can take up to 180 s, then the autopilot is restarted
-    timeout: 300000,
-    // The response is NDJSON, which must not go through axios' JSON parsing
-    responseType: 'text',
-    params: {
-      // eslint-disable-next-line object-shorthand
-      url: url,
-      make_default: make_default ?? false,
-    },
-    data: {
-      params: default_params ?? {},
-    },
-  })
+  const params = new URLSearchParams({ url: url.toString(), make_default: String(make_default ?? false) })
+  function start(): Promise<Response> {
+    return fetch(`${autopilot.API_URL_V2}/install_firmware_from_url?${params}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ params: default_params ?? {} }),
+    })
+  }
+  const logs = await followFirmwareInstall(start, () => undefined)
     .catch((error) => {
       const message = `Failed to install firmware from ${url}: ${error.message}`
       notifier.pushError('AUTOPILOT_FIRMWARE_INSTALL_FAIL', message)
       throw new Error(error)
     })
-  const logs = parseFirmwareInstallLines(response.data.split('\n'))
   if (firmwareInstallResult(logs) !== 'done') {
     throw new Error(lastFirmwareInstallError(logs) ?? 'Firmware installation did not complete')
   }
