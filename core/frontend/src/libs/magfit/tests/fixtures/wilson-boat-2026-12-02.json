@@ -1,0 +1,2501 @@
+{
+  "path": "wilson-boat-2026-12-02.bin",
+  "kind": "dataflash",
+  "location": {
+    "lat": 48.4328746,
+    "lon": -123.36701839999999,
+    "source": "GPS"
+  },
+  "earthField": [
+    181.09260973470987,
+    50.19637220869155,
+    496.7625599870171
+  ],
+  "compasses": [
+    {
+      "name": "MAG[0]",
+      "instance": 1,
+      "options": {
+        "fitType": "offsets",
+        "fitMotor": false,
+        "yawSource": "mag"
+      },
+      "fit": {
+        "ok": true,
+        "fitType": "offsets",
+        "valid": true,
+        "violations": [],
+        "warnings": [],
+        "cal": {
+          "offsets": [
+            788.4467256700202,
+            -710.3106353582987,
+            366.95966068752585
+          ],
+          "diagonals": [
+            1,
+            1,
+            1
+          ],
+          "offDiagonals": [
+            0,
+            0,
+            0
+          ],
+          "scale": 1,
+          "motor": [
+            0,
+            0,
+            0
+          ]
+        },
+        "rmsError": 390.103182255743,
+        "numSamples": 506,
+        "coverage": 0.075,
+        "excitation": 0.021084416136049125,
+        "iterations": 100,
+        "converged": false,
+        "candidates": [
+          {
+            "fitType": "offsets",
+            "ok": true,
+            "valid": true,
+            "rmsError": 390.103182255743,
+            "message": null
+          },
+          {
+            "fitType": "scale",
+            "ok": false,
+            "valid": false,
+            "rmsError": null,
+            "message": "Fit failed: the best fit scale (-0.552) is outside the range the firmware applies (0.667 to 1.5), the expected field does not match the data (check the location and yaw source)"
+          }
+        ]
+      },
+      "before": 1418.945997544327,
+      "after": 390.103182255743,
+      "holdout": {
+        "before": null,
+        "after": null,
+        "error": "few-samples",
+        "message": null
+      },
+      "fieldCheck": {
+        "strengthRatio": 1.458763103293449,
+        "inclinationErrorDeg": -25.41880151616857
+      },
+      "iron": null,
+      "alternatives": [],
+      "logCalibration": {
+        "offsets": [
+          -254.87396240234375,
+          124.88652038574219,
+          279.3800048828125
+        ],
+        "diagonals": [
+          1,
+          1,
+          1
+        ],
+        "offDiagonals": [
+          0,
+          0,
+          0
+        ],
+        "scale": 1.0011500120162964,
+        "motor": [
+          1.3031690120697021,
+          -0.9455779790878296,
+          -0.13435600697994232
+        ]
+      },
+      "orientation": {
+        "orientationName": "COMPASS_ORIENT",
+        "externalName": "COMPASS_EXTERNAL",
+        "orientation": 12,
+        "external": true,
+        "rotation": 12,
+        "rotationParam": "COMPASS_ORIENT"
+      },
+      "orientationCheck": {
+        "checked": true,
+        "orientation": 12,
+        "correct": false,
+        "costRatio": 43.52226813796807,
+        "minCostRatio": 2,
+        "suggestion": 8,
+        "loggedRmsError": 390.1059378310331,
+        "results": [
+          {
+            "rotation": 8,
+            "rmsError": 29.597768140950297,
+            "cal": {
+              "offsets": [
+                -465.85216938041964,
+                429.45265841858503,
+                303.76828109645083
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 20,
+            "rmsError": 195.26064693872382,
+            "cal": {
+              "offsets": [
+                -475.8213743289458,
+                -81.71780391538375,
+                999.2257744025418
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 16,
+            "rmsError": 201.52688787651442,
+            "cal": {
+              "offsets": [
+                -449.45076647346207,
+                -91.78836979376332,
+                -131.845659834688
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 24,
+            "rmsError": 225.629409798324,
+            "cal": {
+              "offsets": [
+                270.90102184674333,
+                -742.8196100603778,
+                940.0821207308884
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 10,
+            "rmsError": 227.9639807462256,
+            "cal": {
+              "offsets": [
+                -356.969479367926,
+                -668.8963662341386,
+                332.54679111606185
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 18,
+            "rmsError": 234.0920214557237,
+            "cal": {
+              "offsets": [
+                275.6245471877512,
+                -659.1987624058951,
+                -144.12980545943125
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 28,
+            "rmsError": 253.87931096780036,
+            "cal": {
+              "offsets": [
+                -338.31243348867724,
+                -227.80334719807354,
+                945.6033709890309
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 30,
+            "rmsError": 258.35990561867897,
+            "cal": {
+              "offsets": [
+                780.9116104899585,
+                -22.155201744052388,
+                981.0009068031618
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 14,
+            "rmsError": 259.6583994259818,
+            "cal": {
+              "offsets": [
+                781.4644257710657,
+                457.3109215498316,
+                350.0743217788758
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 0,
+            "rmsError": 273.10237396100587,
+            "cal": {
+              "offsets": [
+                -458.31800715492255,
+                -716.7026404587542,
+                516.7706358229874
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 36,
+            "rmsError": 280.2220741705737,
+            "cal": {
+              "offsets": [
+                280.50389235390605,
+                446.9047780447693,
+                989.7810857628454
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 34,
+            "rmsError": 285.44202205568524,
+            "cal": {
+              "offsets": [
+                285.59755491990376,
+                458.0091645584024,
+                -151.404084729981
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 29,
+            "rmsError": 296.3873197249145,
+            "cal": {
+              "offsets": [
+                173.5301494244109,
+                470.46781790299957,
+                982.9799949882149
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 2,
+            "rmsError": 310.0789220417243,
+            "cal": {
+              "offsets": [
+                737.6196647116847,
+                -664.6456327697837,
+                505.68871222132526
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 22,
+            "rmsError": 315.66108447636265,
+            "cal": {
+              "offsets": [
+                174.7574622763895,
+                -673.6647503723956,
+                975.9658092042795
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 33,
+            "rmsError": 351.70170472577075,
+            "cal": {
+              "offsets": [
+                765.59213573858,
+                -122.64985737326124,
+                -117.42445982296279
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 6,
+            "rmsError": 351.8687023501642,
+            "cal": {
+              "offsets": [
+                -383.39098708030207,
+                474.0726281817269,
+                500.54329410042203
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 35,
+            "rmsError": 352.40552489221443,
+            "cal": {
+              "offsets": [
+                -381.2830105279268,
+                -87.29121300332774,
+                -136.41185665435074
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 37,
+            "rmsError": 356.5857195001582,
+            "cal": {
+              "offsets": [
+                155.0329856180662,
+                468.73760279780316,
+                -138.08854601510274
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 31,
+            "rmsError": 370.16922050214475,
+            "cal": {
+              "offsets": [
+                817.0129011289433,
+                -178.87681395924278,
+                989.7357564389025
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 4,
+            "rmsError": 382.4738260846722,
+            "cal": {
+              "offsets": [
+                807.1981934707121,
+                486.24943918733953,
+                496.0456437649238
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 12,
+            "rmsError": 390.1059378310331,
+            "cal": {
+              "offsets": [
+                788.1489614150489,
+                -711.8108610246431,
+                366.5688291756935
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 32,
+            "rmsError": 402.77059640241737,
+            "cal": {
+              "offsets": [
+                788.3360562052019,
+                -44.50055542235574,
+                -127.4408516107982
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 25,
+            "rmsError": 420.18444117481,
+            "cal": {
+              "offsets": [
+                158.83571306068367,
+                -680.5455011525278,
+                -119.73733125473422
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          }
+        ]
+      },
+      "motorRemoved": true,
+      "changedParams": [],
+      "error": null,
+      "reoriented": {
+        "rotation": 8,
+        "fit": {
+          "ok": true,
+          "fitType": "scale",
+          "valid": true,
+          "violations": [],
+          "warnings": [],
+          "cal": {
+            "offsets": [
+              -469.47986546123883,
+              435.3969808715358,
+              272.4321512266962
+            ],
+            "diagonals": [
+              1,
+              1,
+              1
+            ],
+            "offDiagonals": [
+              0,
+              0,
+              0
+            ],
+            "scale": 1.0721094449292767,
+            "motor": [
+              0,
+              0,
+              0
+            ]
+          },
+          "rmsError": 22.732470640628677,
+          "numSamples": 506,
+          "coverage": 0.25,
+          "excitation": 0.1566202816049222,
+          "iterations": 6,
+          "converged": true,
+          "candidates": [
+            {
+              "fitType": "offsets",
+              "ok": true,
+              "valid": true,
+              "rmsError": 31.18847871215877,
+              "message": null
+            },
+            {
+              "fitType": "scale",
+              "ok": true,
+              "valid": true,
+              "rmsError": 22.732470640628677,
+              "message": null
+            }
+          ]
+        },
+        "before": 1533.5681604749598,
+        "after": 22.732470640628677,
+        "fieldCheck": {
+          "strengthRatio": 0.975163311132611,
+          "inclinationErrorDeg": 0.9563908548254432
+        },
+        "options": {
+          "fitType": "scale",
+          "fitMotor": false,
+          "yawSource": "mag"
+        },
+        "holdout": {
+          "before": null,
+          "after": null,
+          "error": "few-samples",
+          "message": null
+        },
+        "iron": null,
+        "alternatives": []
+      }
+    },
+    {
+      "name": "MAG[1]",
+      "instance": 2,
+      "options": {
+        "fitType": "scale",
+        "fitMotor": false,
+        "yawSource": "mag"
+      },
+      "fit": {
+        "ok": true,
+        "fitType": "scale",
+        "valid": true,
+        "violations": [],
+        "warnings": [],
+        "cal": {
+          "offsets": [
+            -209.07995669298833,
+            188.09159455687598,
+            174.80191099012282
+          ],
+          "diagonals": [
+            1,
+            1,
+            1
+          ],
+          "offDiagonals": [
+            0,
+            0,
+            0
+          ],
+          "scale": 1.0940073844622267,
+          "motor": [
+            0,
+            0,
+            0
+          ]
+        },
+        "rmsError": 17.43639553262773,
+        "numSamples": 506,
+        "coverage": 0.25,
+        "excitation": 0.1570645246804023,
+        "iterations": 6,
+        "converged": true,
+        "candidates": [
+          {
+            "fitType": "offsets",
+            "ok": true,
+            "valid": true,
+            "rmsError": 32.523673530014754,
+            "message": null
+          },
+          {
+            "fitType": "scale",
+            "ok": true,
+            "valid": true,
+            "rmsError": 17.43639553262773,
+            "message": null
+          }
+        ]
+      },
+      "before": 406.13698028884505,
+      "after": 17.43639553262773,
+      "holdout": {
+        "before": null,
+        "after": null,
+        "error": "few-samples",
+        "message": null
+      },
+      "fieldCheck": {
+        "strengthRatio": 1.0006881373272571,
+        "inclinationErrorDeg": 0.4454791530538529
+      },
+      "iron": null,
+      "alternatives": [],
+      "logCalibration": {
+        "offsets": [
+          -500.034423828125,
+          387.8077697753906,
+          399.7115478515625
+        ],
+        "diagonals": [
+          1,
+          1,
+          1
+        ],
+        "offDiagonals": [
+          0,
+          0,
+          0
+        ],
+        "scale": 0.973360002040863,
+        "motor": [
+          0.5604169964790344,
+          -0.9250209927558899,
+          1.0823509693145752
+        ]
+      },
+      "orientation": {
+        "orientationName": "COMPASS_ORIENT2",
+        "externalName": "COMPASS_EXTERN2",
+        "orientation": 8,
+        "external": false,
+        "rotation": 8,
+        "rotationParam": "AHRS_ORIENTATION"
+      },
+      "orientationCheck": {
+        "checked": true,
+        "orientation": 8,
+        "correct": true,
+        "costRatio": 36.96711589049023,
+        "minCostRatio": 4,
+        "suggestion": null,
+        "loggedRmsError": 32.523673728859386,
+        "results": [
+          {
+            "rotation": 8,
+            "rmsError": 32.523673728859386,
+            "cal": {
+              "offsets": [
+                -190.91415502546732,
+                173.13639705082056,
+                207.3812427984321
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 20,
+            "rmsError": 197.74585101455756,
+            "cal": {
+              "offsets": [
+                -192.8408582860569,
+                -46.88732479837612,
+                660.2495630021508
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 16,
+            "rmsError": 205.885220450581,
+            "cal": {
+              "offsets": [
+                -204.1541705801904,
+                -188.2017388109759,
+                128.4930853467027
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 24,
+            "rmsError": 207.18753604647995,
+            "cal": {
+              "offsets": [
+                379.57671514464033,
+                -430.5513061197459,
+                714.8710550098006
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 18,
+            "rmsError": 229.75540314191215,
+            "cal": {
+              "offsets": [
+                357.3385510553321,
+                -457.1608335432359,
+                114.99064228051643
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 10,
+            "rmsError": 247.18037385134076,
+            "cal": {
+              "offsets": [
+                -9.890316799108362,
+                -455.0631416505057,
+                243.89749555276768
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 14,
+            "rmsError": 248.1251035927135,
+            "cal": {
+              "offsets": [
+                526.8546996015315,
+                251.2137466596057,
+                266.4531852544563
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 30,
+            "rmsError": 252.21184874821864,
+            "cal": {
+              "offsets": [
+                548.1506276111558,
+                61.92047694021419,
+                761.1369907678467
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 28,
+            "rmsError": 263.4616466627971,
+            "cal": {
+              "offsets": [
+                22.355656904207986,
+                -273.15723277969283,
+                706.6784111091771
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 36,
+            "rmsError": 278.0838302650606,
+            "cal": {
+              "offsets": [
+                370.43137029048916,
+                249.49896095698242,
+                676.7407865569655
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 0,
+            "rmsError": 283.5237777209964,
+            "cal": {
+              "offsets": [
+                -209.2294309600445,
+                -414.27515311263534,
+                549.6059642477911
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 34,
+            "rmsError": 298.4425146875038,
+            "cal": {
+              "offsets": [
+                365.23798323409864,
+                150.25943287361198,
+                13.557741784551276
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 29,
+            "rmsError": 310.4599799358677,
+            "cal": {
+              "offsets": [
+                175.54010294685853,
+                152.5759439188143,
+                730.9426891047376
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 2,
+            "rmsError": 323.42102064195456,
+            "cal": {
+              "offsets": [
+                508.5385512289809,
+                -497.5215250241961,
+                523.635149852713
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 22,
+            "rmsError": 340.81292174682716,
+            "cal": {
+              "offsets": [
+                167.51243265337524,
+                -480.08337466603854,
+                665.9509453792909
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 35,
+            "rmsError": 360.90434531889593,
+            "cal": {
+              "offsets": [
+                -40.653089484907035,
+                -31.989983034869493,
+                19.52064485632813
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 37,
+            "rmsError": 362.91277968614247,
+            "cal": {
+              "offsets": [
+                143.47918759651174,
+                259.7715938899714,
+                115.84939019158887
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 6,
+            "rmsError": 366.3908408262815,
+            "cal": {
+              "offsets": [
+                -56.76296461517769,
+                270.6919245313662,
+                524.3966763270179
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 33,
+            "rmsError": 371.04290123811137,
+            "cal": {
+              "offsets": [
+                523.6819409767254,
+                -204.7737911049504,
+                47.70596175153774
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 31,
+            "rmsError": 389.1276060860929,
+            "cal": {
+              "offsets": [
+                663.9474011413596,
+                -252.3782542566746,
+                676.9744015236223
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 12,
+            "rmsError": 395.70297258872847,
+            "cal": {
+              "offsets": [
+                642.7348735804824,
+                -428.0399948478007,
+                287.6235193062544
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 4,
+            "rmsError": 395.9218709198788,
+            "cal": {
+              "offsets": [
+                659.4140134957646,
+                162.65100173675353,
+                513.6849124851649
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 32,
+            "rmsError": 405.03769744171825,
+            "cal": {
+              "offsets": [
+                647.0479691339801,
+                23.466654633755617,
+                133.17718629744252
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 25,
+            "rmsError": 434.1864561940445,
+            "cal": {
+              "offsets": [
+                149.8323490184345,
+                -400.66179484048064,
+                39.185917436500404
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          }
+        ]
+      },
+      "motorRemoved": true,
+      "changedParams": [],
+      "error": null,
+      "reoriented": null
+    },
+    {
+      "name": "MAG[2]",
+      "instance": 3,
+      "options": {
+        "fitType": "scale",
+        "fitMotor": false,
+        "yawSource": "mag"
+      },
+      "fit": {
+        "ok": true,
+        "fitType": "scale",
+        "valid": true,
+        "violations": [],
+        "warnings": [
+          {
+            "name": "SCALE",
+            "value": 1.2159131488792387,
+            "range": [
+              0.8,
+              1.2
+            ]
+          }
+        ],
+        "cal": {
+          "offsets": [
+            -4.723970107777286,
+            -5.885417472673613,
+            7.849865346606332
+          ],
+          "diagonals": [
+            1,
+            1,
+            1
+          ],
+          "offDiagonals": [
+            0,
+            0,
+            0
+          ],
+          "scale": 1.2159131488792387,
+          "motor": [
+            0,
+            0,
+            0
+          ]
+        },
+        "rmsError": 14.705493998606674,
+        "numSamples": 506,
+        "coverage": 0.25,
+        "excitation": 0.16477848543352486,
+        "iterations": 5,
+        "converged": true,
+        "candidates": [
+          {
+            "fitType": "offsets",
+            "ok": true,
+            "valid": true,
+            "rmsError": 60.86394656448899,
+            "message": null
+          },
+          {
+            "fitType": "scale",
+            "ok": true,
+            "valid": true,
+            "rmsError": 14.705493998606674,
+            "message": null
+          }
+        ]
+      },
+      "before": 33.043613710681925,
+      "after": 14.705493998606675,
+      "holdout": {
+        "before": null,
+        "after": null,
+        "error": "few-samples",
+        "message": null
+      },
+      "fieldCheck": {
+        "strengthRatio": 0.9961049356062787,
+        "inclinationErrorDeg": -0.2883568848410363
+      },
+      "iron": null,
+      "alternatives": [],
+      "logCalibration": {
+        "offsets": [
+          -6.888753890991211,
+          -19.62173843383789,
+          20.6849365234375
+        ],
+        "diagonals": [
+          1,
+          1,
+          1
+        ],
+        "offDiagonals": [
+          0,
+          0,
+          0
+        ],
+        "scale": 1.1191699504852295,
+        "motor": [
+          -0.12505899369716644,
+          0.10712400078773499,
+          -0.021222999319434166
+        ]
+      },
+      "orientation": {
+        "orientationName": "COMPASS_ORIENT3",
+        "externalName": "COMPASS_EXTERN3",
+        "orientation": 0,
+        "external": true,
+        "rotation": 0,
+        "rotationParam": "COMPASS_ORIENT3"
+      },
+      "orientationCheck": {
+        "checked": true,
+        "orientation": 0,
+        "correct": true,
+        "costRatio": 8.98780037999746,
+        "minCostRatio": 2,
+        "suggestion": null,
+        "loggedRmsError": 60.86395383952906,
+        "results": [
+          {
+            "rotation": 0,
+            "rmsError": 60.86395383952906,
+            "cal": {
+              "offsets": [
+                29.715846910977987,
+                -52.82520583431249,
+                69.76225951792587
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 16,
+            "rmsError": 182.46806670153077,
+            "cal": {
+              "offsets": [
+                26.456990582292086,
+                60.72658077479219,
+                466.0453051930692
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 20,
+            "rmsError": 183.79455375590248,
+            "cal": {
+              "offsets": [
+                21.98154902602681,
+                -334.0480822473719,
+                319.6441602511017
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 29,
+            "rmsError": 190.29743762971736,
+            "cal": {
+              "offsets": [
+                500.8219334638539,
+                -263.7057435467128,
+                483.5944410704818
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 22,
+            "rmsError": 203.20010745625416,
+            "cal": {
+              "offsets": [
+                493.795399668733,
+                -224.32700038880196,
+                304.2840904592281
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 28,
+            "rmsError": 220.91523237930133,
+            "cal": {
+              "offsets": [
+                354.56788792718095,
+                184.73491123179735,
+                528.3587934010626
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 6,
+            "rmsError": 226.95591215382177,
+            "cal": {
+              "offsets": [
+                336.4766406263619,
+                8.780485565180541,
+                136.83268748629138
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 2,
+            "rmsError": 242.39228140929947,
+            "cal": {
+              "offsets": [
+                186.88598979910896,
+                -228.5725309990774,
+                119.67067137652266
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 30,
+            "rmsError": 259.951548002562,
+            "cal": {
+              "offsets": [
+                207.75944598812794,
+                -421.09736341334934,
+                482.32260039841634
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 8,
+            "rmsError": 269.34230962963613,
+            "cal": {
+              "offsets": [
+                25.595443290387266,
+                -230.78376637313298,
+                675.0739521244722
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 37,
+            "rmsError": 274.7248503583615,
+            "cal": {
+              "offsets": [
+                492.9376049914937,
+                17.671660817554958,
+                489.79178342756853
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 25,
+            "rmsError": 281.32423561137324,
+            "cal": {
+              "offsets": [
+                498.13670788633624,
+                -68.91917838373773,
+                236.15451666302917
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 10,
+            "rmsError": 296.9572555094093,
+            "cal": {
+              "offsets": [
+                320.6603808086187,
+                -286.0740346468269,
+                640.0086850052902
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 24,
+            "rmsError": 297.32979589648266,
+            "cal": {
+              "offsets": [
+                45.834715126093386,
+                -47.858143801936365,
+                513.721924769374
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 18,
+            "rmsError": 323.2854010260632,
+            "cal": {
+              "offsets": [
+                39.518849067981854,
+                -264.0252143650032,
+                471.3736178891642
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 36,
+            "rmsError": 345.42074701228034,
+            "cal": {
+              "offsets": [
+                19.212313407607507,
+                14.22665536502693,
+                302.15818576013646
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 33,
+            "rmsError": 349.2641716242865,
+            "cal": {
+              "offsets": [
+                159.01771080880238,
+                82.26835144246834,
+                244.0551572253992
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 35,
+            "rmsError": 350.877561065547,
+            "cal": {
+              "offsets": [
+                344.9880005275266,
+                -338.5000215729628,
+                277.6441572353245
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 14,
+            "rmsError": 361.83228218847233,
+            "cal": {
+              "offsets": [
+                162.4593589131362,
+                24.34286598840348,
+                642.9103806034352
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 12,
+            "rmsError": 379.12519761526056,
+            "cal": {
+              "offsets": [
+                430.38730412449166,
+                -45.4683309869084,
+                634.466241730615
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 32,
+            "rmsError": 380.1081881848237,
+            "cal": {
+              "offsets": [
+                432.91253702447835,
+                -390.02849695508894,
+                482.0614591510136
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 4,
+            "rmsError": 380.64033166828546,
+            "cal": {
+              "offsets": [
+                412.56124425143463,
+                -248.61012736654737,
+                155.43728990271873
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 31,
+            "rmsError": 383.26545842448024,
+            "cal": {
+              "offsets": [
+                417.4539286550635,
+                139.81821345190386,
+                320.96097836202864
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "rotation": 34,
+            "rmsError": 417.858598744046,
+            "cal": {
+              "offsets": [
+                25.036474223362273,
+                -222.92139903437064,
+                264.6753304858838
+              ],
+              "diagonals": [
+                1,
+                1,
+                1
+              ],
+              "offDiagonals": [
+                0,
+                0,
+                0
+              ],
+              "scale": 1,
+              "motor": [
+                0,
+                0,
+                0
+              ]
+            }
+          }
+        ]
+      },
+      "motorRemoved": true,
+      "changedParams": [],
+      "error": null,
+      "reoriented": null
+    }
+  ],
+  "logParams": {
+    "COMPASS_OFS_X": -254.87396240234375,
+    "COMPASS_OFS_Y": 124.88652038574219,
+    "COMPASS_OFS_Z": 279.3800048828125,
+    "COMPASS_DEC": 0.2703978717327118,
+    "COMPASS_LEARN": 0,
+    "COMPASS_USE": 1,
+    "COMPASS_AUTODEC": 1,
+    "COMPASS_MOTCT": 2,
+    "COMPASS_MOT_X": 1.3031690120697021,
+    "COMPASS_MOT_Y": -0.9455779790878296,
+    "COMPASS_MOT_Z": -0.13435600697994232,
+    "COMPASS_ORIENT": 12,
+    "COMPASS_EXTERNAL": 1,
+    "COMPASS_OFS2_X": -500.034423828125,
+    "COMPASS_OFS2_Y": 387.8077697753906,
+    "COMPASS_OFS2_Z": 399.7115478515625,
+    "COMPASS_MOT2_X": 0.5604169964790344,
+    "COMPASS_MOT2_Y": -0.9250209927558899,
+    "COMPASS_MOT2_Z": 1.0823509693145752,
+    "COMPASS_OFS3_X": -6.888753890991211,
+    "COMPASS_OFS3_Y": -19.62173843383789,
+    "COMPASS_OFS3_Z": 20.6849365234375,
+    "COMPASS_MOT3_X": -0.12505899369716644,
+    "COMPASS_MOT3_Y": 0.10712400078773499,
+    "COMPASS_MOT3_Z": -0.021222999319434166,
+    "COMPASS_DEV_ID": 1580553,
+    "COMPASS_DEV_ID2": 1245450,
+    "COMPASS_DEV_ID3": 1122353,
+    "COMPASS_USE2": 1,
+    "COMPASS_ORIENT2": 8,
+    "COMPASS_EXTERN2": 0,
+    "COMPASS_USE3": 1,
+    "COMPASS_ORIENT3": 0,
+    "COMPASS_EXTERN3": 1,
+    "COMPASS_DIA_X": 1,
+    "COMPASS_DIA_Y": 1,
+    "COMPASS_DIA_Z": 1,
+    "COMPASS_ODI_X": 0,
+    "COMPASS_ODI_Y": 0,
+    "COMPASS_ODI_Z": 0,
+    "COMPASS_DIA2_X": 1,
+    "COMPASS_DIA2_Y": 1,
+    "COMPASS_DIA2_Z": 1,
+    "COMPASS_ODI2_X": 0,
+    "COMPASS_ODI2_Y": 0,
+    "COMPASS_ODI2_Z": 0,
+    "COMPASS_DIA3_X": 1,
+    "COMPASS_DIA3_Y": 1,
+    "COMPASS_DIA3_Z": 1,
+    "COMPASS_ODI3_X": 0,
+    "COMPASS_ODI3_Y": 0,
+    "COMPASS_ODI3_Z": 0,
+    "COMPASS_CAL_FIT": 16,
+    "COMPASS_OFFS_MAX": 1800,
+    "COMPASS_PMOT_EN": 0,
+    "COMPASS_DISBLMSK": 0,
+    "COMPASS_FLTR_RNG": 0,
+    "COMPASS_AUTO_ROT": 0,
+    "COMPASS_PRIO1_ID": 1580553,
+    "COMPASS_PRIO2_ID": 1245450,
+    "COMPASS_PRIO3_ID": 1122353,
+    "COMPASS_ENABLE": 1,
+    "COMPASS_SCALE": 1.0011500120162964,
+    "COMPASS_SCALE2": 0.973360002040863,
+    "COMPASS_SCALE3": 1.1191699504852295,
+    "COMPASS_OPTIONS": 0,
+    "COMPASS_DEV_ID4": 0,
+    "COMPASS_DEV_ID5": 0,
+    "COMPASS_DEV_ID6": 0,
+    "COMPASS_DEV_ID7": 0,
+    "COMPASS_DEV_ID8": 0,
+    "AHRS_ORIENTATION": 8
+  },
+  "hasParams": true,
+  "currentSource": "BAT.Curr",
+  "currentCheck": {
+    "usable": false,
+    "reasons": [
+      "negative (median -133.0 A)",
+      "the motor output was zero for the whole log",
+      "133.0 A with the motors off"
+    ],
+    "median": -133.0124969482422,
+    "low": -133.97500610351562,
+    "high": -132.6750030517578,
+    "correlation": null,
+    "name": "BAT.Curr",
+    "fault": true
+  },
+  "levelOnly": {
+    "level": true,
+    "reason": "vehicle",
+    "vehicle": "Rover",
+    "tiltSpread": 63.67399925049637
+  }
+}
