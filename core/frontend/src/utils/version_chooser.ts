@@ -13,6 +13,7 @@ import { fetchWithVehicleFallback } from '@/utils/helper_functions'
 const API_URL = '/version-chooser/v1.0'
 const DEFAULT_REMOTE_IMAGE = 'bluerobotics/blueos-core'
 const RELEASES_API_URL = 'https://api.github.com/repos/bluerobotics/BlueOS/releases'
+const DOCKER_HUB_REGISTRY = /^(?:index\.docker\.io|registry-1\.docker\.io|docker\.io)\//
 // GitHub's own render keeps the notes identical to the release page, pull request links included
 const RELEASE_NOTES_MEDIA_TYPE = 'application/vnd.github.html+json'
 const DOCS_URL = 'https://blueos.cloud/docs'
@@ -42,6 +43,19 @@ function toSemVer(version: string): SemVer | null {
 function isSemVer(version: string): boolean {
   // validates a version as SemVer compliant
   return toSemVer(version) !== null
+}
+
+/** The backend keeps the registry Podman qualifies Docker Hub names with, Docker leaves them bare */
+function stripDockerHubRegistry(repository: string): string {
+  return repository.replace(DOCKER_HUB_REGISTRY, '')
+}
+
+function isOfficialRepository(repository: string): boolean {
+  return stripDockerHubRegistry(repository) === DEFAULT_REMOTE_IMAGE
+}
+
+function repositoryNamespace(repository: string): string {
+  return stripDockerHubRegistry(repository).split('/')[0]
 }
 
 function getVersionType(version: Version | null) : VersionType | undefined {
@@ -195,7 +209,7 @@ async function requestReleaseNotes(version: string): Promise<ReleaseNotes | unde
  */
 async function getReleaseNotes(repository: string, tag: string): Promise<ReleaseNotes | undefined> {
   const version = fixVersion(tag)
-  if (repository !== DEFAULT_REMOTE_IMAGE || version === null) {
+  if (!isOfficialRepository(repository) || version === null) {
     return undefined
   }
 
@@ -334,13 +348,16 @@ export {
   getLatestVersion,
   getReleaseNotes,
   getVersionType,
+  isOfficialRepository,
   isSemVer,
   loadAvailableVersions,
   loadBootstrapCurrentVersion,
   loadCurrentVersion,
   loadLocalVersions,
   nestVersions,
+  repositoryNamespace,
   sortImages,
   sortVersions,
+  stripDockerHubRegistry,
   getFactoryVersion,
 }
