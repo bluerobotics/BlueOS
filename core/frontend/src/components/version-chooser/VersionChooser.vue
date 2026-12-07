@@ -435,7 +435,7 @@ export default Vue.extend({
     // doesn't flicker while the field is still being typed into
     showRemoteSearch(): boolean {
       const [first] = this.available_versions.remote
-      return first !== undefined && !first.repository.startsWith('bluerobotics/')
+      return first !== undefined && VCU.repositoryNamespace(first.repository) !== 'bluerobotics'
     },
     fuse(): Fuse<Version> {
       return new Fuse(this.available_versions.remote, {
