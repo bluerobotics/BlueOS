@@ -190,7 +190,8 @@ import helper from '@/store/helper'
 import { Dictionary } from '@/types/common'
 import { InternetConnectionState } from '@/types/helper'
 import {
-  DEFAULT_REMOTE_IMAGE, getDocsUrl, getFactoryVersion, isSemVer,
+  getDocsUrl, getFactoryVersion, isOfficialRepository, isSemVer, repositoryNamespace,
+  stripDockerHubRegistry,
 } from '@/utils/version_chooser'
 
 import SpinningLogo from '../common/SpinningLogo.vue'
@@ -278,7 +279,11 @@ export default Vue.extend({
       return this.loading || this.deleting || this.updating
     },
     isFromBR(): boolean {
-      return this.image.repository === DEFAULT_REMOTE_IMAGE
+      return isOfficialRepository(this.image.repository)
+    },
+    // Podman reports the bootstrap image qualified with its registry, so both sides drop it before comparing
+    expectedBootstrapImage(): string {
+      return `${repositoryNamespace(this.image.repository)}/blueos-bootstrap:${this.image.tag}`
     },
     hasInternet(): boolean {
       return helper.has_internet !== InternetConnectionState.OFFLINE
@@ -290,7 +295,7 @@ export default Vue.extend({
       }
       return this.settings.is_pirate_mode && this.current
         && !this.updateAvailable && this.isFromBR && this.allImagesLoaded
-        && this.bootstrapVersion !== `${this.image.repository.split('/')[0]}/blueos-bootstrap:${this.image.tag}`
+        && stripDockerHubRegistry(this.bootstrapVersion) !== this.expectedBootstrapImage
     },
     showCommit(): boolean {
       return this.settings.is_dev_mode && this.current && !this.remote
@@ -335,7 +340,7 @@ export default Vue.extend({
       return value.replace('sha256:', '').substring(0, 8)
     },
     imageCanBeDeleted() {
-      return (this.image.tag !== 'factory' || this.image.repository !== DEFAULT_REMOTE_IMAGE)
+      return (this.image.tag !== 'factory' || !isOfficialRepository(this.image.repository))
         && !this.deleting && this.enableDelete
     },
     updateBootstrap() {
