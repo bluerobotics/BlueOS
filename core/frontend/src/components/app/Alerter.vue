@@ -3,7 +3,7 @@
     v-model="show"
     :timeout="timeout"
   >
-    {{ message }}
+    <span data-testid="alert-message">{{ message }}</span>
 
     <template #action="{ attrs }">
       <v-btn
