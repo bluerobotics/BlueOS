@@ -318,6 +318,9 @@ class EthernetManager:
         finally:
             self.add_static_ip(interface_name, "0.0.0.0", mode=AddressMode.Client)
 
+    def interface_exists(self, interface_name: str) -> bool:
+        return self.is_valid_interface_name(interface_name) and interface_name in psutil.net_if_addrs()
+
     def _update_interface_settings(self, interface_name: str, updated_interface: NetworkInterface) -> None:
         """Helper method to update interface settings in a consistent way.
 

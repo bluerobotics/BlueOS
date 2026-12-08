@@ -17,7 +17,7 @@ from commonwealth.utils.DHCPServerManager import DHCPServerDetails, DHCPServerLe
 from commonwealth.utils.logs import InterceptHandler, init_logger
 from commonwealth.utils.sentry_config import init_sentry_async
 from config import SERVICE_NAME
-from fastapi import Body, FastAPI
+from fastapi import Body, FastAPI, HTTPException, status
 from fastapi.responses import HTMLResponse
 from fastapi_versioning import VersionedFastAPI, version
 from loguru import logger
@@ -126,6 +126,10 @@ def remove_dhcp_server(interface_name: str) -> Any:
 @version(1, 0)
 def trigger_dynamic_ip_acquisition(interface_name: str) -> Any:
     """REST API endpoint to trigger interface to receive a new dynamic IP."""
+    if not manager.interface_exists(interface_name):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=f"No interface with name '{interface_name}' is present."
+        )
     manager.trigger_dynamic_ip_acquisition(interface_name)
     manager.save()
 
