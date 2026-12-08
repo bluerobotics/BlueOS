@@ -9,7 +9,9 @@ import Notifier from '@/libs/notifier'
 import { OneMoreTime } from '@/one-more-time'
 import wifi from '@/store/wifi'
 import { wifi_service } from '@/types/frontend_services'
-import { SavedNetwork, WifiStatus, WPANetwork } from '@/types/wifi'
+import {
+  HotspotInterface, SavedNetwork, WifiStatus, WPANetwork,
+} from '@/types/wifi'
 import back_axios, { isBackendOffline } from '@/utils/api'
 
 const notifier = new Notifier(wifi_service)
@@ -62,12 +64,30 @@ export default Vue.extend({
           if (wifi.selected_interface !== null && !interfaces.includes(wifi.selected_interface)) {
             await wifi.selectInterface(null)
           }
+          await this.fetchHostingInterfaces(interfaces)
           await this.fetchInterfaceStatuses(interfaces)
         })
         .catch((error) => {
           wifi.setWifiInterfaces([])
           if (isBackendOffline(error)) { return }
           notifier.pushBackError('WIFI_INTERFACES_FETCH_FAIL', error)
+        })
+    },
+    async fetchHostingInterfaces(interfaces: string[]): Promise<void> {
+      // The client list leaves out a card that is hosting the hotspot on its own, but the hotspot list keeps it
+      await back_axios({
+        method: 'get',
+        url: `${wifi.API_URL}/hotspot_interfaces`,
+        timeout: 10000,
+      })
+        .then((response) => {
+          const hotspot_interfaces: HotspotInterface[] = response.data
+          wifi.setHostingInterfaces(
+            hotspot_interfaces.map(({ name }) => name).filter((name) => !interfaces.includes(name)),
+          )
+        })
+        .catch(() => {
+          wifi.setHostingInterfaces([])
         })
     },
     async selectedInterfaceWasRemoved(

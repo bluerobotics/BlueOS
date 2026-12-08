@@ -31,9 +31,23 @@
             id="hotspot-interface-select"
             v-model="selected_hotspot_interface"
             :items="interfaces"
+            item-text="name"
+            item-value="name"
             :label="t`Hotspot interface`"
+            :hint="selected_is_dedicated ? t`This card cannot connect to networks while it hosts the hotspot.` : ''"
+            persistent-hint
             hide-details="auto"
-          />
+          >
+            <template #item="{ item }">
+              <span>{{ item.name }}</span>
+              <span
+                v-if="item.dedicated"
+                class="ml-2 text--secondary"
+              >
+                {{ t`hotspot only` }}
+              </span>
+            </template>
+          </v-select>
 
           <v-checkbox
             v-model="enable_smart_hotspot"
@@ -73,7 +87,7 @@ import Notifier from '@/libs/notifier'
 import wifi from '@/store/wifi'
 import { wifi_service } from '@/types/frontend_services'
 import { VForm } from '@/types/vuetify'
-import { NetworkCredentials } from '@/types/wifi'
+import { HotspotInterface, NetworkCredentials } from '@/types/wifi'
 import back_axios, { isBackendOffline } from '@/utils/api'
 
 const notifier = new Notifier(wifi_service)
@@ -96,7 +110,7 @@ export default Vue.extend({
       inputed_password: wifi.hotspot_credentials?.password || '',
       enable_smart_hotspot: wifi.smart_hotspot_status || false,
       selected_hotspot_interface: wifi.hotspot_interface,
-      hotspot_interfaces: [] as string[],
+      hotspot_interfaces: [] as HotspotInterface[],
       saving_settings: false,
     }
   },
@@ -104,8 +118,13 @@ export default Vue.extend({
     form(): VForm {
       return this.$refs.form as VForm
     },
-    interfaces(): string[] {
+    interfaces(): HotspotInterface[] {
       return this.hotspot_interfaces
+    },
+    selected_is_dedicated(): boolean {
+      return this.hotspot_interfaces.some(
+        ({ name, dedicated }) => dedicated && name === this.selected_hotspot_interface,
+      )
     },
   },
   watch: {

@@ -41,6 +41,9 @@ class WifiStore extends VuexModule {
 
   interface_statuses: Record<string, WifiStatus> = {}
 
+  // Cards hosting the hotspot on their own, which cannot be used as clients
+  hosting_interfaces: string[] = []
+
   // null means the backend's default interface
   selected_interface: string | null = null
 
@@ -49,6 +52,11 @@ class WifiStore extends VuexModule {
   @Mutation
   setWifiInterfaces(interfaces: string[]): void {
     this.interfaces = interfaces
+  }
+
+  @Mutation
+  setHostingInterfaces(interfaces: string[]): void {
+    this.hosting_interfaces = interfaces
   }
 
   @Mutation
