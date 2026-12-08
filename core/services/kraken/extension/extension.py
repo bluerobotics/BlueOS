@@ -43,6 +43,33 @@ from utils import has_enough_disk_space
 TEMP_EXTENSION_KEEPALIVE_TTL_SECONDS = 10 * 60
 TEMP_EXTENSION_TAG_PREFIX = "temp-"
 CONFIG_FINGERPRINT_LABEL = "blueos.config-fingerprint"
+IPV6_NO_ROUTE_HINT = (
+    "The registry has no IPv6 route from this vehicle, and the pull did not connect over IPv4. "
+    "DNS may have given no IPv4 address, or the network may have no IPv4 internet access. "
+    "Check the DNS nameservers under Network."
+)
+IPV6_DISABLED_HINT = (
+    "IPv6 is disabled on this vehicle, and the pull did not connect over IPv4. "
+    "DNS may have given no IPv4 address, or the network may have no IPv4 internet access. "
+    "Check the DNS nameservers under Network."
+)
+IPV6_DIAL_FAILED_HINT = "The pull failed over IPv6 and did not connect over IPv4."
+
+
+def ipv6_dial_error_hint(error: BaseException) -> Optional[str]:
+    # dockerd falls back to IPv4 when it can, so an IPv6 dial error means IPv4 failed too or DNS gave no A record
+    # e.g. dial tcp [2600:1f18::1]:443: connect: network is unreachable
+    message = str(error)
+    if "dial tcp [" not in message:
+        return None
+    # a DNS failure over IPv6 has the same text, e.g. lookup host on [fd00::1]:53: dial tcp [fd00::1]:53: ...
+    if "lookup " in message and ":53" in message:
+        return None
+    if "cannot assign requested address" in message:
+        return IPV6_DISABLED_HINT
+    if "network is unreachable" in message:
+        return IPV6_NO_ROUTE_HINT
+    return IPV6_DIAL_FAILED_HINT
 
 
 class Extension:
@@ -324,13 +351,18 @@ class Extension:
         tag = f"{self.source.docker}:{self.tag}" + (f"@{self.digest}" if self.digest else "")
         docker_ctx: Any = contextlib.nullcontext(docker) if docker else DockerCtx()
         async with docker_ctx as client:
-            async for line in client.images.pull(
-                tag, repo=self.source.docker, tag=self.tag, auth=docker_auth, stream=True
-            ):
-                yield json.dumps(line).encode("utf-8")
-                # Docker reports pull errors in-band and still ends the stream normally
-                if error := line.get("error") or (line.get("errorDetail", {}) or {}).get("message"):
-                    raise RuntimeError(str(error))
+            try:
+                async for line in client.images.pull(
+                    tag, repo=self.source.docker, tag=self.tag, auth=docker_auth, stream=True
+                ):
+                    yield json.dumps(line).encode("utf-8")
+                    # Docker reports pull errors in-band and still ends the stream normally
+                    if error := line.get("error") or (line.get("errorDetail", {}) or {}).get("message"):
+                        raise RuntimeError(str(error))
+            except Exception as pull_error:
+                if hint := ipv6_dial_error_hint(pull_error):
+                    raise RuntimeError(f"{pull_error}. {hint}") from pull_error
+                raise
             # Podman sends no final status line, so check the result. This also retags a digest pull
             if await self._local_image_id(client, exact=True) is None:
                 raise RuntimeError("image missing after pull")
