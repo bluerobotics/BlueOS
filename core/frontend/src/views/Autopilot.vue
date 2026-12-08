@@ -32,6 +32,7 @@
           prominent
           text
           class="text-left"
+          data-testid="autopilot-no-board"
         >
           <template v-if="detected_boards.length === 0">
             {{ t`No flight controller detected` }}
