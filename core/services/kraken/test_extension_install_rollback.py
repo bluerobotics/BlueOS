@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, AsyncIterator, Dict, List, Optional
+from typing import Any, AsyncIterator, Callable, Dict, List, Optional
 from unittest import mock
 
 import pytest
@@ -130,6 +130,16 @@ OK_LINES = [{"status": "Pulling fs layer"}, {"status": "Digest: sha256:abc"}]
         ([{"errorDetail": {"message": "manifest unknown"}}], "manifest unknown"),
         ([{"errorDetail": None}, {"status": "Pulling fs layer"}], "image missing after pull"),
         ([{"status": "Pulling fs layer"}], "image missing after pull"),
+        ([{"error": "dial tcp [2001:db8:2::1]:443: connect: network is unreachable"}], "no IPv6 route"),
+        ([{"error": "dial tcp 10.99.0.99:443: connect: network is unreachable"}], "network is unreachable$"),
+        (
+            [{"error": "dial tcp [2001:db8:99::1]:443: i/o timeout"}],
+            "i/o timeout. The pull failed over IPv6 and did not connect over IPv4.$",
+        ),
+        (
+            [{"error": "lookup docker.io on [fd00::1]:53: dial tcp [fd00::1]:53: connect: network is unreachable"}],
+            ":53: connect: network is unreachable$",
+        ),
     ],
 )
 async def test_pull_fails_on_in_band_error_or_missing_image(lines: List[Dict[str, Any]], message: str) -> None:
@@ -140,6 +150,27 @@ async def test_pull_fails_on_in_band_error_or_missing_image(lines: List[Dict[str
         async for line in make_extension("2")._pull_docker_image(None):
             yielded.append(line)
     assert len(yielded) == len(lines)
+
+
+async def test_pull_adds_ipv6_hint_to_daemon_error() -> None:
+    fake = FakeDocker({})
+    message = "dial tcp [2001:db8:2::1]:443: connect: cannot assign requested address"
+
+    daemon_error: Callable[[int, Dict[str, str]], Exception] = DockerError
+
+    # aiodocker raises the daemon's 500 on the first iteration, not on the call
+    class _FailingPull:
+        def __aiter__(self) -> "_FailingPull":
+            return self
+
+        async def __anext__(self) -> Dict[str, Any]:
+            raise daemon_error(500, {"message": message})
+
+    fake.client.images.pull = lambda *_args, **_kwargs: _FailingPull()
+    patch_ctx, _ = use_docker(fake)
+    with patch_ctx, pytest.raises(RuntimeError, match="cannot assign requested address.*IPv6 is disabled"):
+        async for _ in make_extension("2")._pull_docker_image(None):
+            pass
 
 
 async def test_pull_accepts_a_stream_without_status_line_when_image_is_local() -> None:
