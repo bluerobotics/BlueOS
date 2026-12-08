@@ -1,6 +1,6 @@
 <template>
   <div class="main-container">
-    <v-card style="margin: auto">
+    <v-card>
       <v-card-title>
         {{ t`Camera Gimbal Configuration` }}
       </v-card-title>
@@ -127,6 +127,38 @@
         </v-col>
       </v-card-text>
     </v-card>
+    <v-card v-if="zoom_speed_param || focus_speed_param" class="zoom-focus-card">
+      <v-card-title>
+        {{ t`Camera Zoom and Focus` }}
+      </v-card-title>
+      <v-card-text>
+        <template v-if="is_servo_camera">
+          <p>
+            <!-- eslint-disable-next-line max-len -->
+            {{ t`Speed of the zoom and focus outputs for continuous zoom and focus commands. The default of 5%/s moves across the full range in 20 seconds.` }}
+          </p>
+          <v-row>
+            <v-col v-if="zoom_speed_param" cols="12" sm="6">
+              <InlineParameterEditor
+                :param="zoom_speed_param"
+                auto-set
+                :label="t`Zoom Speed`"
+              />
+            </v-col>
+            <v-col v-if="focus_speed_param" cols="12" sm="6">
+              <InlineParameterEditor
+                :param="focus_speed_param"
+                auto-set
+                :label="t`Focus Speed`"
+              />
+            </v-col>
+          </v-row>
+        </template>
+        <p v-else>
+          {{ t`Zoom and focus speeds apply only to servo cameras. Enable them by setting CAM1_TYPE to 1 (Servo).` }}
+        </p>
+      </v-card-text>
+    </v-card>
   </div>
 </template>
 
@@ -243,6 +275,15 @@ export default {
         return autopilot_data.parameters.find((p) => p.name === `SERVO${servo_number}_MAX`)
       }
       return autopilot_data.parameters.find((p) => p.name === `SERVO${servo_number}_MIN`)
+    },
+    zoom_speed_param(): Parameter | undefined {
+      return autopilot_data.parameter('CAM1_ZOM_RAT_MAX')
+    },
+    focus_speed_param(): Parameter | undefined {
+      return autopilot_data.parameter('CAM1_FOC_RAT_MAX')
+    },
+    is_servo_camera(): boolean {
+      return autopilot_data.parameter('CAM1_TYPE')?.value === 1
     },
     gimbal_img(): string {
       return gimbal_image.default
@@ -386,9 +427,15 @@ export default {
 </script>
 <style scoped>
 .main-container {
-  display: flex;
-  column-gap: 10px;
+  display: grid;
+  justify-content: center;
+  gap: 10px;
   padding: 10px;
+}
+
+.zoom-focus-card {
+  /* adds no width to the grid column, so the gimbal card alone sets the width of both cards */
+  contain: inline-size;
 }
 </style>
 
