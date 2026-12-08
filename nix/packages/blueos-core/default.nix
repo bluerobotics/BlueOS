@@ -123,6 +123,7 @@ let
     "pardal"
     "ping"
     "recorder_extractor"
+    "updates"
     "wifi"
   ];
 

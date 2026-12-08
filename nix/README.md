@@ -9,7 +9,7 @@ The revision and build date come from the flake's own git metadata (`self.rev`, 
 `nix/modules/blueos` holds one deployment per file, on top of two shared halves:
 
 - `options.nix` has the options both deployments need, and `host.nix` the OS settings both need: network stack, udev rules, the directories the container binds, kernel modules and sysctls.
-- `native.nix` runs BlueOS from systemd, one unit per service. It adds the `blueos-core` package, the release metadata and the update daemon.
+- `native.nix` runs BlueOS from systemd, one unit per service. It adds the `blueos-core` package and the release metadata.
 - `guest.nix` runs BlueOS in Podman behind `blueos-bootstrap`, and adds the image tag and the units that mount the image store and create and start that container.
 
 Only `native.nix` is exported as `nixosModules.default`, since the guest deployment is a whole image rather than something to add to an existing system.

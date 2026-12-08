@@ -320,13 +320,12 @@ in
         serviceConfig.PrivateDevices = false;
       };
 
-      blueos-updates = mkService {
-        name = "blueos-updates";
+      updates = mkService {
+        name = "updates";
         memoryMax = 250;
-        exec = "${cfg.packages.updates}/bin/blueos-updates";
+        exec = python "updates" [ ];
         environment = {
           BLUEOS_BOARD = cfg.board;
-          BLUEOS_UPDATES_ADDR = "127.0.0.1:8081";
         }
         // lib.optionalAttrs (cfg.updates.manifestUrl != null) {
           BLUEOS_UPDATES_MANIFEST = cfg.updates.manifestUrl;
