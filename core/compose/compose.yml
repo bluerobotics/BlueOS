@@ -22,6 +22,7 @@ services:
       # Allow changes made to the repository to be directly reflected in the running container
       - ../start-blueos-core:/usr/bin/start-blueos-core
       - ../tools/blueos_startup_update/blueos_startup_update.py:/usr/bin/blueos_startup_update.py
+      - ../tools/blueos_startup_update/blueos_boot_config.py:/usr/bin/blueos_boot_config.py
       - ../services:/home/pi/services
       - ../libs:/home/pi/libs/
     pid: "host"
