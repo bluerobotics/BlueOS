@@ -285,6 +285,16 @@ async def test_connect_new_network_on_a_specific_card() -> None:
         status.assert_awaited_with("wlan1")
 
 
+@pytest.mark.parametrize("running, restarted", [(True, False), (False, True)])
+async def test_connecting_a_new_network_only_starts_a_stopped_hotspot(running: bool, restarted: bool) -> None:
+    with _two_cards() as harness:
+        _connected(harness.manager)
+        hotspot = _mock_hotspot(harness.manager, running=running)
+        harness.manager._settings_manager.settings.hotspot_enabled = True
+        await harness.manager.try_connect_to_network(WifiCredentials(ssid="home", password="secret"), interface="wlan0")
+        assert hotspot.enable.await_count == int(restarted)
+
+
 async def test_connect_defaults_to_first_card() -> None:
     with _two_cards() as harness:
         status = _connected(harness.manager)

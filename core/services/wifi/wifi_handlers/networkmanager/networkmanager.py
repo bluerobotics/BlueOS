@@ -488,7 +488,8 @@ class NetworkManagerWifi(AbstractWifiManager):
             await self.remove_network(credentials.ssid)
             raise TimeoutError(f"Failed to connect to {credentials.ssid} within 30 seconds")
 
-        if self._settings_manager.settings.hotspot_enabled:
+        # Restarting a running hotspot recreates the AP interface and drops its clients
+        if self._settings_manager.settings.hotspot_enabled and not await self.hotspot_is_running():
             await self.enable_hotspot()
 
     async def _find_existing_connection(self, credentials: WifiCredentials, interface_name: str) -> Optional[str]:
