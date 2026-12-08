@@ -1,5 +1,6 @@
 import logging
 import sys
+import traceback
 from datetime import datetime, timezone
 from logging import LogRecord
 from pathlib import Path
@@ -68,9 +69,19 @@ def get_new_log_path(service_name: str) -> Path:
     return service_log_folder.joinpath(f"logfile_{datetime_now}.log")
 
 
+def exception_to_text(record: Any) -> None:
+    # Loguru would render the variables of each frame (a 100 MB variable raised the Pi 4 peak from 133 to 418 MB) and,
+    # on 0.5.3, pickle the exception object for the enqueue=True sink, which loses the record of a 5xx HTTPException.
+    exception = record["exception"]
+    if exception is not None:
+        record["message"] += "\n" + "".join(traceback.format_exception(*exception)).rstrip()
+        record["exception"] = None
+
+
 def init_logger(service_name: str) -> None:
     try:
         logger.remove()
+        logger.configure(patcher=exception_to_text)
         logger.add(sys.stderr, format=ISO8601_LOG_FORMAT, enqueue=True)
         logger.add(get_new_log_path(service_name), rotation="10 MB", format=ISO8601_LOG_FORMAT)
     except Exception as e:
