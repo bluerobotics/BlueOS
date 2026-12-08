@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from loguru import logger
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import Response as StarletteResponse
 
 from commonwealth.utils.logs import stack_trace_message
@@ -35,15 +36,17 @@ class GenericErrorHandlingRoute(APIRoute):
         async def custom_route_handler(request: Request) -> Response:
             try:
                 return await original_route_handler(request)
-            except HTTPException as error:
+            # fastapi's HTTPException subclasses this; starlette raises the base class directly
+            # (e.g. malformed multipart)
+            except StarletteHTTPException as error:
                 if error.status_code >= status.HTTP_500_INTERNAL_SERVER_ERROR:
-                    logger.exception(error)
+                    summary = f"Answered {error.status_code} ({error.detail!r:.300})"
+                    logger.exception(f"{summary} on {request.method} {request.url.path}")
                 raise error
             except RequestValidationError:
                 raise
             except Exception as error:
-                logger.error("Unhandled service exception.")
-                logger.exception(error)
+                logger.exception(f"Unhandled service exception, answered 500 on {request.method} {request.url.path}")
                 error_msg = stack_trace_message(error)
                 raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=error_msg) from error
 
