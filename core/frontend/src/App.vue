@@ -53,6 +53,7 @@
             small
             class="mr-3"
             color="error"
+            data-testid="header-disarm-button"
             @click="disarm"
           >
             {{ t`Disarm` }}
