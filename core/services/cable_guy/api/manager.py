@@ -306,17 +306,13 @@ class EthernetManager:
         """
         try:
             self.network_handler.trigger_dynamic_ip_acquisition(interface_name)
-            return
         except NotImplementedError as error:
             logger.info(f"Handler does not support triggering dynamic IP acquisition. {error}")
             logger.info(f"Restarting interface {interface_name} to trigger dynamic IP acquisition.")
             self.enable_interface(interface_name, enable=False)
             time.sleep(1)
             self.enable_interface(interface_name, enable=True)
-        except Exception as error:
-            logger.error(f"Failed to trigger dynamic IP acquisition for interface {interface_name}. {error}")
-        finally:
-            self.add_static_ip(interface_name, "0.0.0.0", mode=AddressMode.Client)
+        self.add_static_ip(interface_name, "0.0.0.0", mode=AddressMode.Client)
 
     def interface_exists(self, interface_name: str) -> bool:
         return self.is_valid_interface_name(interface_name) and interface_name in psutil.net_if_addrs()
