@@ -1,4 +1,4 @@
-import { expect, Locator, Page } from '@playwright/test'
+import { APIRequestContext, expect, Locator, Page } from '@playwright/test'
 
 import { BACKEND_TIMEOUT, openSelect } from '@/fixtures/ui'
 
@@ -177,4 +177,11 @@ export async function restoreBoard(page: Page, original: OriginalBoard): Promise
   await firmwares.getByRole('option', { name: `STABLE-${version}`, exact: true }).click()
   await installFirmware(page)
   await expectVehicle(page, vehicle)
+}
+
+// Reads the vehicle state like a ground station, without the frontend
+export async function isArmed(request: APIRequestContext): Promise<boolean> {
+  const heartbeat = await request.get('/mavlink2rest/mavlink/vehicles/1/components/1/messages/HEARTBEAT')
+  // MAV_MODE_FLAG_SAFETY_ARMED
+  return Boolean((await heartbeat.json()).message.base_mode.bits & 128)
 }
