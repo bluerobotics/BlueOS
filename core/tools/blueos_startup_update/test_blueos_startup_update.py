@@ -611,6 +611,643 @@ def test_pi5_replaces_the_malformed_navigator_i2c_overlay() -> None:
     assert section.count(written) == 1, f"the Navigator I2C bus would not come up: {section}"
 
 
+@pytest.mark.parametrize("distribution, cpu_type", NAVIGATOR_BOARDS)
+def test_navigator_patch_leaves_an_equivalent_spelling_alone(distribution: Distribution, cpu_type: CpuType) -> None:
+    """A config.txt that already configures the Navigator is not rewritten for being spelled differently.
+
+    NixOS writes an overlay's parameters as dtparam= lines below the dtoverlay=, where the install
+    scripts write the collapsed `dtoverlay=name,param=value` form. Both describe the same hardware, and
+    rewriting one into the other rebooted every freshly flashed card for a file that already worked."""
+    files = stock_files(distribution)
+    apply_boot_config_patches(cpu_type, distribution, files)
+    collapsed = files[distribution.config_file]
+    section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+
+    # Respell the board section the way an overlay-scoped config.txt does: the parameters move to
+    # dtparam= lines below their overlay
+    respelled: List[str] = []
+    for line in collapsed.splitlines():
+        if line.startswith("dtoverlay=") and "," in line:
+            (overlay, *parameters) = line.partition("=")[2].split(",")
+            respelled.append(f"dtoverlay={overlay}")
+            respelled.extend(f"dtparam={parameter}" for parameter in parameters)
+            continue
+        respelled.append(line)
+    files[distribution.config_file] = "\n".join(respelled) + "\n"
+
+    applied = apply_boot_config_patches(
+        cpu_type,
+        distribution,
+        files,
+        patches=(blueos_startup_update.update_navigator_overlays, blueos_startup_update.update_dwc2),
+    )
+
+    assert not any(applied.values()), (
+        f"respelling the [{section_name}] section, which configures the same hardware, asked the "
+        f"card to reboot for a file that already worked: {applied}"
+    )
+    assert (
+        files[distribution.config_file] == "\n".join(respelled) + "\n"
+    ), "the section was rewritten although every Navigator entry was already set"
+
+
+@pytest.mark.parametrize("distribution, cpu_type", NAVIGATOR_BOARDS)
+def test_navigator_patch_still_rewrites_a_missing_parameter(distribution: Distribution, cpu_type: CpuType) -> None:
+    """Ignoring how a section is spelled must not hide an entry the board is actually missing."""
+    files = stock_files(distribution)
+    apply_boot_config_patches(cpu_type, distribution, files)
+    section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+    _, insertions = install_script_configuration(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+    (overlay_line, *parameters) = next(line for line in insertions if "," in line).split(",")
+    # One parameter short of what the board needs, spelled in the collapsed form
+    files[distribution.config_file] = files[distribution.config_file].replace(
+        ",".join([overlay_line, *parameters]), ",".join([overlay_line, *parameters[:-1]])
+    )
+
+    applied = apply_boot_config_patches(cpu_type, distribution, files)
+
+    assert applied[
+        "update_navigator_overlays"
+    ], f"a [{section_name}] section missing {parameters[-1]!r} was left configured, the Navigator would not come up"
+    assert ",".join([overlay_line, *parameters]) in files[distribution.config_file].splitlines()
+
+
+@pytest.mark.parametrize("distribution, cpu_type", NAVIGATOR_BOARDS)
+@pytest.mark.parametrize(
+    "managed, replacement",
+    [
+        ("enable_uart=1", None),
+        ("enable_uart=1", "enable_uart=0"),
+        ("dtparam=spi=on", None),
+        ("dtparam=spi=on", "dtparam=spi=off"),
+        ("gpio=37=op,pd,dl", None),
+        ("gpio=37=op,pd,dl", "gpio=37=ip"),
+        ("gpio=37=op,pd,dl", "gpio=36-37=ip"),
+        ("gpio=11,24,25=op,pu,dh", "gpio=24=ip"),
+    ],
+)
+def test_navigator_patch_still_rewrites_a_missing_or_overridden_setting(
+    distribution: Distribution, cpu_type: CpuType, managed: str, replacement: Optional[str]
+) -> None:
+    """The comparison must see the plain settings too, whether the board lost one or a later line overrides it."""
+    files = stock_files(distribution)
+    apply_boot_config_patches(cpu_type, distribution, files)
+    section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+    lines = files[distribution.config_file].splitlines()
+    assert managed in lines
+    index = lines.index(managed)
+    section_end = next((i for i in range(index, len(lines)) if not lines[i]), len(lines))
+    if replacement is None:
+        del lines[index]
+    else:
+        lines.insert(section_end, replacement)
+    files[distribution.config_file] = "\n".join(lines) + "\n"
+
+    applied = apply_boot_config_patches(
+        cpu_type, distribution, files, patches=(blueos_startup_update.update_navigator_overlays,)
+    )
+
+    assert applied["update_navigator_overlays"], f"[{section_name}] without {managed!r} ({replacement!r}) was left"
+    assert managed in files[distribution.config_file].splitlines()
+    if replacement is not None:
+        assert replacement not in files[distribution.config_file].splitlines()
+
+
+@pytest.mark.parametrize("distribution, cpu_type", NAVIGATOR_BOARDS)
+def test_navigator_patch_ignores_extra_overlays_and_parameters(distribution: Distribution, cpu_type: CpuType) -> None:
+    """Overlays and parameters the patch does not manage are the user's, and are not a reason to rewrite.
+
+    A card that adds its own overlay, or its own board-level dtparam, already configures the Navigator,
+    so patching it would reboot for a change the patch has no business making."""
+    files = stock_files(distribution)
+    apply_boot_config_patches(cpu_type, distribution, files)
+    configured = files[distribution.config_file]
+    section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+
+    # A board-level dtparam, and one under an open overlay, which the firmware scopes to that overlay
+    extra = ["dtoverlay=hifiberry-dac", "dtparam=audio=on", "dtoverlay=", "dtparam=audio=on"]
+    body_end = configured.index(f"[{section_name}]") + len(f"[{section_name}]")
+    files[distribution.config_file] = configured[:body_end] + "\n" + "\n".join(extra) + configured[body_end:]
+    expected = files[distribution.config_file]
+
+    applied = apply_boot_config_patches(
+        cpu_type, distribution, files, patches=(blueos_startup_update.update_navigator_overlays,)
+    )
+
+    assert not applied["update_navigator_overlays"], f"unmanaged lines in [{section_name}] asked for a reboot"
+    assert files[distribution.config_file] == expected, "the user's own overlays and parameters were rewritten"
+    for line in extra:
+        assert line in files[distribution.config_file].splitlines(), f"the user's {line!r} was dropped"
+
+
+@pytest.mark.parametrize("distribution, cpu_type", NAVIGATOR_BOARDS)
+def test_navigator_patch_repairs_a_conflict_beside_an_equivalent_section(
+    distribution: Distribution, cpu_type: CpuType
+) -> None:
+    """A conflict is repaired even when another copy already carries the value the board needs.
+
+    The guard compares the entries it manages, so it must count duplicates and read `[all]` and the
+    lines before the first header: otherwise a stale copy that the firmware also loads is mistaken for
+    an already-correct file and left on disk."""
+    files = stock_files(distribution)
+    apply_boot_config_patches(cpu_type, distribution, files)
+    configured = files[distribution.config_file]
+    section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+    _, insertions = install_script_configuration(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+    # spi1-1cs is a different overlay from spi1-3cs, but the board's own ^dtoverlay=spi1.* pattern
+    # exists to delete it; the firmware loads whatever a filter leaves
+    conflicting = "dtoverlay=spi1-1cs"
+
+    # Under [all], before the first header, and inside the board section, which already matches
+    body_end = configured.index(f"[{section_name}]") + len(f"[{section_name}]")
+    all_end = configured.index("[all]") + len("[all]")
+    files[distribution.config_file] = (
+        conflicting
+        + "\n"
+        + configured[:all_end]
+        + "\n"
+        + conflicting
+        + configured[all_end:body_end]
+        + "\n"
+        + conflicting
+        + configured[body_end:]
+    )
+
+    applied = apply_boot_config_patches(
+        cpu_type, distribution, files, patches=(blueos_startup_update.update_navigator_overlays,)
+    )
+
+    assert applied["update_navigator_overlays"], (
+        f"a stale {conflicting!r} next to an equivalent [{section_name}] was left on disk, the firmware "
+        "would load both overlays"
+    )
+    assert (
+        conflicting not in files[distribution.config_file].splitlines()
+    ), f"the patch reported its rewrite but {conflicting!r} survived it"
+    for line in insertions:
+        if line != blueos_boot_config.BOOT_CONFIG_END_OVERLAY_SCOPE and "dwc2" not in line:
+            assert line in files[distribution.config_file].splitlines(), f"repairing the conflict lost {line!r}"
+
+
+HEADER_COMMENTS = [
+    pytest.param(" # written by NixOS", id="spaced-comment"),
+    pytest.param("# written by NixOS", id="unspaced-comment"),
+    pytest.param(" custom", id="bare-word"),
+]
+
+
+@pytest.mark.parametrize("distribution, cpu_type", NAVIGATOR_BOARDS)
+@pytest.mark.parametrize("header_comment", HEADER_COMMENTS)
+def test_navigator_patch_reads_a_header_by_its_filter(
+    distribution: Distribution, cpu_type: CpuType, header_comment: str
+) -> None:
+    """A header still selects its board when a comment follows it, as the firmware reads only to the bracket.
+
+    The guard skips the lines of a section that does not apply, so a header it does not recognise leaves
+    the previous filter in force. After a `[pi5]` header, that made `[pi4] # nixos` read as part of the pi5
+    section: the conflict inside it was filtered out of the patched content and then dropped by the guard,
+    leaving the board configured the way the patch exists to prevent."""
+    files = stock_files(distribution)
+    apply_boot_config_patches(cpu_type, distribution, files)
+    configured = files[distribution.config_file]
+    section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+    conflicting = "dtparam=spi=off"
+
+    # The other board's section first, so the filter the header has to replace is not the default one
+    other_section = next(name for name in ("pi4", "pi5") if name != section_name)
+    files[distribution.config_file] = (
+        configured + f"\n[{other_section}]\n" + f"[{section_name}]{header_comment}\n{conflicting}\n"
+    )
+
+    applied = apply_boot_config_patches(
+        cpu_type, distribution, files, patches=(blueos_startup_update.update_navigator_overlays,)
+    )
+
+    assert applied["update_navigator_overlays"], (
+        f"a {conflicting!r} under [{section_name}]{header_comment!r} was treated as another board's, so the "
+        "patch left the Navigator's SPI bus configured off"
+    )
+    assert (
+        conflicting not in files[distribution.config_file].splitlines()
+    ), f"the patch reported its rewrite but {conflicting!r} survived it"
+    assert "dtparam=spi=on" in files[distribution.config_file].splitlines()
+
+
+@pytest.mark.parametrize("distribution, cpu_type", NAVIGATOR_BOARDS)
+@pytest.mark.parametrize("header_comment", HEADER_COMMENTS)
+def test_navigator_patch_leaves_another_boards_commented_section_alone(
+    distribution: Distribution, cpu_type: CpuType, header_comment: str
+) -> None:
+    """A commented header of another board is still that board's section, and is not a reason to rewrite."""
+    files = stock_files(distribution)
+    apply_boot_config_patches(cpu_type, distribution, files)
+    section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+    other_section = next(name for name in ("pi4", "pi5") if name != section_name)
+
+    files[distribution.config_file] += f"\n[{other_section}]{header_comment}\ndtparam=spi=off\n"
+    expected = files[distribution.config_file]
+
+    applied = apply_boot_config_patches(
+        cpu_type, distribution, files, patches=(blueos_startup_update.update_navigator_overlays,)
+    )
+
+    assert not applied[
+        "update_navigator_overlays"
+    ], f"[{other_section}]{header_comment!r} does not apply to a {cpu_type.name}, so there was nothing to repair"
+    assert files[distribution.config_file] == expected, "the section of another board was rewritten anyway"
+
+
+@pytest.mark.parametrize("distribution, cpu_type", NAVIGATOR_BOARDS)
+def test_navigator_patch_repairs_a_conflict_in_a_compute_module_section(
+    distribution: Distribution, cpu_type: CpuType
+) -> None:
+    """A section of the board's own model filter applies to it, so the guard must not discount the conflict.
+
+    get_cpu_type() cannot tell a Pi 4 from a Pi 400 or a Compute Module, so every filter that may apply to
+    the CPU is treated as applying: `[cm4]`, `[cm4s]` and `[pi400]` on a Pi4, and the matching set on a
+    Pi5. The patch filters the conflict out of the file, and the guard has to agree that leaving it there
+    is a difference, or the repair is thrown away. Counting a filter that only a sibling board reads costs
+    an extra reboot, which is the safe direction."""
+    files = stock_files(distribution)
+    apply_boot_config_patches(cpu_type, distribution, files)
+    configured = files[distribution.config_file]
+    section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+    aliases = [alias for alias in blueos_boot_config.BOARD_SECTION_ALIASES[section_name] if alias != section_name]
+    assert aliases, f"[{section_name}] has no other model filter, the test would prove nothing"
+    conflict = "dtoverlay=spi1-1cs"
+
+    for alias in aliases:
+        files[distribution.config_file] = configured + f"\n[{alias}]\n{conflict}\n"
+
+        applied = apply_boot_config_patches(
+            cpu_type, distribution, files, patches=(blueos_startup_update.update_navigator_overlays,)
+        )
+
+        assert applied["update_navigator_overlays"], (
+            f"[{alias}] also applies to a {cpu_type.name}, so {conflict!r} there would load a second SPI "
+            "overlay and the patch has to remove it"
+        )
+        assert (
+            files[distribution.config_file].splitlines().count(conflict) == 0
+        ), f"the patch reported its rewrite but {conflict!r} under [{alias}] survived it"
+
+
+@pytest.mark.parametrize("distribution, cpu_type", NAVIGATOR_BOARDS)
+def test_navigator_patch_restores_the_overlay_scope_of_the_board_section(
+    distribution: Distribution, cpu_type: CpuType
+) -> None:
+    """The trailing empty dtoverlay= closes the board's last overlay, and losing it is a real difference.
+
+    Without it, the first dtparam= below the section goes to `dtoverlay=spi1-3cs` instead of the board, so
+    the comparison has to see the closer as part of what the board is configured with. The overlay itself
+    is unchanged, so comparing only the overlays and the settings let the patch skip the repair."""
+    files = stock_files(distribution)
+    apply_boot_config_patches(cpu_type, distribution, files)
+    section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+    closer = blueos_boot_config.BOOT_CONFIG_END_OVERLAY_SCOPE
+    lines = files[distribution.config_file].splitlines()
+    (start, end) = blueos_boot_config.boot_config_get_or_append_section(lines, section_name)
+    closer_index = max(index for index in range(start, end) if lines[index] == closer)
+    del lines[closer_index]
+    files[distribution.config_file] = "\n".join(lines) + "\n"
+
+    applied = apply_boot_config_patches(
+        cpu_type, distribution, files, patches=(blueos_startup_update.update_navigator_overlays,)
+    )
+
+    assert applied[
+        "update_navigator_overlays"
+    ], "the board section left its last overlay open, so a dtparam= below it would configure that overlay"
+    assert not blueos_boot_config.boot_config_overlay_is_open(
+        section_configuration(files[distribution.config_file], section_name)
+    ), "the patch reported its rewrite but the board section still leaves an overlay open"
+
+
+@pytest.mark.parametrize("distribution, cpu_type", NAVIGATOR_BOARDS)
+def test_navigator_patch_leaves_a_user_overlay_that_ends_the_board_section_alone(
+    distribution: Distribution, cpu_type: CpuType
+) -> None:
+    """Restoring the closer must not turn the user's own last overlay into a reason to rewrite.
+
+    The patch writes its closer above the user's lines, so it cannot close an overlay the user left open
+    at the end of the section, and rewriting the file would not change what the firmware loads."""
+    files = stock_files(distribution)
+    apply_boot_config_patches(cpu_type, distribution, files)
+    section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+    files[distribution.config_file] += "\n[all]\ndtparam=audio=on\n"
+    lines = files[distribution.config_file].splitlines()
+    (_, section_end) = blueos_boot_config.boot_config_get_or_append_section(lines, section_name)
+    lines.insert(section_end, "dtoverlay=my-hat")
+    files[distribution.config_file] = "\n".join(lines) + "\n"
+    expected = files[distribution.config_file]
+
+    applied = apply_boot_config_patches(
+        cpu_type, distribution, files, patches=(blueos_startup_update.update_navigator_overlays,)
+    )
+
+    assert not applied["update_navigator_overlays"], "the user's overlay asked for a reboot, it was not the patch's"
+    assert files[distribution.config_file] == expected, "the user's overlay was moved or closed by the patch"
+
+
+@pytest.mark.parametrize("distribution, cpu_type", NAVIGATOR_BOARDS)
+def test_comparison_ignores_the_order_overlays_load_in(distribution: Distribution, cpu_type: CpuType) -> None:
+    """Overlays are compared as a multiset, so a card that lists them in another order already works.
+
+    Load order is not what this comparison is about: the patch has a fixed list, and a declarative
+    config.txt may write the same overlays in any order. Rewriting one into the script's order would
+    reboot the card for a file that already configures the board, which is the reboot this comparison
+    exists to avoid."""
+    files = stock_files(distribution)
+    apply_boot_config_patches(cpu_type, distribution, files)
+    section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+    body = section_configuration(files[distribution.config_file], section_name)
+    overlays = [
+        line
+        for line in body
+        if line.startswith("dtoverlay=") and line != blueos_boot_config.BOOT_CONFIG_END_OVERLAY_SCOPE
+    ]
+    assert len(overlays) > 1, "a board with a single overlay would not prove that order is ignored"
+
+    slots = [index for index, line in enumerate(body) if line in overlays]
+    reordered = list(body)
+    for slot, line in zip(slots, reversed(overlays)):
+        reordered[slot] = line
+    lines = files[distribution.config_file].splitlines()
+    start = lines.index(f"[{section_name}]")
+    files[distribution.config_file] = "\n".join(lines[: start + 1] + reordered + [""]) + "\n"
+    expected = files[distribution.config_file]
+
+    applied = apply_boot_config_patches(
+        cpu_type, distribution, files, patches=(blueos_startup_update.update_navigator_overlays,)
+    )
+
+    assert not applied["update_navigator_overlays"], (
+        f"the overlays of [{section_name}] were listed in another order, which is not a difference, so the "
+        "patch rebooted the card for a file that already configured the board"
+    )
+    assert files[distribution.config_file] == expected, "the overlay order was rewritten anyway"
+
+
+def test_comparison_keeps_the_last_value_of_a_repeated_parameter() -> None:
+    """A repeated parameter name is last-one-wins, so moving the value is a real difference.
+
+    Parameters are compared per name, not as a sorted bag of strings: sorting would make
+    `baudrate=1000000,baudrate=400000` equal to the reverse, although the firmware reads the last one
+    and the two lines configure the overlay with different baud rates."""
+    section_name = "pi4"
+    managed = blueos_startup_update.navigator_managed_entries(CpuType.PI4)
+
+    def view(*lines: str) -> Any:
+        return blueos_boot_config.boot_config_applicable_configuration(["[pi4]", *lines], section_name, managed)
+
+    assert view("dtoverlay=i2c4,pins_6_7,baudrate=1000000,baudrate=400000") != view(
+        "dtoverlay=i2c4,pins_6_7,baudrate=400000,baudrate=1000000"
+    ), (
+        "a repeated parameter compared equal with its value moved, but the firmware applies the last one, "
+        "so the two lines configure the overlay with different baud rates"
+    )
+
+    # distinct names in another order are still equal, which is what the NixOS equivalence needs
+    assert view("dtoverlay=i2c4,pins_6_7,baudrate=1000000") == view(
+        "dtoverlay=i2c4,baudrate=1000000,pins_6_7"
+    ), "reordering distinct parameters counted as a difference, although the firmware applies them all"
+
+
+@pytest.mark.parametrize(
+    "line, expected",
+    [
+        # The overlay README writes `dtparam=i2c=on,i2s=on,spi=on`, so the firmware reads one line as
+        # several settings and the comparison has to agree
+        ("dtparam=i2c_arm=on,spi=on", {"dtparam:i2c_arm": "i2c_arm=on", "dtparam:spi": "spi=on"}),
+        ("dtparam=spi=on", {"dtparam:spi": "spi=on"}),
+        ("dtparam=audio", {"dtparam:audio": "audio=on"}),
+        # `=1` stays as it is: a bus number or a rate may legitimately be 1
+        ("dtparam=i2c_arm=1", {"dtparam:i2c_arm": "i2c_arm=1"}),
+        # gpio= is read per pin, so a list sets each of them
+        ("gpio=11,24,25=op,pu,dh", {"gpio:11": "op,pu,dh", "gpio:24": "op,pu,dh", "gpio:25": "op,pu,dh"}),
+        ("gpio=37=op,pd,dl", {"gpio:37": "op,pd,dl"}),
+        # a range sets every pin in it
+        ("gpio=0-3=ip", {"gpio:0": "ip", "gpio:1": "ip", "gpio:2": "ip", "gpio:3": "ip"}),
+        # the firmware reads only a lower case directive with no space before the =, so this is inert
+        ("DTPARAM=spi=on", {}),
+        ("dtparam =spi=on", {}),
+        # an overlay is not last-one-wins, and is compared by the view's own path
+        ("dtoverlay=vc4-kms-v3d", {}),
+        ("", {}),
+        # commented out, so the name is not a directive at all
+        ("#dtparam=spi=on", {}),
+    ],
+)
+def test_boot_config_line_settings(line: str, expected: Dict[str, str]) -> None:
+    """What one config.txt line sets, which is what the comparison keys on.
+
+    A comma-joined `dtparam=` sets several things, so reading the whole value as one parameter would
+    make the others read as missing, and a file that only respells them would look like a difference."""
+    assert blueos_boot_config.boot_config_line_settings(line) == expected
+
+
+def test_overlay_parameters_split_on_the_comma_too() -> None:
+    """Under an overlay a comma-joined `dtparam=` sets several of its parameters, as inline does.
+
+    The same values written inline on the dtoverlay= line and as one dtparam= line below it configure the
+    overlay identically, so a file that only respells them that way must not count as a difference."""
+    section_name = "pi4"
+    managed = blueos_startup_update.navigator_managed_entries(CpuType.PI4)
+
+    def view(*lines: str) -> Any:
+        return blueos_boot_config.boot_config_applicable_configuration(["[pi4]", *lines], section_name, managed)
+
+    inline = view("dtoverlay=i2c4,pins_6_7,baudrate=1000000")
+    joined = view("dtoverlay=i2c4", "dtparam=pins_6_7,baudrate=1000000")
+
+    assert inline == joined, (
+        f"the two spellings configure i2c4 the same way, but compared differently: {inline.overlays} "
+        f"against {joined.overlays}"
+    )
+    assert inline.overlays == [
+        blueos_boot_config.BootConfigOverlay("i2c4", ("baudrate=1000000", "pins_6_7=on"))
+    ], "both parameters have to be kept, not read as a single one"
+
+
+@pytest.mark.parametrize(
+    "section_name, applies, does_not_apply",
+    [
+        # The firmware's "also sees" table, as it is documented: a Pi 4 reads [pi4] as well as the
+        # narrower [pi400], [cm4] and [cm4s], and each of those only on the board it names. The CPU
+        # type cannot tell these boards apart, so every one of them is treated as applying.
+        ("pi4", ("all", "pi4", "pi400", "cm4", "cm4s"), ("pi5", "pi500", "cm5", "pi3")),
+        ("pi5", ("all", "pi5", "pi500", "cm5"), ("pi4", "pi400", "cm4", "cm4s")),
+    ],
+)
+def test_boot_config_section_matches_the_firmware_table(
+    section_name: str, applies: Tuple[str, ...], does_not_apply: Tuple[str, ...]
+) -> None:
+    """Every filter the board may read is counted as applying, and no other board's is.
+
+    Counting a filter that does apply as inert would strip its conflict out of the patched content and
+    then throw the repair away as no difference, leaving a Pi 400 or a CM4 misconfigured."""
+    for section in applies:
+        assert blueos_boot_config.boot_config_section_applies_to(
+            section, section_name
+        ), f"[{section}] applies to a {section_name}, so a conflict there has to count as a difference"
+    for section in does_not_apply:
+        assert not blueos_boot_config.boot_config_section_applies_to(
+            section, section_name
+        ), f"[{section}] does not apply to a {section_name}, so the patch must not count or touch it"
+
+
+def test_navigator_patch_leaves_a_section_of_another_cpu_untouched() -> None:
+    """A conflict in a section this CPU never reads is not repaired, and not rewritten either.
+
+    The filter used to strip managed patterns from every section, so a `[pi5]` line was removed on a
+    Pi 4 whenever some unrelated change also asked for a save. What the board is configured with did not
+    change, so the file has to be left alone rather than written on some boots and not others."""
+    files = stock_files(BOOKWORM)
+    apply_boot_config_patches(CpuType.PI4, BOOKWORM, files)
+    other = "pi5"
+    conflict = "dtoverlay=spi1-1cs"
+    files[BOOKWORM.config_file] += f"\n[{other}]\n{conflict}\n"
+    expected = files[BOOKWORM.config_file]
+
+    applied = apply_boot_config_patches(
+        CpuType.PI4, BOOKWORM, files, patches=(blueos_startup_update.update_navigator_overlays,)
+    )
+
+    assert not applied[
+        "update_navigator_overlays"
+    ], f"{conflict!r} under [{other}] is never read by a Pi 4, so there was nothing to repair"
+    assert files[BOOKWORM.config_file] == expected, "a section of another board was rewritten anyway"
+
+
+def test_protected_overlay_still_ends_the_scope_for_a_dtparam_below_it() -> None:
+    """A protected dtoverlay= is the user's, but the firmware still closes the overlay above it.
+
+    The line itself is not compared, yet a `dtparam=` below it goes to that overlay rather than to the
+    board. Skipping the line entirely attributed the dtparam to the board, and normalizing the section
+    moves the user's lines, so the attribution could differ between before and after for a file whose
+    effective configuration never changed."""
+    section_name = "pi4"
+    managed = blueos_startup_update.navigator_managed_entries(CpuType.PI4)
+
+    def view(*lines: str) -> Any:
+        return blueos_boot_config.boot_config_applicable_configuration(["[pi4]", *lines], section_name, managed)
+
+    def i2c4_parameters(*lines: str) -> Tuple[str, ...]:
+        overlays = [overlay for overlay in view(*lines).overlays if overlay.name == "i2c4"]
+        assert len(overlays) == 1, f"the i2c4 overlay was expected once, got {overlays}"
+        return tuple(overlays[0].parameters)
+
+    closed = i2c4_parameters(
+        "dtoverlay=i2c4,baudrate=400000", "dtoverlay=user-hat # custom", "dtparam=baudrate=1000000"
+    )
+    open_ = i2c4_parameters("dtoverlay=i2c4,baudrate=400000", "dtparam=baudrate=1000000")
+
+    assert closed == ("baudrate=400000",), (
+        f"the dtparam= below the protected overlay was attributed to i2c4 ({closed}), but the firmware "
+        "sends it to the overlay the protected line loaded, so i2c4 keeps its own baudrate"
+    )
+    assert open_ == ("baudrate=1000000",), (
+        f"with nothing closing i2c4 the dtparam= does go to it ({open_}), which is what makes the case "
+        "above a test of the scope rather than of the comparison"
+    )
+    assert (
+        view("dtoverlay=user-hat # custom").overlays == []
+    ), "the protected overlay's own line is not the board's business, so it must not be counted"
+
+
+def split_board_over_two_sections(configured: str, section_name: str, insertions: List[str]) -> str:
+    """Rewrite a patched config.txt the way NixOS emits it.
+
+    The board's plain settings go in the first section, and a second one holds only the overlays, each
+    with its parameters as dtparam= lines below it."""
+    settings = [
+        line
+        for line in section_configuration(configured, section_name)
+        if line.startswith(("dtparam=", "enable_uart=", "gpio="))
+    ]
+    overlays: List[str] = []
+    for line in insertions:
+        if line.startswith("dtoverlay=") and "," in line:
+            (overlay, *parameters) = line.partition("=")[2].split(",")
+            overlays.append(f"dtoverlay={overlay}")
+            overlays.extend(f"dtparam={parameter}" for parameter in parameters)
+            overlays.append(blueos_boot_config.BOOT_CONFIG_END_OVERLAY_SCOPE)
+        else:
+            overlays.append(line)
+
+    (start, end) = blueos_boot_config.boot_config_get_or_append_section(configured.splitlines(), section_name)
+    lines = configured.splitlines()[:start] + [f"[{section_name}]"] + settings + [""] + configured.splitlines()[end:]
+    return "\n".join(lines + [f"[{section_name}]"] + overlays) + "\n"
+
+
+@pytest.mark.parametrize("distribution, cpu_type", NAVIGATOR_BOARDS)
+def test_navigator_patch_leaves_an_overlay_scoped_section_alone(distribution: Distribution, cpu_type: CpuType) -> None:
+    """A config.txt that splits a board over two sections is not rewritten for that split.
+
+    NixOS emits the board twice: the plain settings in one section, and the overlays in another with
+    each overlay's parameters as dtparam= lines below it. The firmware applies both, so the file
+    configures what the board needs even though the patch would hoist it all into one section and
+    leave the dtparam= lines orphaned at board level."""
+    files = stock_files(distribution)
+    apply_boot_config_patches(cpu_type, distribution, files)
+    section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+    _, insertions = install_script_configuration(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+    files[distribution.config_file] = split_board_over_two_sections(
+        files[distribution.config_file], section_name, insertions
+    )
+    expected = files[distribution.config_file]
+
+    applied = apply_boot_config_patches(
+        cpu_type,
+        distribution,
+        files,
+        patches=(blueos_startup_update.update_navigator_overlays, blueos_startup_update.update_dwc2),
+    )
+
+    assert not any(applied.values()), (
+        f"the board split over two [{section_name}] sections, which configures the same hardware, "
+        f"asked the card to reboot: {applied}"
+    )
+    assert files[distribution.config_file] == expected, "the section was hoisted and rewritten anyway"
+
+
+@pytest.mark.parametrize("distribution, cpu_type", NAVIGATOR_BOARDS)
+def test_navigator_patch_closes_an_overlay_left_open_across_a_section_header(
+    distribution: Distribution, cpu_type: CpuType
+) -> None:
+    """A dtparam= in a later section goes to the overlay left open above it, so the patch must close it."""
+    files = stock_files(distribution)
+    apply_boot_config_patches(cpu_type, distribution, files)
+    section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+    closer = blueos_boot_config.BOOT_CONFIG_END_OVERLAY_SCOPE
+    lines = files[distribution.config_file].splitlines()
+    (start, end) = blueos_boot_config.boot_config_get_or_append_section(lines, section_name)
+    closer_index = max(index for index in range(start, end) if lines[index] == closer)
+    del lines[closer_index]
+    files[distribution.config_file] = "\n".join(lines + ["[all]", "dtparam=audio=on"]) + "\n"
+
+    applied = apply_boot_config_patches(
+        cpu_type, distribution, files, patches=(blueos_startup_update.update_navigator_overlays,)
+    )
+
+    assert applied["update_navigator_overlays"], "the open overlay would take the dtparam=audio=on of [all]"
+    assert closer in files[distribution.config_file].splitlines()[start:]
+
+
+@pytest.mark.parametrize("distribution, cpu_type", NAVIGATOR_BOARDS)
+def test_dwc2_patch_still_rewrites_a_missing_overlay(distribution: Distribution, cpu_type: CpuType) -> None:
+    """Skipping an equivalent file must not hide a dwc2 overlay that is not there."""
+    files = stock_files(distribution)
+    apply_boot_config_patches(cpu_type, distribution, files)
+    lines = [line for line in files[distribution.config_file].splitlines() if not line.startswith("dtoverlay=dwc2")]
+    files[distribution.config_file] = "\n".join(lines) + "\n"
+
+    applied = apply_boot_config_patches(cpu_type, distribution, files, patches=(blueos_startup_update.update_dwc2,))
+
+    assert applied["update_dwc2"]
+    assert any(line.startswith("dtoverlay=dwc2") for line in files[distribution.config_file].splitlines())
+
+
 @pytest.mark.parametrize("distribution", DISTRIBUTIONS)
 def test_navigator_configuration_is_never_applied_to_a_pi3(distribution: Distribution) -> None:
     """A Navigator cannot be used on a Pi3, the hat expects a pinout the board does not have."""
