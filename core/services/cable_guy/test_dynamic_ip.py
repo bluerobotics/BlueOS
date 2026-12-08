@@ -64,3 +64,13 @@ def test_client_marker_is_saved_after_the_trigger_succeeds(cable_guy: Any) -> No
     assert response.status_code == 200
     cable_guy.manager.network_handler.trigger_dynamic_ip_acquisition.assert_called_once_with("enx0a1b2c")
     assert "enx0a1b2c" in saved_names(cable_guy)
+
+
+def test_client_marker_is_not_saved_when_the_trigger_fails(cable_guy: Any) -> None:
+    cable_guy.manager.network_handler.trigger_dynamic_ip_acquisition.side_effect = RuntimeError("dhclient failed")
+    client = TestClient(cable_guy.app, raise_server_exceptions=False)
+
+    response = client.post("/v1.0/dynamic_ip", params={"interface_name": "enx0a1b2c"})
+
+    assert response.status_code == 500
+    assert "enx0a1b2c" not in saved_names(cable_guy)
