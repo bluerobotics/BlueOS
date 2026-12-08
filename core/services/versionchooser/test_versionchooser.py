@@ -1,13 +1,20 @@
+import asyncio
 import json
+import os
+import shutil
 import socket
 import sys
+import tempfile
 from pathlib import Path
 from runpy import run_path
-from typing import Any, Tuple
+from typing import Any, AsyncGenerator, Tuple
 from unittest import mock
 from unittest.mock import AsyncMock
 
+import aiodocker
+import aiohttp
 import pytest
+from aiohttp import web
 from commonwealth.utils import general
 from utils.chooser import VersionChooser
 from utils.dockerhub import (
@@ -712,3 +719,82 @@ async def test_set_bootstrap_version_keeps_the_restart_policy_of_the_replaced_bo
             await chooser.set_bootstrap_version("master")
 
     client._query_json.assert_not_awaited()
+
+
+@pytest.mark.parametrize(("known", "version_requests"), [("v1.41", 0), ("auto", 1)])
+async def test_load_outlasts_the_default_client_timeout(known: str, version_requests: int) -> None:
+    """aiodocker gives a request a total of 300 s by default. A slow image load must not stop at that limit."""
+    socket_dir = tempfile.mkdtemp()
+    socket_path = os.path.join(socket_dir, "d.sock")
+
+    async def load_image(request: web.Request) -> web.StreamResponse:
+        await request.read()
+        response = web.StreamResponse()
+        await response.prepare(request)
+        await asyncio.sleep(0.4)
+        await response.write(b'{"stream": "Loaded image: bluerobotics/blueos-core:master\\n"}\n')
+        return response
+
+    version_calls = []
+
+    async def engine_version(_request: web.Request) -> web.Response:
+        version_calls.append(1)
+        return web.json_response({"ApiVersion": "1.41"})
+
+    async def chunks() -> AsyncGenerator[bytes, None]:
+        yield b"tar"
+
+    app = web.Application()
+    app.router.add_get("/version", engine_version)
+    app.router.add_post("/{version}/images/load", load_image)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    await web.UnixSite(runner, socket_path).start()
+    try:
+        with mock.patch.dict(os.environ, {"DOCKER_HOST": f"unix://{socket_path}"}), mock.patch.object(
+            aiohttp.client, "DEFAULT_TIMEOUT", aiohttp.ClientTimeout(total=0.2, sock_connect=30)
+        ), mock.patch.object(VersionChooser, "api_version", known):
+            async with aiodocker.Docker() as docker_client:
+                response = await VersionChooser(docker_client).load(chunks())
+            assert VersionChooser.api_version == "v1.41"
+    finally:
+        await runner.cleanup()
+        shutil.rmtree(socket_dir, ignore_errors=True)
+
+    assert len(version_calls) == version_requests
+    assert response.status_code == 200
+    assert json.loads(bytes(response.body).decode()) == {"stream": "Loaded image: bluerobotics/blueos-core:master\n"}
+
+
+async def test_load_stores_the_negotiated_version_when_the_import_fails() -> None:
+    socket_dir = tempfile.mkdtemp()
+    socket_path = os.path.join(socket_dir, "d.sock")
+
+    async def load_image(_request: web.Request) -> web.Response:
+        return web.Response(status=500, text="engine failure")
+
+    async def engine_version(_request: web.Request) -> web.Response:
+        return web.json_response({"ApiVersion": "1.41"})
+
+    async def chunks() -> AsyncGenerator[bytes, None]:
+        yield b"tar"
+
+    app = web.Application()
+    app.router.add_get("/version", engine_version)
+    app.router.add_post("/{version}/images/load", load_image)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    await web.UnixSite(runner, socket_path).start()
+    try:
+        with mock.patch.dict(os.environ, {"DOCKER_HOST": f"unix://{socket_path}"}), mock.patch.object(
+            VersionChooser, "api_version", "auto"
+        ):
+            async with aiodocker.Docker() as docker_client:
+                response = await VersionChooser(docker_client).load(chunks())
+            assert VersionChooser.api_version == "v1.41"
+    finally:
+        await runner.cleanup()
+        shutil.rmtree(socket_dir, ignore_errors=True)
+
+    assert response.status_code == 500
+    assert "engine failure" in json.loads(bytes(response.body).decode())["error"]
