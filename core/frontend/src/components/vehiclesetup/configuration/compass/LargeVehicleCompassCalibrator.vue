@@ -24,6 +24,22 @@
           v-model="coordinates"
         />
         <compass-mask-picker v-model="compass_mask" :devices="compasses" />
+        <v-alert
+          text
+          color="primary"
+          class="mt-3"
+        >
+          <div class="d-flex align-center">
+            <img
+              :src="north_image"
+              width="72"
+              height="72"
+              class="mr-4"
+              alt="North"
+            >
+            {{ t`Point the vehicle North, then press Calibrate.` }}
+          </div>
+        </v-alert>
         <v-divider />
         <v-alert
           v-if="status_text"
@@ -46,6 +62,7 @@
 <script lang="ts">
 import { PropType } from 'vue'
 
+import north_image from '@/assets/img/configuration/compass/north.svg'
 import StatusTextWatcher from '@/components/common/StatusTextWatcher.vue'
 import RebootButton from '@/components/utils/RebootButton.vue'
 import mavlink2rest from '@/libs/MAVLink2Rest'
@@ -68,6 +85,7 @@ export default {
   data() {
     return {
       dialog: false,
+      north_image,
       coordinates: undefined as { lat: number, lon: number } | undefined,
       compass_mask: 0,
       calibrating: false,
