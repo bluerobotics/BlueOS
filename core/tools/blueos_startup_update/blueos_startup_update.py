@@ -845,6 +845,25 @@ unmanaged-devices=interface-name:eth0;interface-name:usb0
     return log_migration(write_network_manager_conf(file_path, content, backup=True))
 
 
+NETWORK_MANAGER_AP_CONF = "/etc/NetworkManager/conf.d/90-blueos-uap0.conf"
+# The wifi service hosts the hotspot on uap0. NetworkManager switches an interface it manages to station mode
+# before hostapd starts, so uap0 has to be unmanaged before it exists. A device section is used because a second
+# unmanaged-devices key would replace the list in NetworkManager.conf instead of extending it.
+NETWORK_MANAGER_AP_CONF_CONTENT = "[device-blueos-uap0]\nmatch-device=interface-name:uap0\nmanaged=0\n"
+
+
+def keep_ap_interface_unmanaged() -> bool:
+    """Keeps NetworkManager away from the interface the wifi service hosts the hotspot on"""
+    logger.info("Keeping the hotspot interface unmanaged by NetworkManager...")
+    result = run_command(f"sudo cat {shlex.quote(NETWORK_MANAGER_AP_CONF)}", check=False)
+    if result.returncode == 0 and result.stdout == NETWORK_MANAGER_AP_CONF_CONTENT:
+        return False
+    if write_file_keeping_owner_and_mode(NETWORK_MANAGER_AP_CONF, NETWORK_MANAGER_AP_CONF_CONTENT):
+        # The rule applies to interfaces created after the reload, so no restart is needed
+        run_command("sudo nmcli general reload conf", check=False)
+    return False
+
+
 def check_available_space(required_mb: int) -> bool:
     """Check if there is enough space in disk for the required megabytes"""
     try:
@@ -986,7 +1005,13 @@ def select_patches(host_cpu: CpuType, host_os: HostOs) -> List[Tuple[str, Callab
             ]
         )
     if host_os == HostOs.Bookworm:
-        patches_to_apply.extend([("wpa", fix_wpa_service), ("networkmanager", configure_network_manager)])
+        patches_to_apply.extend(
+            [
+                ("wpa", fix_wpa_service),
+                ("networkmanager", configure_network_manager),
+                ("networkmanager_ap", keep_ap_interface_unmanaged),
+            ]
+        )
     return patches_to_apply
 
 

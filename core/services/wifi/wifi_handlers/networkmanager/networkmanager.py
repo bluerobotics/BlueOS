@@ -159,75 +159,73 @@ class NetworkManagerWifi(AbstractWifiManager):
         if was_running:
             await self.enable_hotspot(save_settings=False)
 
+    def _delete_virtual_interface(self) -> None:
+        existing = subprocess.run(
+            ["ip", "link", "show", self._ap_interface],
+            capture_output=True,
+            check=False,
+        )
+        if existing.returncode != 0:
+            return
+        subprocess.run(["iw", "dev", self._ap_interface, "del"], check=True)
+        logger.info(f"Removed virtual AP interface {self._ap_interface}")
+
     async def _create_virtual_interface(self) -> bool:
         """Create virtual AP interface using iw"""
         try:
-            # Check if interface already exists
-            existing = subprocess.run(
-                ["ip", "link", "show", self._ap_interface],
-                capture_output=True,
-                check=False,
-            )
-            if existing.returncode == 0:
-                logger.info(f"Interface {self._ap_interface} already exists")
-                return True
+            self._delete_virtual_interface()
+        except subprocess.CalledProcessError as error:
+            logger.error(f"Failed to remove virtual interface: {error}")
+            return False
 
-            phys_name = await self.hotspot_interface()
-            if phys_name is None or not self._supports_ap_with_station(phys_name):
-                if phys_name is None:
-                    logger.error("No wifi interface available to host the AP")
-                else:
-                    logger.error(f"{phys_name} cannot host an AP beside its station interface")
-                return False
+        phys_name = await self.hotspot_interface()
+        if phys_name is None or not self._supports_ap_with_station(phys_name):
+            if phys_name is None:
+                logger.error("No wifi interface available to host the AP")
+            else:
+                logger.error(f"{phys_name} cannot host an AP beside its station interface")
+            return False
 
-            # Create virtual interface
-            try:
-                subprocess.run(
-                    [
-                        "iw",
-                        "dev",
-                        phys_name,
-                        "interface",
-                        "add",
-                        self._ap_interface,
-                        "type",
-                        "__ap",
-                    ],
-                    check=True,
-                )
-            except subprocess.CalledProcessError as e:
-                logger.error(f"Failed to create virtual interface: {e}")
-                # Adding an AP can take the parent down; put it back if the add failed
-                subprocess.run(["ip", "link", "set", phys_name, "up"], check=False)
-                return False
-            logger.info(f"Created virtual AP interface {self._ap_interface}")
+        try:
+            # The kernel copies the parent's address. Changing it afterwards is not supported on
+            # every AP interface and drops the interface out of AP mode, so the address is set here.
+            address = self._ap_interface_address(phys_name)
+        except Exception as error:
+            logger.error(f"Could not derive an address for {self._ap_interface}: {error}")
+            return False
 
-            # The kernel copies the physical interface's current address onto the
-            # new one. While connected that is a temporary address NetworkManager
-            # generated, so restoring the permanent one after a disconnect fails
-            # with ENOTUNIQ. Move the AP to an address of its own first.
-            try:
-                address = self._ap_interface_address(phys_name)
-            except Exception as e:
-                logger.error(f"Could not derive an address for {self._ap_interface}: {e}")
-                return False
+        try:
             subprocess.run(
-                ["ip", "link", "set", self._ap_interface, "address", address],
+                [
+                    "iw",
+                    "dev",
+                    phys_name,
+                    "interface",
+                    "add",
+                    self._ap_interface,
+                    "type",
+                    "__ap",
+                    "addr",
+                    address,
+                ],
                 check=True,
             )
-
-            # Set interface up
-            subprocess.run(["ip", "link", "set", self._ap_interface, "up"], check=True)
-
-            # Disable power save on both interfaces
-            subprocess.run(["iw", phys_name, "set", "power_save", "off"], check=True)
-            subprocess.run(["iw", self._ap_interface, "set", "power_save", "off"], check=True)
-
-            return True
-
-        except subprocess.CalledProcessError as e:
-            logger.error(f"Failed to create virtual interface: {e}")
+        except subprocess.CalledProcessError as error:
+            logger.error(f"Failed to create virtual interface: {error}")
+            # Adding an AP can take the parent down; put it back if the add failed
+            subprocess.run(["ip", "link", "set", phys_name, "up"], check=False)
             return False
+        logger.info(f"Created virtual AP interface {self._ap_interface}")
+
+        try:
+            subprocess.run(["ip", "link", "set", self._ap_interface, "up"], check=True)
+        except subprocess.CalledProcessError as error:
+            logger.error(f"Failed to bring up the virtual interface: {error}")
+            return False
+        subprocess.run(["iw", phys_name, "set", "power_save", "off"], check=False)
+        # An AP interface may not implement power save. That must not undo the bring-up.
+        subprocess.run(["iw", self._ap_interface, "set", "power_save", "off"], check=False)
+        return True
 
     def _iw_output(self, args: List[str]) -> Optional[str]:
         result = subprocess.run(["iw", *args], capture_output=True, text=True, check=False)
@@ -305,22 +303,9 @@ class NetworkManagerWifi(AbstractWifiManager):
     async def _cleanup_virtual_interface(self) -> None:
         """Remove virtual AP interface"""
         try:
-            # Check if interface exists
-            existing = subprocess.run(
-                ["ip", "link", "show", self._ap_interface],
-                capture_output=True,
-                check=True,
-            )
-
-            if existing.returncode != 0:
-                return
-
-            # Remove interface
-            subprocess.run(["iw", "dev", self._ap_interface, "del"], check=True)
-            logger.info(f"Removed virtual AP interface {self._ap_interface}")
-
-        except subprocess.CalledProcessError as e:
-            logger.error(f"Failed to remove virtual interface: {e}")
+            self._delete_virtual_interface()
+        except subprocess.CalledProcessError as error:
+            logger.error(f"Failed to remove virtual interface: {error}")
 
     async def start(self) -> None:
         """Start NetworkManagerWifi with signal handlers"""

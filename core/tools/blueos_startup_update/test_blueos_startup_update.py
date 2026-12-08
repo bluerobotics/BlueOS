@@ -1132,6 +1132,62 @@ def test_network_manager_conf_with_a_percent_sign_is_passed_through_verbatim() -
     )
 
 
+def keep_ap_interface_unmanaged_on(existing: Optional[str], write_fails: bool = False) -> Tuple[bool, List[str]]:
+    commands: List[str] = []
+
+    def run_command(command: str, **_kwargs: Any) -> "subprocess.CompletedProcess[str]":
+        commands.append(command)
+        if command.startswith("sudo cat "):
+            return subprocess.CompletedProcess(command, 0 if existing is not None else 1, existing or "", "")
+        failed = write_fails and "sudo tee" in command
+        return subprocess.CompletedProcess(command, 1 if failed else 0, "", "boom" if failed else "")
+
+    with patch.object(blueos_startup_update, "run_command", run_command):
+        changed = blueos_startup_update.keep_ap_interface_unmanaged()
+    return changed, commands
+
+
+def ap_conf_written(commands: List[str]) -> Optional[str]:
+    writes = [shlex.split(command) for command in commands if "sudo tee" in command]
+    assert len(writes) <= 1
+    if not writes:
+        return None
+    assert writes[0][3:] == ["|", "sudo", "tee", blueos_startup_update.NETWORK_MANAGER_AP_CONF]
+    return writes[0][2]
+
+
+@pytest.mark.parametrize("existing", [None, "[keyfile]\nunmanaged-devices=interface-name:uap0\n"])
+def test_ap_interface_rule_is_written_and_loaded_without_a_restart(existing: Optional[str]) -> None:
+    changed, commands = keep_ap_interface_unmanaged_on(existing)
+
+    assert not changed
+    assert ap_conf_written(commands) == blueos_startup_update.NETWORK_MANAGER_AP_CONF_CONTENT
+    assert commands[-1] == "sudo nmcli general reload conf"
+
+
+def test_ap_interface_rule_does_not_replace_the_unmanaged_devices_list() -> None:
+    _, commands = keep_ap_interface_unmanaged_on(None)
+
+    config = configparser.ConfigParser()
+    config.read_string(ap_conf_written(commands) or "")
+    assert "unmanaged-devices" not in [key for section in config.sections() for key in config[section]]
+    assert dict(config["device-blueos-uap0"]) == {"match-device": "interface-name:uap0", "managed": "0"}
+
+
+def test_ap_interface_rule_already_in_place_is_left_alone() -> None:
+    changed, commands = keep_ap_interface_unmanaged_on(blueos_startup_update.NETWORK_MANAGER_AP_CONF_CONTENT)
+
+    assert not changed
+    assert len(commands) == 1
+
+
+def test_ap_interface_rule_that_cannot_be_written_is_not_loaded() -> None:
+    changed, commands = keep_ap_interface_unmanaged_on(None, write_fails=True)
+
+    assert not changed
+    assert "sudo nmcli general reload conf" not in commands
+
+
 # NetworkManager keys are case-sensitive, so a miscased key is ignored by NM and left alone here (existing behavior).
 def test_network_manager_conf_keys_are_case_sensitive_for_the_migration() -> None:
     changed, commands = configure_network_manager_on(
@@ -1161,7 +1217,7 @@ PATCHES_FOR_CPU = {
 }
 PATCHES_FOR_OS = {
     HostOs.Bullseye: [],
-    HostOs.Bookworm: ["wpa", "networkmanager"],
+    HostOs.Bookworm: ["wpa", "networkmanager", "networkmanager_ap"],
     HostOs.Other: [],
 }
 

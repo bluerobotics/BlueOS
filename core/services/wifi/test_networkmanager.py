@@ -492,9 +492,37 @@ async def test_ap_interface_is_created_on_the_hotspot_card() -> None:
             "uap0",
             "type",
             "__ap",
+            "addr",
+            "02:ff:22:33:44:55",
         ] in commands
-        assert ["ip", "link", "set", "uap0", "address", "02:ff:22:33:44:55"] in commands
         assert ["iw", "wlan1", "set", "power_save", "off"] in commands
+        assert ["ip", "link", "set", "wlan1", "down"] not in commands
+
+
+async def test_existing_ap_interface_is_recreated() -> None:
+    def result(command: List[str], *_args: Any, **_kwargs: Any) -> MagicMock:
+        response = _subprocess_result(command)
+        if command == ["ip", "link", "show", "uap0"]:
+            response.returncode = 0
+        return response
+
+    with _two_cards() as harness, patch(f"{NM_MODULE}.subprocess.run", side_effect=result) as run:
+        harness.manager._settings_manager.settings.hotspot_interface = "wlan1"
+        assert await harness.manager._create_virtual_interface() is True
+        commands = [command.args[0] for command in run.call_args_list]
+        assert ["iw", "dev", "uap0", "del"] in commands
+        assert [
+            "iw",
+            "dev",
+            "wlan1",
+            "interface",
+            "add",
+            "uap0",
+            "type",
+            "__ap",
+            "addr",
+            "02:ff:22:33:44:55",
+        ] in commands
 
 
 def test_phy_report_that_allows_an_ap_beside_a_station() -> None:
