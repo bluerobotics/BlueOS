@@ -46,6 +46,7 @@
           type="warning"
           text
           class="text-left"
+          data-testid="autopilot-stopped"
         >
           {{ t`The autopilot is not running.` }}
         </v-alert>
