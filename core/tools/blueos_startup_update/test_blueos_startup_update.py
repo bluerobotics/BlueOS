@@ -18,6 +18,17 @@ assert (REPOSITORY_PATH / "install" / "boards").is_dir(), f"the repository root 
 # blueos_startup_update.py is a standalone script installed into /usr/bin, not a package,
 # so it has to be loaded by path, and commonwealth has to be reachable for its imports
 sys.path.append(str(REPOSITORY_PATH / "core" / "libs" / "commonwealth" / "src"))
+
+# The boot file helpers it imports live beside it, under the name it imports them by
+BOOT_CONFIG_MODULE_PATH = Path(__file__).parent / "blueos_boot_config.py"
+blueos_boot_config = ModuleType("blueos_boot_config")
+blueos_boot_config.__file__ = str(BOOT_CONFIG_MODULE_PATH)
+exec(  # pylint: disable=exec-used
+    compile(BOOT_CONFIG_MODULE_PATH.read_text(encoding="utf-8"), str(BOOT_CONFIG_MODULE_PATH), "exec"),
+    blueos_boot_config.__dict__,
+)
+sys.modules["blueos_boot_config"] = blueos_boot_config
+
 MODULE_PATH = Path(__file__).parent / "blueos_startup_update.py"
 blueos_startup_update = ModuleType("blueos_startup_update")
 blueos_startup_update.__file__ = str(MODULE_PATH)
@@ -349,6 +360,24 @@ def section_configuration(config_txt: str, section_name: str) -> List[str]:
     return lines[start + 1 : end]
 
 
+def applicable_lines(config_txt: str, section_name: str) -> List[str]:
+    """Lines this board reads: the pre-header ones and those of every section that applies to it.
+
+    A section of another board is not read by this one, so what it holds is none of the patch's
+    business, and asserting over the whole file would demand the patch rewrite configuration that
+    the firmware never reads."""
+    applicable: List[str] = []
+    applies = True
+    for line in config_txt.splitlines():
+        header = re.match(r"^\[(?P<name>[^\]]*)\]", line.strip())
+        if header:
+            applies = blueos_boot_config.boot_config_section_applies_to(header.group("name"), section_name)
+            continue
+        if applies:
+            applicable.append(line)
+    return applicable
+
+
 @pytest.mark.parametrize("distribution, cpu_type", NAVIGATOR_BOARDS)
 def test_startup_patches_match_install_script(distribution: Distribution, cpu_type: CpuType) -> None:
     section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
@@ -422,14 +451,14 @@ def test_startup_patches_replace_conflicting_configuration(distribution: Distrib
     # so it has to be removed even though the value itself is the one we want. The empty dtoverlay=
     # is the exception. It drives no pin, and a copy the user wrote protects the dtparam lines
     # below it.
-    misplaced = [line for line in insertions if line != blueos_startup_update.BOOT_CONFIG_END_OVERLAY_SCOPE][:2]
+    misplaced = [line for line in insertions if line != blueos_boot_config.BOOT_CONFIG_END_OVERLAY_SCOPE][:2]
     protected = "dtoverlay=i2c1 # custom\n"
     files = stock_files(distribution)
     files[distribution.config_file] += conflicting + "\n".join(misplaced) + "\n" + protected
 
     apply_boot_config_patches(cpu_type, distribution, files)
 
-    patched_lines = files[distribution.config_file].splitlines()
+    patched_lines = applicable_lines(files[distribution.config_file], section_name)
     assert sorted(section_configuration(files[distribution.config_file], section_name)) == sorted(
         insertions + distribution_configuration
     )
@@ -514,7 +543,7 @@ def test_merging_board_sections_leaves_a_single_section_alone() -> None:
     config_content = ["[all]", "arm_boost=1", "", "[pi4]", "enable_uart=1", "", "[cm4]", "otg_mode=1"]
     untouched = config_content.copy()
 
-    blueos_startup_update.boot_config_merge_duplicated_sections(config_content, "pi4")
+    blueos_boot_config.boot_config_merge_duplicated_sections(config_content, "pi4")
 
     assert config_content == untouched, "a config.txt with one board section was rewritten, forcing a needless restart"
 
@@ -525,7 +554,7 @@ def test_merging_board_sections_keeps_the_order_the_firmware_applies() -> None:
     # set under both headers, and two headers is what one boot on the bad release leaves behind
     config_content = ["[pi4]", "arm_freq=1500", "", "[pi4]", "arm_freq=1800"]
 
-    blueos_startup_update.boot_config_merge_duplicated_sections(config_content, "pi4")
+    blueos_boot_config.boot_config_merge_duplicated_sections(config_content, "pi4")
 
     headers = config_content.count("[pi4]")
     assert headers == 1, f"a device with two stray headers kept {headers} of them, the merge skipped the pair"
@@ -534,7 +563,7 @@ def test_merging_board_sections_keeps_the_order_the_firmware_applies() -> None:
         f"the merge left the user configuration as {settings}: the firmware applies the last line of a "
         "filter, so the effective value changed while repairing the file"
     )
-    (start, end) = blueos_startup_update.boot_config_get_or_append_section(config_content, "pi4")
+    (start, end) = blueos_boot_config.boot_config_get_or_append_section(config_content, "pi4")
     assert set(settings) <= set(config_content[start:end]), (
         f"the merged configuration landed outside [pi4] at {config_content[start:end]}, so the patches "
         "would not see it and would append their own copy on every boot"
@@ -544,7 +573,7 @@ def test_merging_board_sections_keeps_the_order_the_firmware_applies() -> None:
 def test_appended_board_section_index_points_at_its_header() -> None:
     config_content = ["arm_boost=1"]
 
-    (start, end) = blueos_startup_update.boot_config_get_or_append_section(config_content, "pi4")
+    (start, end) = blueos_boot_config.boot_config_get_or_append_section(config_content, "pi4")
 
     # An index past the header left the section empty and appended another one on the next boot,
     # so the overlays only ever landed one reboot late
@@ -553,7 +582,7 @@ def test_appended_board_section_index_points_at_its_header() -> None:
         "so the overlays would land outside the section"
     )
     assert start < end <= len(config_content), f"the section bounds ({start}, {end}) cannot hold any configuration"
-    assert blueos_startup_update.boot_config_get_or_append_section(config_content, "pi4") == (
+    assert blueos_boot_config.boot_config_get_or_append_section(config_content, "pi4") == (
         start,
         end,
     ), "looking the section up again did not find the one just appended"
@@ -564,7 +593,7 @@ def test_removing_a_section_that_is_not_there_changes_nothing() -> None:
     config_content = ["[all]", "arm_boost=1"]
     untouched = config_content.copy()
 
-    blueos_startup_update.boot_config_remove_section(config_content, "pi4")
+    blueos_boot_config.boot_config_remove_section(config_content, "pi4")
 
     assert config_content == untouched, "removing an absent section rewrote config.txt and asked for a restart"
 
@@ -631,19 +660,19 @@ def test_bcm28xx_enables_the_peripherals_a_pi3_needs() -> None:
 
     assert sorted(insertions) == [
         # one empty dtoverlay= opens the block and one closes it
-        blueos_startup_update.BOOT_CONFIG_END_OVERLAY_SCOPE,
-        blueos_startup_update.BOOT_CONFIG_END_OVERLAY_SCOPE,
+        blueos_boot_config.BOOT_CONFIG_END_OVERLAY_SCOPE,
+        blueos_boot_config.BOOT_CONFIG_END_OVERLAY_SCOPE,
         "dtoverlay=spi1-3cs",
         "dtoverlay=uart1",
         "dtparam=i2c_arm=on",
         "dtparam=spi=on",
     ], f"bcm_28xx.sh no longer enables I2C, SPI and UART on a Pi3: {sorted(insertions)}"
     assert (
-        insertions[-1] == blueos_startup_update.BOOT_CONFIG_END_OVERLAY_SCOPE
+        insertions[-1] == blueos_boot_config.BOOT_CONFIG_END_OVERLAY_SCOPE
     ), "the block ends with an overlay, so a dtparam written below it goes to that overlay"
     assert "^dtoverlay=$" in deletions, "the empty dtoverlay= is written but never cleaned out first"
     for insertion in insertions:
-        if insertion == blueos_startup_update.BOOT_CONFIG_END_OVERLAY_SCOPE:
+        if insertion == blueos_boot_config.BOOT_CONFIG_END_OVERLAY_SCOPE:
             continue
         assert any(
             deletion in insertion for deletion in deletions

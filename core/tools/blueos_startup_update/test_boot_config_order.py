@@ -1,6 +1,5 @@
 from typing import Dict, List
 
-import blueos_startup_update
 import pytest
 from commonwealth.utils.general import CpuType
 from test_blueos_startup_update import (
@@ -9,6 +8,7 @@ from test_blueos_startup_update import (
     NAVIGATOR_INSTALL_SCRIPTS,
     Distribution,
     apply_boot_config_patches,
+    blueos_boot_config,
     install_script_configuration,
     install_script_section,
     section_configuration,
@@ -33,7 +33,7 @@ def apply_install_script_section(script_name: str, config_txt: str) -> str:
 def assert_dtparam_lines_precede_overlays(section_lines: List[str]) -> None:
     seen_overlay = False
     for line in section_lines:
-        if line == blueos_startup_update.BOOT_CONFIG_END_OVERLAY_SCOPE:
+        if line == blueos_boot_config.BOOT_CONFIG_END_OVERLAY_SCOPE:
             seen_overlay = False
             continue
         if line.startswith("dtoverlay="):
@@ -122,7 +122,7 @@ def test_board_section_ends_the_overlay_scope(distribution: Distribution, cpu_ty
 
     section_lines = section_configuration(files[distribution.config_file], section_name)
     first_dtparam = next(index for index, line in enumerate(section_lines) if line.startswith("dtparam="))
-    assert section_lines.index(blueos_startup_update.BOOT_CONFIG_END_OVERLAY_SCOPE) < first_dtparam
+    assert section_lines.index(blueos_boot_config.BOOT_CONFIG_END_OVERLAY_SCOPE) < first_dtparam
 
 
 @pytest.mark.parametrize("distribution, cpu_type", NAVIGATOR_BOARDS)
@@ -136,7 +136,7 @@ def test_board_section_keeps_the_hat_overlay_loadable(distribution: Distribution
     patched_lines = files[distribution.config_file].splitlines()
     first_directive = next(line for line in patched_lines if line.startswith(("dtparam=", "dtoverlay=")))
     assert (
-        first_directive != blueos_startup_update.BOOT_CONFIG_END_OVERLAY_SCOPE
+        first_directive != blueos_boot_config.BOOT_CONFIG_END_OVERLAY_SCOPE
     ), "config.txt opens with the empty dtoverlay=, so the firmware skips the HAT overlay"
     assert_dtparam_lines_precede_overlays(section_configuration(files[distribution.config_file], section_name))
 
@@ -154,7 +154,7 @@ def test_board_section_closes_a_hat_overlay_scope(distribution: Distribution, cp
 
     section_lines = section_configuration(files[distribution.config_file], section_name)
     assert (
-        section_lines[0] == blueos_startup_update.BOOT_CONFIG_END_OVERLAY_SCOPE
+        section_lines[0] == blueos_boot_config.BOOT_CONFIG_END_OVERLAY_SCOPE
     ), "a HAT overlay is in scope here, so the board dtparam lines would be read against the HAT"
 
 
@@ -170,7 +170,7 @@ def test_board_section_skips_a_line_the_firmware_does_not_read(distribution: Dis
 
     section_lines = section_configuration(files[distribution.config_file], section_name)
     assert (
-        section_lines[0] != blueos_startup_update.BOOT_CONFIG_END_OVERLAY_SCOPE
+        section_lines[0] != blueos_boot_config.BOOT_CONFIG_END_OVERLAY_SCOPE
     ), "config.txt opens with the empty dtoverlay=, so the firmware skips the HAT overlay"
 
 
@@ -182,7 +182,7 @@ def test_board_section_closes_its_own_overlay_scope(distribution: Distribution, 
     apply_boot_config_patches(cpu_type, distribution, files)
 
     section_lines = section_configuration(files[distribution.config_file], section_name)
-    assert not blueos_startup_update.boot_config_overlay_is_open(
+    assert not blueos_boot_config.boot_config_overlay_is_open(
         section_lines
     ), "a line written below the board section would go to the last overlay of the board"
 
@@ -207,7 +207,7 @@ def test_board_section_closes_its_own_overlay_scope(distribution: Distribution, 
     ],
 )
 def test_overlay_is_open_reads_a_line_like_the_firmware(line: str, overlay_is_open: bool) -> None:
-    assert blueos_startup_update.boot_config_overlay_is_open(["dtoverlay=uart0", line]) == overlay_is_open
+    assert blueos_boot_config.boot_config_overlay_is_open(["dtoverlay=uart0", line]) == overlay_is_open
 
 
 @pytest.mark.parametrize("distribution, cpu_type", NAVIGATOR_BOARDS)
@@ -215,7 +215,7 @@ def test_board_section_keeps_the_scope_end_of_the_user(distribution: Distributio
     section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
     user_overlay = "dtoverlay=my-hat"
     user_dtparam = "dtparam=act_led_trigger=heartbeat"
-    scope_end = blueos_startup_update.BOOT_CONFIG_END_OVERLAY_SCOPE
+    scope_end = blueos_boot_config.BOOT_CONFIG_END_OVERLAY_SCOPE
     files = stock_files(distribution)
     files[distribution.config_file] += f"\n[{section_name}]\n{user_overlay}\n{scope_end}\n{user_dtparam}\n"
 
@@ -224,7 +224,7 @@ def test_board_section_keeps_the_scope_end_of_the_user(distribution: Distributio
     section_lines = section_configuration(files[distribution.config_file], section_name)
     above_dtparam = section_lines[: section_lines.index(user_dtparam)]
     assert user_overlay in above_dtparam
-    assert not blueos_startup_update.boot_config_overlay_is_open(
+    assert not blueos_boot_config.boot_config_overlay_is_open(
         above_dtparam
     ), "the patch removed the empty dtoverlay= of the user, so the dtparam goes to the overlay of the user"
 
@@ -299,7 +299,7 @@ def test_board_section_rewrite_drops_a_protected_line(distribution: Distribution
     assert section_lines.count(protected_spi) == 1
     assert section_lines.count("dtparam=spi=on") == 0
     above_protected = section_lines[: section_lines.index(protected_spi)]
-    assert not blueos_startup_update.boot_config_overlay_is_open(
+    assert not blueos_boot_config.boot_config_overlay_is_open(
         above_protected
     ), "the protected dtparam goes to the overlay above it instead of to the board"
 

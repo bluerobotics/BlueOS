@@ -1,5 +1,4 @@
 #!/usr/bin/env python
-# pylint: disable=too-many-lines
 import configparser
 import copy
 import json
@@ -13,6 +12,17 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 import appdirs
+from blueos_boot_config import (
+    BOOT_CONFIG_END_OVERLAY_SCOPE,
+    boot_cmdline_add_config,
+    boot_cmdline_add_modules,
+    boot_config_applies_differently,
+    boot_config_filter_conflicting_configuration_at_section,
+    boot_config_get_available_section,
+    boot_config_merge_duplicated_sections,
+    boot_config_normalize_section_order,
+    boot_config_remove_section,
+)
 from commonwealth.utils.commands import load_file, locate_file, run_command, save_file
 from commonwealth.utils.general import CpuType, HostOs, get_cpu_type, get_host_os
 from commonwealth.utils.logs import InterceptHandler, init_logger
@@ -55,13 +65,7 @@ DELTA_JSON = {
     }
 }
 
-# To prevent deletion of user configuration lines in config.txt, users can include an inline comment immediately after each configuration line using the specified word.
-# However, it is important to note that conflicting configurations can happen, potentially impacting the kernel's loading process or causing harm to BlueOS.
-CONFIG_USER_PROTECTION_WORD = "custom"
-
 BOARD_SECTION_BY_CPU = {CpuType.PI4: "pi4", CpuType.PI5: "pi5"}
-
-BOOT_CONFIG_END_OVERLAY_SCOPE = "dtoverlay="
 
 # Overlays that are only compiled by the install scripts, so a update could not have them
 INSTALL_ONLY_OVERLAYS = ["navigator-eeprom", "spi0-led"]
@@ -105,181 +109,6 @@ def update_startup() -> bool:
 
         # Patch applied and system needs to be restarted for it to take effect
         return True
-
-
-def boot_config_get_or_append_section(config_content: List[str], section_name: str) -> Tuple[int, int]:
-    regex_flags = re.IGNORECASE | re.DOTALL | re.MULTILINE
-
-    section_match_pattern = r"^\[" + section_name + r"\].*$"
-    section_start_line_number = next(
-        (i for (i, line) in enumerate(config_content) if re.match(section_match_pattern, line, regex_flags)), None
-    )
-    if section_start_line_number is None:
-        config_content.extend(["", f"[{section_name}]"])
-        section_start_line_number = len(config_content) - 1
-
-    any_section_match_pattern = r"^\[.*\].*$"
-    section_end_line_number = next(
-        (
-            (i + section_start_line_number + 1)
-            for (i, line) in enumerate(config_content[section_start_line_number + 1 :])
-            if line == "" or re.match(any_section_match_pattern, line, regex_flags)
-        ),
-        None,
-    )
-    if section_end_line_number is None:
-        section_end_line_number = len(config_content)
-
-    return (section_start_line_number, section_end_line_number)
-
-
-def boot_config_merge_duplicated_sections(config_content: List[str], section_name: str) -> None:
-    regex_flags = re.IGNORECASE | re.DOTALL | re.MULTILINE
-
-    section_match_pattern = r"^\[" + re.escape(section_name) + r"\].*$"
-    any_section_match_pattern = r"^\[.*\].*$"
-
-    # A board filter is applied until the next one, so config.txt is a run of sections, each starting
-    # at its header, with the configuration that applies to every board ahead of the first header
-    sections: List[List[str]] = [[]]
-    for line in config_content:
-        if re.match(any_section_match_pattern, line, regex_flags):
-            sections.append([])
-        sections[-1].append(line)
-
-    duplicated = [
-        index
-        for (index, section) in enumerate(sections[1:], start=1)
-        if re.match(section_match_pattern, section[0], regex_flags)
-    ]
-    if len(duplicated) < 2:
-        return
-
-    # A duplicate header just reopens the same filter, so every stray's configuration is already in
-    # force, and the firmware applies whatever comes last. The strays are emptied into the end of the
-    # first section's run of non-blank lines, which keeps that order and keeps them where the helpers
-    # above, that read a section as ending at the first blank line, will find them
-    (survivor, *strays) = duplicated
-    body_end = next((index for index, line in enumerate(sections[survivor]) if index > 0 and line == ""), None)
-    if body_end is None:
-        body_end = len(sections[survivor])
-    sections[survivor][body_end:body_end] = [line for index in strays for line in sections[index][1:] if line != ""]
-    for index in strays:
-        sections[index] = []
-
-    config_content[:] = [line for section in sections for line in section]
-
-
-def boot_config_remove_section(config_content: List[str], section_name: str) -> None:
-    if section_name not in boot_config_get_available_section(config_content):
-        return
-
-    (section_start, section_end) = boot_config_get_or_append_section(config_content, section_name)
-    del config_content[section_start:section_end]
-
-
-def boot_config_get_available_section(config_content: List[str]) -> List[str]:
-    regex_flags = re.IGNORECASE | re.DOTALL | re.MULTILINE
-
-    section_match_pattern = r"^\[(?P<section>\w+)\].*$"
-
-    section = []
-    for line in config_content:
-        match = re.match(section_match_pattern, line, regex_flags)
-        if match:
-            section.append(match.group("section"))
-
-    return section
-
-
-def boot_config_filter_conflicting_configuration_at_section(
-    config_content: List[str], config_pattern_match: str, config: str, section_name: str
-) -> List[str]:
-    regex_flags = re.IGNORECASE | re.DOTALL | re.MULTILINE
-
-    (section_start, section_end) = boot_config_get_or_append_section(config_content, section_name)
-
-    return [
-        line
-        for (i, line) in enumerate(config_content)
-        if (
-            # If it's not protected
-            re.match(f"^.*#.*{CONFIG_USER_PROTECTION_WORD}.*$", line, regex_flags)
-            # Then remove the conflicting configuration...
-            or not (
-                re.match(config_pattern_match, line, regex_flags)
-                # ...except...
-                and not (
-                    # ...if it's the correct one....
-                    re.match(f"^{re.escape(config)}.*$", line, regex_flags)
-                    # ...and lives inside the correct section.
-                    and (section_start < i < section_end)
-                )
-            )
-        )
-    ]
-
-
-def boot_config_line_is_protected(line: str) -> bool:
-    regex_flags = re.IGNORECASE | re.DOTALL | re.MULTILINE
-    return bool(re.match(f"^.*#.*{CONFIG_USER_PROTECTION_WORD}.*$", line, regex_flags))
-
-
-def boot_config_overlay_is_open(lines: List[str]) -> bool:
-    overlay_is_open = False
-    for line in lines:
-        # the firmware trims the line, and it reads nothing else: a comment after the directive,
-        # a space around the equal sign and an upper case name all stay part of the overlay name
-        overlay = re.match(r"^dtoverlay=(.*)$", line.strip())
-        if overlay:
-            overlay_is_open = bool(overlay.group(1).strip())
-    return overlay_is_open
-
-
-def boot_config_normalize_section_order(
-    config_content: List[str], section_name: str, managed_entries: List[Tuple[str, str]]
-) -> None:
-    regex_flags = re.IGNORECASE | re.DOTALL | re.MULTILINE
-    (section_start, section_end) = boot_config_get_or_append_section(config_content, section_name)
-    section_body = config_content[section_start + 1 : section_end]
-    # The user also writes an empty dtoverlay=, so the patch does not own every copy of it.
-    match_patterns = [pattern for board_line, pattern in managed_entries if board_line != BOOT_CONFIG_END_OVERLAY_SCOPE]
-
-    def is_managed(line: str) -> bool:
-        if boot_config_line_is_protected(line):
-            return False
-        return any(re.match(pattern, line, regex_flags) for pattern in match_patterns)
-
-    user_lines = [line for line in section_body if line and not is_managed(line)]
-
-    # Write the empty dtoverlay= only when a dtparam or a dtoverlay comes before the board section.
-    # When config.txt starts with dtoverlay=, the firmware skips the HAT overlay.
-    # This match drops regex_flags on purpose: the firmware reads dtparam= and dtoverlay= in lower
-    # case only, so DTPARAM= is not a directive and must not count as one.
-    earlier_directive_present = any(
-        re.match(r"^dt(param|overlay)=", line.strip()) for line in config_content[:section_start]
-    )
-
-    board_lines: List[str] = []
-    for board_line, pattern in managed_entries:
-        if board_line == BOOT_CONFIG_END_OVERLAY_SCOPE and not earlier_directive_present:
-            continue
-        if any(boot_config_line_is_protected(line) and re.match(pattern, line, regex_flags) for line in section_body):
-            continue
-        board_lines.append(board_line)
-
-    # Close the last dtoverlay of the board. A dtparam below an open overlay goes to that overlay.
-    if boot_config_overlay_is_open(board_lines):
-        board_lines.append(BOOT_CONFIG_END_OVERLAY_SCOPE)
-
-    # First the board lines, in the order of the list. Then the lines the user added.
-    # Keep an empty dtoverlay= that closes an overlay. Drop one that closes nothing.
-    for user_line in user_lines:
-        if user_line == BOOT_CONFIG_END_OVERLAY_SCOPE and not boot_config_overlay_is_open(board_lines):
-            continue
-        board_lines.append(user_line)
-
-    config_content[section_start + 1 : section_end] = board_lines
 
 
 def navigator_managed_entries(cpu_type: CpuType) -> List[Tuple[str, str]]:
@@ -353,60 +182,6 @@ def is_same_file(source_file_name: str, destination_file_name: str) -> bool:
 def create_hard_link(source_file_name: str, destination_file_name: str) -> bool:
     command = f"sudo rm -rf {destination_file_name}; sudo ln {source_file_name} {destination_file_name}"
     return run_command(command, False).returncode == 0
-
-
-def boot_cmdline_add_modules(cmdline_content: List[str], config_key: str, desired_config: List[str]):
-    regex_flags = re.IGNORECASE | re.DOTALL | re.MULTILINE
-
-    # Get each configs line indexes, if any
-    config_indexes = [i for i, line in enumerate(cmdline_content) if re.match(f"^{config_key}=.*", line, regex_flags)]
-
-    # Combine all config lines into a single one, starting from desired configs
-    first_config_line = None
-    for config_index in config_indexes:
-        config_line = cmdline_content[config_index].split(f"{config_key}=")[-1].split(",")
-
-        desired_config.extend([config for config in config_line if config not in desired_config])
-
-        if first_config_line is None:
-            first_config_line = config_index
-        else:
-            cmdline_content.remove(cmdline_content[config_index])
-
-    # Replace the first configs line with the combined, append if none
-    if first_config_line is not None:
-        cmdline_content[first_config_line] = f"{config_key}=" + ",".join(desired_config)
-    else:
-        config_line = f"{config_key}=" + ",".join(desired_config)
-        cmdline_content.append(config_line)
-
-
-def boot_cmdline_add_config(cmdline_content: List[str], config_key: str, config_value: str):
-    regex_flags = re.IGNORECASE | re.DOTALL | re.MULTILINE
-
-    # Get each configs line indexes, if any
-    config_indexes = [
-        i
-        for i, line in enumerate(cmdline_content)
-        if re.match(f"^{config_key}={config_value}(,.*)*$", line, regex_flags)
-    ]
-
-    found = False
-    config_line = f"{config_key}={config_value}"
-    for config_index in config_indexes:
-        if not found:
-            if config_value == cmdline_content[config_index].split(f"{config_key}=")[-1]:
-                found = True
-                continue
-
-            cmdline_content[config_index] = config_line
-            found = True
-        else:
-            cmdline_content.remove(cmdline_content[config_index])
-
-    if not found:
-        config_line = f"{config_key}={config_value}"
-        cmdline_content.append(config_line)
 
 
 def update_cgroups() -> bool:
@@ -551,9 +326,13 @@ def update_dwc2() -> bool:
     )
     boot_config_normalize_section_order(config_content, section_name, managed_entries)
 
+    config_changed = boot_config_applies_differently(
+        unpatched_config_content, config_content, section_name, managed_entries
+    )
+
     # Save if needed, with backup
     backup_identifier = "before_update_dwc2"
-    if unpatched_config_content != config_content:
+    if config_changed:
         config_content_str = "\n".join(config_content)
         save_file(config_file, config_content_str, backup_identifier)
 
@@ -565,7 +344,7 @@ def update_dwc2() -> bool:
 
     # Don't need to apply if the content is the same, restart if the above part requires
     if unpatched_cmdline_content == cmdline_content:
-        return unpatched_config_content != config_content
+        return config_changed
 
     # Make a backup file before modifying the original one
     cmdline_content_str = " ".join(cmdline_content)
@@ -611,8 +390,11 @@ def update_navigator_overlays() -> bool:
 
     boot_config_normalize_section_order(config_content, section_name, managed_entries)
 
-    # Don't need to apply or restart if the content is the same
-    if unpatched_config_content == config_content:
+    # Compare what applies on this board, not the bytes in the file: a freshly written config.txt is not
+    # rewritten just because the patch would respell an overlay or drop a duplicate the firmware
+    # overrides anyway. Overlays still count one by one and conflicts outside this board's filters are
+    # ignored, since the firmware never reads them.
+    if not boot_config_applies_differently(unpatched_config_content, config_content, section_name, managed_entries):
         return False
 
     # Save if needed, with backup
