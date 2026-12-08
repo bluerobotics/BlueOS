@@ -14,6 +14,7 @@ from fastapi import status
 from loguru import logger
 from typedefs import (
     ConnectionStatus,
+    HotspotInterface,
     SavedWifiNetwork,
     ScannedWifiNetwork,
     WifiCredentials,
@@ -44,10 +45,10 @@ class WifiManager(AbstractWifiManager):
         # wpa_supplicant handles a single interface, so the only valid choice is the current one
         await self.validate_interface(interface)
 
-    async def hotspot_interfaces(self) -> List[str]:
+    async def hotspot_interfaces(self) -> List[HotspotInterface]:
         if not await self.supports_hotspot():
             return []
-        return [self.interface_name]
+        return [HotspotInterface(name=self.interface_name)]
 
     async def try_connect_to_network(
         self, credentials: WifiCredentials, hidden: bool = False, interface: Optional[str] = None

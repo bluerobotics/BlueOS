@@ -24,7 +24,7 @@ with (
 ):
     import main
     from exceptions import HotspotNotSupported, InterfaceNotFound
-    from typedefs import WifiCredentials, WifiStatus
+    from typedefs import HotspotInterface, WifiCredentials, WifiStatus
 
 for name, module in _saved.items():
     if module is not None:
@@ -52,7 +52,9 @@ def fixture_manager(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     manager.try_connect_to_network = AsyncMock()
     manager.disconnect = AsyncMock()
     manager.hotspot_interface = AsyncMock(return_value="wlan1")
-    manager.hotspot_interfaces = AsyncMock(return_value=["wlan0"])
+    manager.hotspot_interfaces = AsyncMock(
+        return_value=[HotspotInterface(name="wlan0"), HotspotInterface(name="wlan1", dedicated=True)]
+    )
     manager.set_hotspot_interface = AsyncMock()
     monkeypatch.setattr(main, "wifi_manager", manager)
     return manager
@@ -126,7 +128,6 @@ def test_disconnect_without_interface(client: TestClient, manager: MagicMock) ->
         ("get", "/v1.0/scan", "get_wifi_available"),
         ("post", "/v1.0/connect", "try_connect_to_network"),
         ("get", "/v1.0/disconnect", "disconnect"),
-        ("post", "/v1.0/hotspot_interface", "set_hotspot_interface"),
     ],
 )
 def test_unknown_interface_is_not_found(
@@ -175,10 +176,19 @@ def test_set_hotspot_interface(client: TestClient, manager: MagicMock) -> None:
     manager.set_hotspot_interface.assert_awaited_once_with("wlan1")
 
 
+def test_set_hotspot_interface_accepts_a_card_missing_from_the_client_list(
+    client: TestClient, manager: MagicMock
+) -> None:
+    # A dedicated card hosting the hotspot is hidden from the client interfaces
+    manager.validate_interface.side_effect = InterfaceNotFound("wlan1")
+    assert client.post("/v1.0/hotspot_interface", params={"interface": "wlan1"}).status_code == 200
+    manager.set_hotspot_interface.assert_awaited_once_with("wlan1")
+
+
 def test_lists_hotspot_interfaces(client: TestClient, manager: MagicMock) -> None:
     response = client.get("/v1.0/hotspot_interfaces")
     assert response.status_code == 200
-    assert response.json() == ["wlan0"]
+    assert response.json() == [{"name": "wlan0", "dedicated": False}, {"name": "wlan1", "dedicated": True}]
     manager.hotspot_interfaces.assert_awaited_once()
 
 

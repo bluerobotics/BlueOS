@@ -5,7 +5,13 @@ from typing import List, Optional
 from commonwealth.settings.manager import PydanticManager
 from exceptions import InterfaceNotFound
 from settings import SettingsV1
-from typedefs import SavedWifiNetwork, ScannedWifiNetwork, WifiCredentials, WifiStatus
+from typedefs import (
+    HotspotInterface,
+    SavedWifiNetwork,
+    ScannedWifiNetwork,
+    WifiCredentials,
+    WifiStatus,
+)
 from wifi_handlers.wpa_supplicant.wpa_supplicant import WPASupplicant
 
 
@@ -41,8 +47,8 @@ class AbstractWifiManager:
         raise NotImplementedError
 
     @abc.abstractmethod
-    async def hotspot_interfaces(self) -> List[str]:
-        """Wifi interfaces that can host an access point beside a station interface."""
+    async def hotspot_interfaces(self) -> List[HotspotInterface]:
+        """Wifi interfaces that can host the hotspot."""
         raise NotImplementedError
 
     @abc.abstractmethod

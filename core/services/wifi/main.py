@@ -22,6 +22,7 @@ from fastapi_versioning import VersionedFastAPI, version
 from loguru import logger
 from tabulate import tabulate  # type: ignore
 from typedefs import (
+    HotspotInterface,
     HotspotStatus,
     SavedWifiNetwork,
     ScannedWifiNetwork,
@@ -191,7 +192,7 @@ async def get_hotspot_interface(manager: AbstractWifiManager = Depends(require_w
 
 @app.get(
     "/hotspot_interfaces",
-    response_model=List[str],
+    response_model=List[HotspotInterface],
     summary="Retrieve wifi interfaces that can host the hotspot.",
 )
 @version(1, 0)
@@ -202,8 +203,8 @@ async def get_hotspot_interfaces(manager: AbstractWifiManager = Depends(require_
 @app.post("/hotspot_interface", summary="Set the wifi interface hosting the hotspot.")
 @version(1, 0)
 async def set_hotspot_interface(interface: str, manager: AbstractWifiManager = Depends(require_wifi_manager)) -> Any:
-    await wifi_interface(interface, manager)
     try:
+        # The handler checks the card itself, since a dedicated hotspot card is not listed as a client interface
         with interface_not_found_as_404():
             await manager.set_hotspot_interface(interface)
     except HotspotNotSupported as error:

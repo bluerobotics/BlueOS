@@ -2,12 +2,14 @@ import asyncio
 import glob
 import hashlib
 import json
+import platform
 import re
 import select
 import shutil
 import signal
 import subprocess
 from concurrent.futures import CancelledError
+from enum import Enum
 from typing import Any, Dict, List, NamedTuple, Optional
 
 import sdbus
@@ -26,13 +28,26 @@ from sdbus_async.networkmanager import (
     NetworkManagerSettings,
 )
 from sdbus_async.networkmanager.enums import AccessPointCapabilities, WpaSecurityFlags
-from typedefs import SavedWifiNetwork, ScannedWifiNetwork, WifiCredentials, WifiStatus
+from typedefs import (
+    HotspotInterface,
+    SavedWifiNetwork,
+    ScannedWifiNetwork,
+    WifiCredentials,
+    WifiStatus,
+)
 from wifi_handlers.AbstractWifiHandler import AbstractWifiManager
 
 
 class WifiInterface(NamedTuple):
     name: str
     device_path: str
+
+
+class HotspotMode(Enum):
+    # The AP runs beside the card's station interface
+    SHARED = "shared"
+    # The card runs one interface at a time, so the AP replaces its station while the hotspot is on
+    DEDICATED = "dedicated"
 
 
 class CreateAPException(Exception):
@@ -50,6 +65,8 @@ class NetworkManagerWifi(AbstractWifiManager):
     both client and access point (hotspot) modes.
     """
 
+    # pylint: disable=too-many-instance-attributes
+
     def __init__(self) -> None:
         """Initialize NetworkManager WiFi handler."""
         super().__init__()
@@ -59,6 +76,7 @@ class NetworkManagerWifi(AbstractWifiManager):
         self._create_ap_process: Optional[subprocess.Popen[str]] = None
         self._ap_interface = "uap0"
         self._unmanaged_interface: Optional[str] = None
+        self._dedicated_interface: Optional[str] = None
         self._tasks: List[asyncio.Task[Any]] = []
         self._nm = NetworkManager(self._bus)
         self._nm_settings = NetworkManagerSettings(self._bus)
@@ -113,10 +131,23 @@ class NetworkManagerWifi(AbstractWifiManager):
         await self._set_interface_managed(self._ap_interface, False)
 
     async def _manage_hotspot_card(self) -> None:
+        self._release_dedicated_card()
         parent = self._unmanaged_interface
         self._unmanaged_interface = None
         if parent is not None:
             await self._set_interface_managed(parent, True)
+
+    def _release_dedicated_card(self) -> None:
+        parent = self._dedicated_interface
+        if parent is None:
+            return
+        self._dedicated_interface = None
+        # The card runs one interface at a time, so the AP interface has to go before the station comes back
+        try:
+            self._delete_virtual_interface()
+        except subprocess.CalledProcessError as error:
+            logger.error(f"Failed to remove virtual interface: {error}")
+        subprocess.run(["ip", "link", "set", parent, "up"], check=False)
 
     async def _manage_all_wifi_devices(self) -> None:
         for name in await self._all_wifi_devices():
@@ -136,22 +167,30 @@ class NetworkManagerWifi(AbstractWifiManager):
         return WifiInterface(interface, devices[interface])
 
     async def get_interfaces(self) -> List[str]:
-        return list(await self._wifi_devices())
+        # A card hosting the AP on its own cannot be a client until the hotspot stops
+        return [name for name in await self._wifi_devices() if name != self._dedicated_interface]
 
     async def hotspot_interface(self) -> Optional[str]:
         devices = await self._wifi_devices()
-        # Fall back to the default interface if the chosen card is unplugged, so the hotspot keeps working
+        # Fall back to another card if the chosen one is unplugged or cannot host the AP, so the hotspot keeps working
         preferred = self._settings_manager.settings.hotspot_interface
-        if preferred in devices:
+        if preferred in devices and self._hotspot_mode(preferred) is not None:
             return preferred
-        return next(iter(devices), None)
+        # Falling back to a dedicated card would take it away from its client, so it has to be chosen
+        return next((name for name in devices if self._hotspot_mode(name) is HotspotMode.SHARED), None)
 
-    async def hotspot_interfaces(self) -> List[str]:
-        return [name for name in await self.get_interfaces() if self._supports_ap_with_station(name)]
+    async def hotspot_interfaces(self) -> List[HotspotInterface]:
+        interfaces = []
+        for name in await self._wifi_devices():
+            mode = self._hotspot_mode(name)
+            if mode is not None:
+                interfaces.append(HotspotInterface(name=name, dedicated=mode is HotspotMode.DEDICATED))
+        return interfaces
 
     async def set_hotspot_interface(self, interface: str) -> None:
-        await self.validate_interface(interface)
-        if not self._supports_ap_with_station(interface):
+        if interface not in await self._wifi_devices():
+            raise InterfaceNotFound(interface)
+        if self._hotspot_mode(interface) is None:
             raise HotspotNotSupported(interface)
         self._settings_manager.settings.hotspot_interface = interface
         self._settings_manager.save()
@@ -172,7 +211,8 @@ class NetworkManagerWifi(AbstractWifiManager):
         subprocess.run(["iw", "dev", self._ap_interface, "del"], check=True)
         logger.info(f"Removed virtual AP interface {self._ap_interface}")
 
-    async def _create_virtual_interface(self) -> bool:
+    # pylint: disable=too-many-return-statements
+    async def _create_virtual_interface(self, starting_hotspot: bool = True) -> bool:
         """Create virtual AP interface using iw"""
         try:
             self._delete_virtual_interface()
@@ -181,11 +221,12 @@ class NetworkManagerWifi(AbstractWifiManager):
             return False
 
         phys_name = await self.hotspot_interface()
-        if phys_name is None or not self._supports_ap_with_station(phys_name):
-            if phys_name is None:
-                logger.error("No wifi interface available to host the AP")
-            else:
-                logger.error(f"{phys_name} cannot host an AP beside its station interface")
+        if phys_name is None:
+            logger.error("No wifi interface can host the AP")
+            return False
+        dedicated = self._hotspot_mode(phys_name) is HotspotMode.DEDICATED
+        if dedicated and not starting_hotspot:
+            # Taking the card's station down for a hotspot that is not starting would only drop its client
             return False
 
         try:
@@ -196,6 +237,10 @@ class NetworkManagerWifi(AbstractWifiManager):
             logger.error(f"Could not derive an address for {self._ap_interface}: {error}")
             return False
 
+        if dedicated:
+            # The station has to be down for the AP interface to come up on a card that runs one at a time
+            subprocess.run(["ip", "link", "set", phys_name, "down"], check=False)
+            self._dedicated_interface = phys_name
         try:
             subprocess.run(
                 [
@@ -215,6 +260,7 @@ class NetworkManagerWifi(AbstractWifiManager):
         except subprocess.CalledProcessError as error:
             logger.error(f"Failed to create virtual interface: {error}")
             # Adding an AP can take the parent down; put it back if the add failed
+            self._dedicated_interface = None
             subprocess.run(["ip", "link", "set", phys_name, "up"], check=False)
             return False
         logger.info(f"Created virtual AP interface {self._ap_interface}")
@@ -236,27 +282,44 @@ class NetworkManagerWifi(AbstractWifiManager):
             return None
         return result.stdout
 
-    def _supports_ap_with_station(self, interface: str) -> bool:
+    def _hotspot_mode(self, interface: str) -> Optional[HotspotMode]:
         info = self._iw_output(["dev", interface, "info"])
         if info is None:
-            return False
+            return None
         match = re.search(r"wiphy\s+(?:phy)?(\d+)", info)
         if match is None:
             logger.warning(f"Could not find a phy for {interface}")
-            return False
+            return None
         phy_info = self._iw_output(["phy", f"phy{match.group(1)}", "info"])
         if phy_info is None:
-            return False
-        return self._phy_allows_ap_and_station(phy_info)
+            return None
+        mode = self._phy_hotspot_mode(phy_info)
+        if mode is HotspotMode.DEDICATED and not self._kernel_sends_dedicated_beacons(platform.release()):
+            return None
+        return mode
 
     @staticmethod
-    def _phy_allows_ap_and_station(info: str) -> bool:
+    def _kernel_sends_dedicated_beacons(release: str) -> bool:
+        """rtw88 USB cards, the usual single-interface ones, sent no beacons before commit faa2e484b393"""
+        match = re.match(r"(\d+)\.(\d+)\.(\d+)", release)
+        if match is None:
+            return False
+        version = tuple(int(part) for part in match.groups())
+        return version >= (6, 12, 0) or (6, 6, 54) <= version < (6, 7, 0)
+
+    @staticmethod
+    def _phy_hotspot_mode(info: str) -> Optional[HotspotMode]:
         marker = "valid interface combinations:"
-        if marker not in info:
+        if marker in info:
+            blocks = re.split(r"\n\s+\*\s+", info.split(marker, 1)[1])
+            if any(NetworkManagerWifi._combination_allows_ap_and_station(block) for block in blocks):
+                return HotspotMode.SHARED
+            hosts_ap = any(re.search(r"#\{[^}]*(?<![\w/])AP(?![\w/])", block) for block in blocks)
+        else:
+            # Without combinations mac80211 runs one interface per card
             modes = info.split("Supported interface modes:", 1)[-1]
-            return re.search(r"(?m)^\s+\*\s+AP\s*$", modes) is not None
-        blocks = re.split(r"\n\s+\*\s+", info.split(marker, 1)[1])
-        return any(NetworkManagerWifi._combination_allows_ap_and_station(block) for block in blocks)
+            hosts_ap = re.search(r"(?m)^\s+\*\s+AP\s*$", modes) is not None
+        return HotspotMode.DEDICATED if hosts_ap else None
 
     @staticmethod
     def _combination_allows_ap_and_station(combination: str) -> bool:
@@ -320,7 +383,7 @@ class NetworkManagerWifi(AbstractWifiManager):
         # A crash while the hotspot was up leaves the parent unmanaged, and that state dies with NetworkManager
         await self._manage_all_wifi_devices()
         # Create virtual AP interface if needed
-        await self._create_virtual_interface()
+        await self._create_virtual_interface(starting_hotspot=False)
         self._tasks.append(asyncio.get_event_loop().create_task(self._autoscan()))
         self._tasks.append(asyncio.get_event_loop().create_task(self.hotspot_watchdog()))
 

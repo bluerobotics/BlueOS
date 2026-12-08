@@ -22,7 +22,7 @@ from sdbus.dbus_exceptions import DbusUnknownMethodError
 from sdbus_async.networkmanager import DeviceState, DeviceType
 from settings import SettingsV1
 from typedefs import WifiCredentials, WifiStatus
-from wifi_handlers.networkmanager.networkmanager import NetworkManagerWifi
+from wifi_handlers.networkmanager.networkmanager import HotspotMode, NetworkManagerWifi
 
 _HotspotNotSupported = getattr(networkmanager_module, "HotspotNotSupported")
 
@@ -139,6 +139,7 @@ class Harness:
         manager._nm_settings = self.nm_settings  # type: ignore[assignment]
         manager._ap_interface = "uap0"
         manager._unmanaged_interface = None
+        manager._dedicated_interface = None
         manager._tasks = []
         manager._create_ap_process = None
         manager._settings_manager = self.settings_manager
@@ -161,6 +162,8 @@ class Harness:
                 f"{NM_MODULE}.AccessPoint",
                 side_effect=lambda path, _bus: SimpleNamespace(ssid=_value(b"home")),
             ),
+            # Cards are capable by default. Tests patch subprocess.run again to change that.
+            patch(f"{NM_MODULE}.subprocess.run", side_effect=_subprocess_result),
         ]
         for patcher in self._patches:
             patcher.start()
@@ -402,6 +405,62 @@ async def test_hotspot_interface_falls_back_when_chosen_card_is_unplugged() -> N
         assert await harness.manager.hotspot_interface() == "wlan0"
 
 
+async def _hotspot_interfaces(harness: Harness) -> List[Dict[str, Any]]:
+    return [interface.model_dump() for interface in await harness.manager.hotspot_interfaces()]
+
+
+def _wlan1_reports(phy_info: str) -> Any:
+    def result(command: List[str], *_args: Any, **_kwargs: Any) -> MagicMock:
+        response = _subprocess_result(command)
+        if command == ["iw", "dev", "wlan1", "info"]:
+            response.stdout = "wiphy 1\n"
+        elif command == ["iw", "phy", "phy1", "info"]:
+            response.stdout = phy_info
+        return response
+
+    return result
+
+
+async def test_hotspot_interface_falls_back_when_chosen_card_cannot_host_it() -> None:
+    with (
+        _two_cards() as harness,
+        patch(f"{NM_MODULE}.subprocess.run", side_effect=_wlan1_reports(_AP_ONLY)),
+        patch(f"{NM_MODULE}.platform.release", return_value=_KERNEL_WITHOUT_BEACONS),
+    ):
+        harness.manager._settings_manager.settings.hotspot_interface = "wlan1"
+        assert await harness.manager.hotspot_interface() == "wlan0"
+        assert await _hotspot_interfaces(harness) == [{"name": "wlan0", "dedicated": False}]
+
+
+async def test_a_chosen_dedicated_card_hosts_the_hotspot() -> None:
+    with (
+        _two_cards() as harness,
+        patch(f"{NM_MODULE}.subprocess.run", side_effect=_wlan1_reports(_AP_ONLY)),
+        patch(f"{NM_MODULE}.platform.release", return_value=_KERNEL_WITH_BEACONS),
+    ):
+        harness.manager._settings_manager.settings.hotspot_interface = "wlan1"
+        assert await harness.manager.hotspot_interface() == "wlan1"
+        assert await _hotspot_interfaces(harness) == [
+            {"name": "wlan0", "dedicated": False},
+            {"name": "wlan1", "dedicated": True},
+        ]
+
+
+async def test_hotspot_does_not_fall_back_to_a_dedicated_card() -> None:
+    def result(command: List[str], *_args: Any, **_kwargs: Any) -> MagicMock:
+        response = _subprocess_result(command)
+        if command[:2] == ["iw", "phy"]:
+            response.stdout = _AP_ONLY
+        return response
+
+    with (
+        _two_cards() as harness,
+        patch(f"{NM_MODULE}.subprocess.run", side_effect=result),
+        patch(f"{NM_MODULE}.platform.release", return_value=_KERNEL_WITH_BEACONS),
+    ):
+        assert await harness.manager.hotspot_interface() is None
+
+
 async def test_hotspot_interface_without_cards() -> None:
     with Harness([]) as harness:
         assert await harness.manager.hotspot_interface() is None
@@ -416,7 +475,7 @@ def _mock_hotspot(manager: NetworkManagerWifi, running: bool) -> MagicMock:
     manager.hotspot_is_running = hotspot.is_running  # type: ignore[method-assign]
     manager.disable_hotspot = hotspot.disable  # type: ignore[method-assign]
     manager.enable_hotspot = hotspot.enable  # type: ignore[method-assign]
-    manager._supports_ap_with_station = MagicMock(return_value=True)  # type: ignore[method-assign]
+    manager._hotspot_mode = MagicMock(return_value=HotspotMode.SHARED)  # type: ignore[method-assign]
     return hotspot
 
 
@@ -473,6 +532,22 @@ _AP_OR_STATION = """
          * #{ managed } <= 1, total <= 1, #channels <= 1
          * #{ AP } <= 1, total <= 1, #channels <= 1
 """
+
+# RTL8822BU on rtw88 reports AP mode but no combinations
+_AP_ONLY = """
+    Supported interface modes:
+         * managed
+         * AP
+"""
+
+_NO_AP = """
+    Supported interface modes:
+         * managed
+         * monitor
+"""
+
+_KERNEL_WITH_BEACONS = "6.12.119+rpt-rpi-2712"
+_KERNEL_WITHOUT_BEACONS = "6.6.31+rpt-rpi-2712"
 
 
 def _subprocess_result(command: List[str], *_args: Any, **_kwargs: Any) -> MagicMock:
@@ -536,20 +611,89 @@ async def test_existing_ap_interface_is_recreated() -> None:
 
 
 def test_phy_report_that_allows_an_ap_beside_a_station() -> None:
-    assert NetworkManagerWifi._phy_allows_ap_and_station(_AP_AND_STATION) is True
+    assert NetworkManagerWifi._phy_hotspot_mode(_AP_AND_STATION) is HotspotMode.SHARED
 
 
-def test_phy_report_that_cannot_hold_an_ap_and_a_station() -> None:
-    assert NetworkManagerWifi._phy_allows_ap_and_station(_AP_OR_STATION) is False
+def test_phy_report_that_runs_an_ap_or_a_station() -> None:
+    assert NetworkManagerWifi._phy_hotspot_mode(_AP_OR_STATION) is HotspotMode.DEDICATED
     shared_slot = "valid interface combinations:\n\t\t * #{ AP, managed } <= 1, total <= 1\n"
-    assert NetworkManagerWifi._phy_allows_ap_and_station(shared_slot) is False
+    assert NetworkManagerWifi._phy_hotspot_mode(shared_slot) is HotspotMode.DEDICATED
+    no_ap_slot = "valid interface combinations:\n\t\t * #{ managed } <= 2, #{ AP/VLAN } <= 1, total <= 2\n"
+    assert NetworkManagerWifi._phy_hotspot_mode(no_ap_slot) is None
+
+
+def test_phy_report_without_combinations_runs_an_ap_or_a_station() -> None:
+    assert NetworkManagerWifi._phy_hotspot_mode(_AP_ONLY) is HotspotMode.DEDICATED
+    assert NetworkManagerWifi._phy_hotspot_mode(_NO_AP) is None
+
+
+@pytest.mark.parametrize(
+    "release, sends",
+    [
+        (_KERNEL_WITHOUT_BEACONS, False),
+        ("6.6.53", False),
+        ("6.6.54", True),
+        ("6.11.11", False),
+        (_KERNEL_WITH_BEACONS, True),
+        ("7.4.0-rc1", True),
+        ("unknown", False),
+    ],
+)
+def test_kernels_that_send_beacons_from_a_dedicated_card(release: str, sends: bool) -> None:
+    assert NetworkManagerWifi._kernel_sends_dedicated_beacons(release) is sends
+
+
+async def test_dedicated_card_is_not_offered_on_a_kernel_without_beacons() -> None:
+    with (
+        _two_cards() as harness,
+        patch(f"{NM_MODULE}.subprocess.run", side_effect=_wlan1_reports(_AP_ONLY)),
+        patch(f"{NM_MODULE}.platform.release", return_value=_KERNEL_WITHOUT_BEACONS),
+    ):
+        assert harness.manager._hotspot_mode("wlan1") is None
+        with pytest.raises(_HotspotNotSupported, match="wlan1"):
+            await harness.manager.set_hotspot_interface("wlan1")
+
+
+async def test_dedicated_card_takes_its_station_down_while_hosting() -> None:
+    with (
+        _two_cards() as harness,
+        patch(f"{NM_MODULE}.subprocess.run", side_effect=_wlan1_reports(_AP_ONLY)) as run,
+        patch(f"{NM_MODULE}.platform.release", return_value=_KERNEL_WITH_BEACONS),
+    ):
+        harness.manager._settings_manager.settings.hotspot_interface = "wlan1"
+        assert await harness.manager._create_virtual_interface() is True
+        commands = [command.args[0] for command in run.call_args_list]
+        down = commands.index(["ip", "link", "set", "wlan1", "down"])
+        add = next(index for index, command in enumerate(commands) if command[3:5] == ["interface", "add"])
+        assert down < add
+        assert await harness.manager.get_interfaces() == ["wlan0"]
+
+        run.reset_mock()
+        await harness.manager._manage_hotspot_card()
+        commands = [command.args[0] for command in run.call_args_list]
+        assert ["ip", "link", "set", "wlan1", "up"] in commands
+        assert await harness.manager.get_interfaces() == ["wlan0", "wlan1"]
+
+
+async def test_startup_leaves_a_dedicated_card_alone() -> None:
+    with (
+        _two_cards() as harness,
+        patch(f"{NM_MODULE}.subprocess.run", side_effect=_wlan1_reports(_AP_ONLY)) as run,
+        patch(f"{NM_MODULE}.platform.release", return_value=_KERNEL_WITH_BEACONS),
+    ):
+        harness.manager._settings_manager.settings.hotspot_interface = "wlan1"
+        assert await harness.manager._create_virtual_interface(starting_hotspot=False) is False
+        commands = [command.args[0] for command in run.call_args_list]
+        assert ["ip", "link", "set", "wlan1", "down"] not in commands
+        assert not any(command[3:5] == ["interface", "add"] for command in commands)
+        assert await harness.manager.get_interfaces() == ["wlan0", "wlan1"]
 
 
 async def test_ap_interface_is_not_created_when_the_card_cannot_host_it() -> None:
     def result(command: List[str], *_args: Any, **_kwargs: Any) -> MagicMock:
         response = _subprocess_result(command)
         if command[:2] == ["iw", "phy"]:
-            response.stdout = _AP_OR_STATION
+            response.stdout = _NO_AP
         return response
 
     with _two_cards() as harness, patch(f"{NM_MODULE}.subprocess.run", side_effect=result) as run:
@@ -574,7 +718,7 @@ async def test_failed_ap_creation_brings_the_parent_back_up() -> None:
 
 async def test_set_hotspot_interface_rejects_a_card_that_cannot_host_it() -> None:
     with _two_cards() as harness:
-        harness.manager._supports_ap_with_station = MagicMock(return_value=False)  # type: ignore[method-assign]
+        harness.manager._hotspot_mode = MagicMock(return_value=None)  # type: ignore[method-assign]
         # The handler binds this class when it is imported. The exceptions module is loaded again later.
         with pytest.raises(_HotspotNotSupported, match="wlan1"):
             await harness.manager.set_hotspot_interface("wlan1")
