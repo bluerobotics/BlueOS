@@ -260,8 +260,6 @@
 
           swagger-ui = pkgs.callPackage ./nix/packages/swagger-ui { };
 
-          blueos-updates = pkgs.callPackage ./nix/packages/blueos-updates { src = self.outPath; };
-
           blueos-core = pkgs.callPackage ./nix/packages/blueos-core {
             inherit
               pyproject-nix

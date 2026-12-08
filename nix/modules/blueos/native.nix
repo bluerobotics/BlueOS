@@ -24,6 +24,21 @@ let
   blueos = cfg.package;
   src = blueos.passthru.src;
 
+  # The version chooser is a container concept: on this deployment the updates
+  # service replaced it, and the shared nginx.conf already routes /updates/ to
+  # it. Removing the whole location keeps the replacement to the one block that
+  # would otherwise proxy to a port nothing binds. Spelled with escapes rather
+  # than an indented string, which Nix would strip of its leading spaces and so
+  # stop matching.
+  versionChooserLocation =
+    "        location /version-chooser/ {\n"
+    + "            include cors.conf;\n"
+    + "            proxy_pass http://127.0.0.1:8081/;\n"
+    + "            proxy_buffering off;\n"
+    + "            expires -1;\n"
+    + "            add_header Cache-Control no-store;\n"
+    + "        }\n\n";
+
   nginxConf =
     builtins.replaceStrings
       [
@@ -34,8 +49,7 @@ let
         "include cors.conf;"
         "/home/pi/frontend"
         "/home/pi/tools/nginx/extensions"
-        # Version chooser is replaced with blueos-updates
-        "location /version-chooser/ {"
+        versionChooserLocation
       ]
       [
         ""
@@ -45,7 +59,7 @@ let
         "include ${src}/core/tools/nginx/cors.conf;"
         "${blueos}/share/blueos-frontend"
         "/var/lib/blueos/nginx-extensions"
-        "location /updates/ {"
+        ""
       ]
       (builtins.readFile "${src}/core/tools/nginx/nginx.conf");
 in
@@ -182,13 +196,6 @@ in
         default = pkgs.callPackage ../../packages/machineid-cli { };
         defaultText = lib.literalMD "this flake's package";
         description = "Generates the hardware uuid BlueOS reports.";
-      };
-
-      updates = mkOption {
-        type = types.package;
-        default = pkgs.callPackage ../../packages/blueos-updates { inherit src; };
-        defaultText = lib.literalMD "this flake's package";
-        description = "Update daemon, which lists and activates NixOS generations.";
       };
 
       disktest = mkOption {
