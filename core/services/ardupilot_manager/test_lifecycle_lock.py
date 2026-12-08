@@ -222,3 +222,16 @@ async def test_endpoint_change_does_not_start_stopped_router(manager: AutoPilotM
 
     assert router.restarts == 0
     assert not router.should_be_running
+
+
+async def test_stopped_autopilot_is_not_running(manager: AutoPilotManager) -> None:
+    assert not manager.is_running(), "no board is selected"
+
+    manager._current_board = FlightController(name="Navigator", platform=Platform.Navigator)
+    manager.ardupilot_subprocess = MagicMock()
+    manager.ardupilot_subprocess.poll.return_value = None
+    with patch.object(manager, "running_ardupilot_processes", return_value=[MagicMock()]):
+        assert manager.is_running(), "the process is alive"
+
+        manager.ardupilot_subprocess.poll.return_value = 0
+        assert not manager.is_running(), "the process exited but the board is still selected"
