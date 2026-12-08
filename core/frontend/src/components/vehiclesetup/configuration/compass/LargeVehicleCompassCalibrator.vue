@@ -37,6 +37,7 @@
               height="72"
               class="mr-4"
               alt="North"
+              data-testid="large-vehicle-calibration-north"
             >
             {{ t`Point the vehicle North, then press Calibrate.` }}
           </div>
