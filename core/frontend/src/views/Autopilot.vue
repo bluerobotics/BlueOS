@@ -26,7 +26,20 @@
       <img data-testid="autopilot-banner" height="80" :src="banner" style="max-width: 85%; object-fit: contain;" />
 
       <v-card-text>
-        <span v-if="board_undefined">{{ t`No board running` }}</span>
+        <v-alert
+          v-if="board_undefined"
+          type="warning"
+          prominent
+          text
+          class="text-left"
+        >
+          <template v-if="detected_boards.length === 0">
+            {{ t`No flight controller detected` }}
+          </template>
+          <template v-else>
+            {{ t`No flight controller selected, detected: ${detected_boards.join(', ')}` }}
+          </template>
+        </v-alert>
         <div v-else>
           <v-row
             v-for="{
@@ -279,6 +292,11 @@ export default Vue.extend({
     },
     board_undefined(): boolean {
       return this.current_board === null
+    },
+    detected_boards(): string[] {
+      return autopilot.available_boards
+        .filter((board) => board.name !== 'SITL')
+        .map((board) => board.name)
     },
     restarting(): boolean {
       return autopilot.restarting
