@@ -1,8 +1,10 @@
 import asyncio
+import glob
 import hashlib
 import json
 import re
 import select
+import shutil
 import signal
 import subprocess
 from concurrent.futures import CancelledError
@@ -314,12 +316,22 @@ class NetworkManagerWifi(AbstractWifiManager):
         for sig in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(sig, lambda s=sig: asyncio.create_task(self.handle_shutdown(s)))
 
+        self._stop_leftover_hotspot()
         # A crash while the hotspot was up leaves the parent unmanaged, and that state dies with NetworkManager
         await self._manage_all_wifi_devices()
         # Create virtual AP interface if needed
         await self._create_virtual_interface()
         self._tasks.append(asyncio.get_event_loop().create_task(self._autoscan()))
         self._tasks.append(asyncio.get_event_loop().create_task(self.hotspot_watchdog()))
+
+    def _stop_leftover_hotspot(self) -> None:
+        """A crash skips cleanup, and the orphaned create_ap, hostapd and dnsmasq keep the AP address busy"""
+        conf_prefix = f"/tmp/create_ap.{self._ap_interface}.conf."
+        for pattern in (f"create_ap -n {self._ap_interface}", conf_prefix):
+            if subprocess.run(["pkill", "-f", pattern], check=False).returncode == 0:
+                logger.info(f"Stopped leftover processes matching '{pattern}'")
+        for path in glob.glob(f"{conf_prefix}*"):
+            shutil.rmtree(path, ignore_errors=True)
 
     async def _autoscan(self) -> None:
 

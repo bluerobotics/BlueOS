@@ -650,6 +650,27 @@ async def test_start_manages_cards_left_unmanaged() -> None:
         await asyncio.gather(*harness.manager._tasks, return_exceptions=True)
 
 
+async def test_start_stops_a_hotspot_left_behind_by_a_crash(tmp_path: Path) -> None:
+    leftover = tmp_path / "create_ap.uap0.conf.abc"
+    leftover.mkdir()
+    with (
+        _two_cards() as harness,
+        patch(f"{NM_MODULE}.subprocess.run", side_effect=_subprocess_result) as run,
+        patch(f"{NM_MODULE}.glob.glob", return_value=[str(leftover)]) as found,
+        patch.object(harness.manager, "_create_virtual_interface", AsyncMock(return_value=True)),
+        patch.object(asyncio.get_running_loop(), "add_signal_handler"),
+    ):
+        await harness.manager.start()
+        commands = [command.args[0] for command in run.call_args_list]
+        assert ["pkill", "-f", "create_ap -n uap0"] in commands
+        assert ["pkill", "-f", "/tmp/create_ap.uap0.conf."] in commands
+        found.assert_called_once_with("/tmp/create_ap.uap0.conf.*")
+        assert not leftover.exists()
+        for task in harness.manager._tasks:
+            task.cancel()
+        await asyncio.gather(*harness.manager._tasks, return_exceptions=True)
+
+
 async def test_watchdog_keeps_the_hotspot_card_unmanaged() -> None:
     sleeps = 0
 
