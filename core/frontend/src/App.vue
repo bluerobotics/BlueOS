@@ -49,6 +49,14 @@
           <v-card-title>
             {{ t`Armed` }}
           </v-card-title>
+          <v-btn
+            small
+            class="mr-3"
+            color="error"
+            @click="disarm"
+          >
+            {{ t`Disarm` }}
+          </v-btn>
         </v-card>
         <draggable v-model="selected_widgets" class="d-flex align-center justify-center">
           <component
@@ -402,11 +410,14 @@ import Vue, { defineAsyncComponent } from 'vue'
 import blueos_blue from '@/assets/img/blueos-logo-blue.svg'
 import blueos_white from '@/assets/img/blueos-logo-white.svg'
 import consoleLogger from '@/libs/console-logger'
+import Notifier from '@/libs/notifier'
 import settings from '@/libs/settings'
 import customization_store from '@/store/customization'
 import helper from '@/store/helper'
 import wifi from '@/store/wifi'
+import { frontend_service } from '@/types/frontend_services'
 import { Service } from '@/types/helper'
+import { armDisarm } from '@/utils/ardupilot_mavlink'
 import { convertGitDescribeToTag, convertGitDescribeToUrl } from '@/utils/helper_functions'
 import updateTime from '@/utils/update_time'
 import * as VCU from '@/utils/version_chooser'
@@ -441,6 +452,8 @@ import Battery from './widgets/Battery.vue'
 import Cpu from './widgets/Cpu.vue'
 import Disk from './widgets/Disk.vue'
 import Networking from './widgets/Networking.vue'
+
+const notifier = new Notifier(frontend_service)
 
 export default Vue.extend({
   name: 'App',
@@ -836,6 +849,11 @@ export default Vue.extend({
   },
 
   methods: {
+    disarm(): void {
+      armDisarm(false, false).catch(() => {
+        notifier.pushError('VEHICLE_DISARM_FAIL', t`Failed to disarm the vehicle, it is still armed.`, true)
+      })
+    },
     addExtraQuery(url: string, extra_queries?: string) {
       if (!extra_queries) {
         return url
