@@ -185,3 +185,31 @@ export async function isArmed(request: APIRequestContext): Promise<boolean> {
   // MAV_MODE_FLAG_SAFETY_ARMED
   return Boolean((await heartbeat.json()).message.base_mode.bits & 128)
 }
+
+// Arms like a ground station would, forced since a bench vehicle may fail the prearm checks
+export async function setArmed(request: APIRequestContext, arm: boolean): Promise<void> {
+  await expect.poll(async () => {
+    await request.post('/mavlink2rest/mavlink', {
+      data: {
+        header: { system_id: 255, component_id: 240, sequence: 0 },
+        message: {
+          type: 'COMMAND_LONG',
+          // MAV_CMD_COMPONENT_ARM_DISARM magic numbers to force it
+          param1: arm ? 1 : 0,
+          param2: arm ? 2989 : 21196,
+          param3: 0,
+          param4: 0,
+          param5: 0,
+          param6: 0,
+          param7: 0,
+          command: { type: 'MAV_CMD_COMPONENT_ARM_DISARM' },
+          target_system: 1,
+          target_component: 1,
+          confirmation: 0,
+        },
+      },
+    })
+    return isArmed(request)
+  }, { message: `the vehicle should be ${arm ? 'armed' : 'disarmed'}`, timeout: BACKEND_TIMEOUT, intervals: [2000] })
+    .toBe(arm)
+}
