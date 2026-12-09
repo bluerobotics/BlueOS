@@ -283,6 +283,9 @@ in
   imports = [
     ./options.nix
     ./host.nix
+    # Records the BlueOS this generation ships in /etc/blueos/release.json, which
+    # is what the UI reports and what the startup.json step reads the tag from.
+    ./version.nix
     # Same machinery as the native deployment: the generation is still the thing
     # an update moves, and a generation that boots but whose container never
     # comes up has to be given up on.
@@ -363,20 +366,45 @@ in
       # for `offline = false` keeps it, since that one really does pull.
       NetworkManager-wait-online.enable = mkDefault (bakedStore == null);
 
-      # Seeds only. The version chooser rewrites the file, so overwriting it on
-      # every boot would undo the version the vehicle is on.
+      # Seeds on first boot, then follows the generation. A generation change
+      # means a new squashfs, which carries a different BlueOS image, so the tag
+      # the bootstrap starts has to move with it. The version chooser still owns
+      # the tag between generations; only a generation change overwrites it.
       blueos-startup-json = {
-        description = "Seed the BlueOS bootstrap startup.json";
+        description = "Point the BlueOS bootstrap at the generation's image";
         wantedBy = [ "multi-user.target" ];
         before = [ "blueos-bootstrap.service" ];
+        path = [
+          pkgs.coreutils
+          pkgs.gnused
+          pkgs.jq
+        ];
         serviceConfig = {
           Type = "oneshot";
           RemainAfterExit = true;
         };
         script = ''
-          if [ ! -e /root/.config/blueos/bootstrap/startup.json ]; then
-            install -m 0644 ${startupJson} /root/.config/blueos/bootstrap/startup.json
+          set -e
+          config=/root/.config/blueos/bootstrap/startup.json
+          applied=/var/lib/blueos/updates/applied-generation
+          generation=$(readlink -f /run/current-system)
+
+          mkdir -p "$(dirname "$config")"
+          if [ ! -e "$config" ]; then
+            install -m 0644 ${startupJson} "$config"
           fi
+
+          if [ "$(cat "$applied" 2> /dev/null || true)" = "$generation" ]; then
+            exit 0
+          fi
+
+          jq --arg tag ${lib.escapeShellArg cfg.container.tag} \
+             --arg image ${lib.escapeShellArg coreRepository} \
+            '.core.tag = $tag | .core.image = $image' "$config" > "$config.tmp"
+          mv "$config.tmp" "$config"
+
+          mkdir -p "$(dirname "$applied")"
+          printf '%s\n' "$generation" > "$applied"
         '';
       };
 

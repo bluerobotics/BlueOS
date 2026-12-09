@@ -204,6 +204,10 @@
                 board = "pi${board}";
                 raspberryPi.enable = true;
                 container.tag = containerTag;
+                # What this generation ships, which is what release.json reports
+                # and the UI shows. The image is the version here, since the
+                # bootstrap starts whatever tag startup.json names.
+                version = containerTag;
               };
 
               image.baseName = "blueos-pi${board}-guest-${shortRev}";
