@@ -58,22 +58,22 @@
                   <v-row>
                     <v-col>
                       <InlineParameterEditor
-                        v-if="pitch_servo_pwm_max_param"
-                        style="border-left: 2px solid var(--v-negative-base); padding-left: 10px;"
-                        :param="pitch_servo_pwm_max_param"
-                        auto-set
-                        :label="t`Max PWM`"
-                        @change="update_max_pwm"
-                      />
-                    </v-col>
-                    <v-col>
-                      <InlineParameterEditor
                         v-if="pitch_servo_pwm_min_param"
                         style="border-left: 2px solid var(--v-water-base); padding-left: 10px;"
                         :param="pitch_servo_pwm_min_param"
                         auto-set
                         :label="t`Min PWM`"
                         @change="update_min_pwm"
+                      />
+                    </v-col>
+                    <v-col>
+                      <InlineParameterEditor
+                        v-if="pitch_servo_pwm_max_param"
+                        style="border-left: 2px solid var(--v-negative-base); padding-left: 10px;"
+                        :param="pitch_servo_pwm_max_param"
+                        auto-set
+                        :label="t`Max PWM`"
+                        @change="update_max_pwm"
                       />
                     </v-col>
                   </v-row>
@@ -95,20 +95,20 @@
                   </p>
                   <v-col>
                     <InlineParameterEditor
-                      v-if="pitch_max_param"
-                      style="border-left: 2px solid var(--v-negative-base); padding-left: 10px;"
-                      :param="pitch_max_param"
-                      auto-set
-                      :label="t`Max Angle`"
-                    />
-                  </v-col>
-                  <v-col>
-                    <InlineParameterEditor
                       v-if="pitch_min_param"
                       style="border-left: 2px solid var(--v-water-base); padding-left: 10px;"
                       :param="pitch_min_param"
                       auto-set
                       :label="t`Min Angle`"
+                    />
+                  </v-col>
+                  <v-col>
+                    <InlineParameterEditor
+                      v-if="pitch_max_param"
+                      style="border-left: 2px solid var(--v-negative-base); padding-left: 10px;"
+                      :param="pitch_max_param"
+                      auto-set
+                      :label="t`Max Angle`"
                     />
                   </v-col>
                 </v-row>
