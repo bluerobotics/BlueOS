@@ -1080,6 +1080,10 @@ msgstr ""
 msgid "Disabled"
 msgstr ""
 
+#: src/App.vue
+msgid "Disarm"
+msgstr ""
+
 #: src/components/wifi/DisconnectionDialog.vue
 msgid "Disconnect"
 msgstr ""
@@ -1313,6 +1317,10 @@ msgstr ""
 
 #: src/components/kraken/modals/ExtensionSettingsModal.vue
 msgid "Factory sources can only be enabled/disabled."
+msgstr ""
+
+#: src/App.vue
+msgid "Failed to disarm the vehicle, it is still armed."
 msgstr ""
 
 #: src/components/kraken/BackAlleyTab.vue
@@ -2129,10 +2137,6 @@ msgstr ""
 msgid "No USB devices found"
 msgstr ""
 
-#: src/views/Autopilot.vue
-msgid "No board running"
-msgstr ""
-
 #: src/components/bridges/Bridget.vue
 msgid ""
 "No bridges available. You can add a serial to UDP bridge by clicking the + "
@@ -2169,7 +2173,13 @@ msgid "No file uploaded."
 msgstr ""
 
 #: src/alerts/rules/autopilot.ts
+#: src/views/Autopilot.vue
 msgid "No flight controller detected"
+msgstr ""
+
+#: src/views/Autopilot.vue
+#, javascript-format
+msgid "No flight controller selected, detected: ${ 0 }"
 msgstr ""
 
 #: src/components/app/ImagePicker.vue
