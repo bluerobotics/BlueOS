@@ -120,6 +120,19 @@ in
       };
     };
 
+    updates = {
+      manifestUrl = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "https://releases.example.com/blueos/manifest.json";
+        description = ''
+          Where the update daemon reads the list of published releases. Without
+          one, the vehicle can still switch between the generations already on
+          the card, but is told no remote versions exist.
+        '';
+      };
+    };
+
     raspberryPi = {
       enable = mkOption {
         type = types.bool;

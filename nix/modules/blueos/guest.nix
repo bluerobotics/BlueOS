@@ -73,12 +73,32 @@ let
   # by comparing this string against image.tags, which Podman only ever reports
   # as docker.io/...: an unqualified name never matches, so the image the card
   # already carries looks absent and gets pulled over from the registry.
-  startupJson = pkgs.writeText "blueos-startup.json" (
-    builtins.replaceStrings
-      [ ''"factory"'' ''"bluerobotics/blueos-core"'' ]
-      [ ''"${cfg.container.tag}"'' ''"${coreRepository}"'' ]
-      (builtins.readFile "${cfg.source}/bootstrap/startup.json.default")
-  );
+  #
+  # Structured rather than a string substitution, because the core container also
+  # needs the two variables the updates service reads: which board this is, and
+  # where its release manifest lives. The bootstrap passes `environment` through
+  # to the container, and the version chooser only ever rewrites image and tag,
+  # so both survive a version change.
+  coreEnvironment =
+    [ "BLUEOS_BOARD=${cfg.board}" ]
+    ++ lib.optional (cfg.updates.manifestUrl != null) "BLUEOS_UPDATES_MANIFEST=${cfg.updates.manifestUrl}";
+
+  startupJson =
+    let
+      seed = builtins.fromJSON (builtins.readFile "${cfg.source}/bootstrap/startup.json.default");
+    in
+    pkgs.writeText "blueos-startup.json" (
+      builtins.toJSON (
+        seed
+        // {
+          core = seed.core // {
+            tag = cfg.container.tag;
+            image = coreRepository;
+            environment = (seed.core.environment or [ ]) ++ coreEnvironment;
+          };
+        }
+      )
+    );
 
   # The images the card carries, already unpacked into a Podman store. When this
   # is present there is nothing to load or pull, so the truncation checks below
@@ -400,7 +420,9 @@ in
 
           jq --arg tag ${lib.escapeShellArg cfg.container.tag} \
              --arg image ${lib.escapeShellArg coreRepository} \
-            '.core.tag = $tag | .core.image = $image' "$config" > "$config.tmp"
+             --argjson environment ${lib.escapeShellArg (builtins.toJSON coreEnvironment)} \
+            '.core.tag = $tag | .core.image = $image | .core.environment = $environment' \
+            "$config" > "$config.tmp"
           mv "$config.tmp" "$config"
 
           mkdir -p "$(dirname "$applied")"
