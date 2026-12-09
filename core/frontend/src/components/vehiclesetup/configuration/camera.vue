@@ -189,7 +189,7 @@ export default {
     },
 
     type_param(): Parameter | undefined {
-      return autopilot_data.parameters.find((p) => p.name === 'MNT1_TYPE')
+      return autopilot_data.parameter('MNT1_TYPE')
     },
     mount_enabled(): boolean {
       return this.is_servo_type
@@ -231,16 +231,16 @@ export default {
     pitch_servo_pwm_max_param(): Parameter | undefined {
       const servo_number = this.current_pitch_servo?.name.match(/SERVO(\d+)_/)?.[1]
       if (this.servo_reversed) {
-        return autopilot_data.parameters.find((p) => p.name === `SERVO${servo_number}_MIN`)
+        return autopilot_data.parameter(`SERVO${servo_number}_MIN`)
       }
-      return autopilot_data.parameters.find((p) => p.name === `SERVO${servo_number}_MAX`)
+      return autopilot_data.parameter(`SERVO${servo_number}_MAX`)
     },
     pitch_servo_pwm_min_param(): Parameter | undefined {
       const servo_number = this.current_pitch_servo?.name.match(/SERVO(\d+)_/)?.[1]
       if (this.servo_reversed) {
-        return autopilot_data.parameters.find((p) => p.name === `SERVO${servo_number}_MAX`)
+        return autopilot_data.parameter(`SERVO${servo_number}_MAX`)
       }
-      return autopilot_data.parameters.find((p) => p.name === `SERVO${servo_number}_MIN`)
+      return autopilot_data.parameter(`SERVO${servo_number}_MIN`)
     },
     gimbal_img(): string {
       return gimbal_image.default
