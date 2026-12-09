@@ -25,6 +25,10 @@ DOCKER_CONFIG_PATH = pathlib.Path(appdirs.user_config_dir("bootstrap"), "startup
 
 
 class VersionChooser:
+    # The first client negotiates the API version with the daemon. Later clients reuse it, because Podman answers
+    # the negotiation call slowly.
+    api_version: str = "auto"
+
     def __init__(self, client: aiodocker.Docker):
         self.client = client
         self.cleanup()
@@ -35,7 +39,7 @@ class VersionChooser:
         if "pytest" in sys.modules:  # don't run this in testing environment
             return
         # TODO: migrate this to aiodocker once https://github.com/aio-libs/aiodocker/issues/696 is fixed
-        client = docker.from_env()
+        client = docker.from_env(version=VersionChooser.api_version.removeprefix("v"))
         client.images.prune({"dangling": True})
 
     @staticmethod
