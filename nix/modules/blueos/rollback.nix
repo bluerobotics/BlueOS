@@ -39,6 +39,14 @@ let
     lib.filterAttrs (_: unit: lib.elem "blueos.target" (unit.wantedBy or [ ])) config.systemd.services
   );
 
+  # One statement per unit rather than a loop over the list: the guest has a
+  # single member, and shellcheck reads a one-item `for` as a quoting mistake.
+  failedUnitChecks = lib.concatMapStringsSep "\n" (unit: ''
+    case "$(${config.systemd.package}/bin/systemctl is-failed ${unit}.service || true)" in
+      failed) echo "${unit}.service failed to start" >&2; failed=1 ;;
+    esac
+  '') blueosUnits;
+
   arm = pkgs.writeShellApplication {
     name = "blueos-rollback-arm";
     runtimeInputs = [ pkgs.coreutils ];
@@ -87,14 +95,21 @@ let
     name = "blueos-health-check";
     text = ''
       failed=0
-      for unit in ${lib.concatMapStringsSep " " (u: "${u}.service") blueosUnits}; do
-        case "$(${config.systemd.package}/bin/systemctl is-failed "$unit" || true)" in
-          failed) echo "$unit failed to start" >&2; failed=1 ;;
-        esac
-      done
+      ${failedUnitChecks}
       [ "$failed" -eq 0 ]
 
-      ${pkgs.curl}/bin/curl --fail --silent --max-time 30 http://127.0.0.1/status > /dev/null
+      # Retried because a container deployment starts BlueOS from an image
+      # rather than from units that are already up: the bootstrap container is
+      # running seconds before the core container it creates answers, and one
+      # early probe would read that as a failed update.
+      deadline=$(( $(date +%s) + ${toString cfg.startupGraceSeconds} ))
+      until ${pkgs.curl}/bin/curl --fail --silent --max-time 30 http://127.0.0.1/status > /dev/null; do
+        if [ "$(date +%s)" -ge "$deadline" ]; then
+          echo "BlueOS did not answer /status within ${toString cfg.startupGraceSeconds}s" >&2
+          exit 1
+        fi
+        sleep 2
+      done
 
       ${cfg.healthCheck}
     '';
@@ -237,6 +252,20 @@ in
       description = "`settleDelaySeconds` in the form systemd's `ExecStartPre` accepts.";
     };
 
+    startupGraceSeconds = lib.mkOption {
+      type = lib.types.ints.unsigned;
+      default = 300;
+      description = ''
+        How long the health check keeps retrying `http://127.0.0.1/status` before
+        treating the generation as unhealthy.
+
+        A deployment that runs BlueOS as a container needs this: the bootstrap
+        unit is active before the core container it creates answers, so a single
+        probe would call a working update failed. On a deployment where the
+        services run directly the first probe answers and this costs nothing.
+      '';
+    };
+
     healthCheck = lib.mkOption {
       type = lib.types.lines;
       default = "";
@@ -255,10 +284,9 @@ in
     systemd.services.blueos-boot-health = {
       description = "Confirm the running BlueOS generation";
       wantedBy = [ "multi-user.target" ];
-      after = [
-        "blueos.target"
-        "nginx.service"
-      ];
+      # nginx is where /status answers on the native deployment; in a guest it
+      # is inside the container, and there is no such unit to wait for.
+      after = [ "blueos.target" ] ++ lib.optional (config.systemd.services ? nginx) "nginx.service";
       wants = [ "blueos.target" ];
       serviceConfig = {
         Type = "oneshot";

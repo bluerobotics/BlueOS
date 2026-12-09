@@ -283,6 +283,10 @@ in
   imports = [
     ./options.nix
     ./host.nix
+    # Same machinery as the native deployment: the generation is still the thing
+    # an update moves, and a generation that boots but whose container never
+    # comes up has to be given up on.
+    ./rollback.nix
   ];
 
   config = mkIf cfg.enable {
@@ -294,16 +298,6 @@ in
         message = "Every image in services.blueos.container.images has to be the one services.blueos.container.coreImage/bootstrapImage and container.tag name, since a loaded archive keeps its own tag rather than taking the one it is started from.";
       }
     ];
-
-    # rpi/common.nix gives both deployments a bootcount U-Boot, but only
-    # native.nix imports rollback.nix, which is what writes the good.conf its
-    # altbootcmd boots and what clears /bootcount. Left alone, a guest card
-    # counts up in /bootcount until it passes the boot limit and then fails to
-    # boot with no fallback, so the guest takes the same U-Boot without the
-    # bootcount support.
-    hardware.raspberry-pi.firmware.uboot.package = lib.mkForce (
-      pkgs.callPackage ../../packages/uboot-rpi { bootcount = false; }
-    );
 
     # The store replaces the archives rather than joining them: once it is
     # mounted there is nothing left to `podman load`, so shipping the archives
@@ -343,6 +337,15 @@ in
 
     environment.etc."dhcpcd.conf".text = "";
 
+    # The target rollback.nix looks for. A unit listed here is what it judges, so
+    # the bootstrap has to be in it: it is what creates and starts the BlueOS
+    # container, and so the only thing whose health says whether the generation
+    # works.
+    systemd.targets.blueos = {
+      description = "BlueOS";
+      wantedBy = [ "multi-user.target" ];
+    };
+
     systemd.tmpfiles.rules = [
       "d /root/.config/blueos/bootstrap 0755 root root -"
       "d /root/.docker 0755 root root -"
@@ -379,7 +382,13 @@ in
 
       blueos-bootstrap = {
         description = "Create and start the BlueOS bootstrap container";
-        wantedBy = [ "multi-user.target" ];
+        # Also in blueos.target, which is what rollback.nix judges: the
+        # bootstrap is the unit whose health says whether the generation works,
+        # because it is what creates and starts the BlueOS container.
+        wantedBy = [
+          "multi-user.target"
+          "blueos.target"
+        ];
         after = [
           "podman.socket"
           "blueos-startup-json.service"
@@ -448,15 +457,54 @@ in
         serviceConfig = {
           Type = "oneshot";
           RemainAfterExit = true;
+          # A switch replaces the store with a different squashfs, and the unit
+          # itself changes with it, so systemd restarts it. Unmounting first is
+          # what makes the restart take effect: without it the old store stays
+          # mounted and the bootstrap starts the image this generation replaced.
+          #
+          # Best effort, because a running container holds the store's layers
+          # open and the unmount is then refused. Failing here would abort the
+          # whole switch; the start script refuses to serve a stale store
+          # instead, which reports the same thing without wedging activation.
+          ExecStop = pkgs.writeShellScript "blueos-podman-store-stop" ''
+            if ${pkgs.util-linux}/bin/mountpoint -q ${storeMount}; then
+              if ${pkgs.util-linux}/bin/umount ${storeMount}; then
+                rm -f /run/blueos-store.sqfs
+              else
+                echo "${storeMount} is still in use; a reboot is needed to mount the new store" >&2
+              fi
+            else
+              rm -f /run/blueos-store.sqfs
+            fi
+          '';
         };
         # The unit's PATH is otherwise empty; mount and mountpoint come from
         # util-linux.
         path = [ pkgs.util-linux ];
         script = ''
           set -e
+          # The path of the mounted squashfs, in a tmpfs, so it describes this
+          # boot rather than surviving into one where nothing is mounted.
+          marker=/run/blueos-store.sqfs
+          wanted=${lib.escapeShellArg "${bakedStore}/store.sqfs"}
           mkdir -p ${storeMount}
-          mountpoint -q ${storeMount} && exit 0
-          mount -t squashfs -o loop,ro ${bakedStore}/store.sqfs ${storeMount}
+          if mountpoint -q ${storeMount}; then
+            if [ "$(cat "$marker" 2> /dev/null || true)" = "$wanted" ]; then
+              exit 0
+            fi
+            # The bootstrap container keeps its layers open, so a switch cannot
+            # replace the store while BlueOS is running. Serving the old one is
+            # better than failing the unit: podman.service requires this unit,
+            # so a failure here stops the whole boot. The next boot mounts the
+            # store this generation names.
+            if ! umount ${storeMount}; then
+              echo "${storeMount} still holds the previous store; it is replaced on the next boot" >&2
+              exit 0
+            fi
+            rm -f "$marker"
+          fi
+          mount -t squashfs -o loop,ro "$wanted" ${storeMount}
+          printf '%s\n' "$wanted" > "$marker"
         '';
       };
     };
