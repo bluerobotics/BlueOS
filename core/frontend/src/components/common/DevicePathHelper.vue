@@ -45,6 +45,8 @@ import navigator_image from '@/assets/img/devicePathHelper/navigator.svg'
 import raspberry_pi3_image from '@/assets/img/devicePathHelper/rpi3b.svg'
 import raspberry_pi4_image from '@/assets/img/devicePathHelper/rpi4b.svg'
 import raspberry_pi5_image from '@/assets/img/devicePathHelper/rpi5.svg'
+import { fetchAutopilotDefaultSerials } from '@/components/autopilot/AutopilotManagerUpdater'
+import autopilot from '@/store/autopilot_manager'
 import system_information, { FetchType } from '@/store/system-information'
 import { Dictionary } from '@/types/common'
 
@@ -58,11 +60,15 @@ enum BoardType {
   Unknown = 'Unknown'
 }
 
+// The ArduPilot serial of each Navigator connector. The backend says which device path is on each connector.
+const ardupilot_serial_by_port: Dictionary<string> = {
+  C: 'serial1',
+  B: 'serial3',
+  E: 'serial4',
+  F: 'serial5',
+}
+
 const standard_connector_map: Dictionary<string> = {
-  '/dev/ttyS0': 'serial1',
-  '/dev/ttyAMA1': 'serial3',
-  '/dev/ttyAMA2': 'serial4',
-  '/dev/ttyAMA3': 'serial5',
   // Pi4
   '/dev/serial/by-path/platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.3': 'top-left',
   '/dev/serial/by-path/platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.4': 'bottom-left',
@@ -104,33 +110,14 @@ export default Vue.extend({
     svgName: `device-path-helper-img-${uuid()}`,
   }),
   computed: {
-    is_kernel_6() : boolean {
-      return system_information.system?.info?.kernel_version?.startsWith('6.') ?? false
-    },
     updated_connector_map() : Dictionary<string> {
-      if (this.is_kernel_6) {
-        switch (this.get_host_board_type) {
-          case BoardType.Rpi5:
-            return {
-              ...standard_connector_map,
-              '/dev/ttyAMA0': 'serial1',
-              '/dev/ttyAMA2': 'serial3',
-              '/dev/ttyAMA3': 'serial4',
-              '/dev/ttyAMA4': 'serial5',
-            }
-          case BoardType.Rpi4B:
-            return {
-              ...standard_connector_map,
-              '/dev/ttyS0': 'serial1',
-              '/dev/ttyAMA3': 'serial3',
-              '/dev/ttyAMA4': 'serial4',
-              '/dev/ttyAMA5': 'serial5',
-            }
-          default:
-            return standard_connector_map
+      const navigator_connector_map: Dictionary<string> = {}
+      autopilot.default_serials?.forEach(({ port, endpoint }) => {
+        if (port in ardupilot_serial_by_port) {
+          navigator_connector_map[endpoint] = ardupilot_serial_by_port[port]
         }
-      }
-      return standard_connector_map
+      })
+      return { ...standard_connector_map, ...navigator_connector_map }
     },
     inline_name(): string {
       return `${this.svgName}-inline`
@@ -197,6 +184,7 @@ export default Vue.extend({
   },
   mounted() {
     system_information.subscribeSystemInformation(FETCH_TYPES)
+    fetchAutopilotDefaultSerials()
     // Wait for svg element to be loaded to set object
     let id = 0
     const name = `.${this.svgName}${this.inline ? '-inline' : ''}`
