@@ -20,8 +20,12 @@ class DockerImageIdentifier(BaseModel):
 
 
 async def get_docker_client() -> AsyncGenerator[VersionChooser, None]:
-    async with aiodocker.Docker() as docker_client:
-        yield VersionChooser(docker_client)
+    async with aiodocker.Docker(api_version=VersionChooser.api_version) as docker_client:
+        try:
+            yield VersionChooser(docker_client)
+        finally:
+            if docker_client.api_version != "auto":
+                VersionChooser.api_version = docker_client.api_version
 
 
 @version_router_v1.get(

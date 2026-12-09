@@ -1,5 +1,6 @@
 import json
 import socket
+import sys
 from pathlib import Path
 from runpy import run_path
 from typing import Any, Tuple
@@ -558,3 +559,53 @@ async def test_pull_version_pulls_by_reference_only() -> None:
         pass
 
     assert pull_calls == [(("bluerobotics/blueos-core:master",), {"stream": True})]
+
+
+@pytest.mark.parametrize("router", ["version", "bootstrap"])
+async def test_routers_reuse_the_api_version_of_the_first_client(router: str) -> None:
+    get_docker_client = run_path(str(Path(__file__).parent / f"api/v1/routers/{router}.py"))["get_docker_client"]
+
+    with mock.patch.object(VersionChooser, "api_version", "auto"), mock.patch("aiodocker.Docker") as docker_class:
+        docker_class.return_value.__aenter__.return_value.api_version = "v1.57"
+        for _ in range(2):
+            async for _ in get_docker_client():
+                pass
+
+    assert [call.kwargs["api_version"] for call in docker_class.call_args_list] == ["auto", "v1.57"]
+
+
+@pytest.mark.parametrize("router", ["version", "bootstrap"])
+async def test_routers_keep_the_api_version_when_the_endpoint_raises(router: str) -> None:
+    get_docker_client = run_path(str(Path(__file__).parent / f"api/v1/routers/{router}.py"))["get_docker_client"]
+
+    with mock.patch.object(VersionChooser, "api_version", "auto"), mock.patch("aiodocker.Docker") as docker_class:
+        docker_class.return_value.__aenter__.return_value.api_version = "v1.57"
+        generator = get_docker_client()
+        await anext(generator)
+        with pytest.raises(RuntimeError):
+            await generator.athrow(RuntimeError("endpoint failed"))
+        assert VersionChooser.api_version == "v1.57"
+
+
+@pytest.mark.parametrize("router", ["version", "bootstrap"])
+async def test_routers_keep_the_cached_api_version_when_the_client_never_negotiated(router: str) -> None:
+    get_docker_client = run_path(str(Path(__file__).parent / f"api/v1/routers/{router}.py"))["get_docker_client"]
+
+    with mock.patch.object(VersionChooser, "api_version", "v1.44"), mock.patch("aiodocker.Docker") as docker_class:
+        docker_class.return_value.__aenter__.return_value.api_version = "auto"
+        async for _ in get_docker_client():
+            pass
+        assert VersionChooser.api_version == "v1.44"
+
+
+@pytest.mark.parametrize(("known", "expected"), [("auto", "auto"), ("v1.57", "1.57"), ("vv1.57", "v1.57")])
+async def test_cleanup_uses_the_known_api_version(known: str, expected: str) -> None:
+    with (
+        mock.patch.dict("sys.modules"),
+        mock.patch.object(VersionChooser, "api_version", known),
+        mock.patch("docker.from_env") as from_env,
+    ):
+        del sys.modules["pytest"]  # `cleanup` returns early while pytest is loaded
+        VersionChooser.cleanup()
+
+    from_env.assert_called_once_with(version=expected)
