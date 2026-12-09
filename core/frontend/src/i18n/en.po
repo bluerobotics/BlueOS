@@ -1354,6 +1354,10 @@ msgstr ""
 msgid "Disabled"
 msgstr ""
 
+#: src/App.vue
+msgid "Disarm"
+msgstr ""
+
 #: src/components/wifi/DisconnectionDialog.vue
 msgid "Disconnect"
 msgstr ""
@@ -1659,6 +1663,10 @@ msgstr ""
 msgid "Factory sources can only be enabled/disabled."
 msgstr ""
 
+#: src/App.vue
+msgid "Failed to disarm the vehicle, it is still armed."
+msgstr ""
+
 #: src/components/kraken/BackAlleyTab.vue
 #: src/components/kraken/BazaarTab.vue
 msgid "Failed to fetch extension manifest."
@@ -1680,6 +1688,10 @@ msgstr ""
 
 #: src/components/wizard/DefaultParamLoader.vue
 msgid "Failed to load parameters."
+msgstr ""
+
+#: src/components/kraken/modals/ExtensionDetailsModal.vue
+msgid "Failed to load readme"
 msgstr ""
 
 #: src/components/wizard/ScriptLoader.vue
@@ -2738,10 +2750,6 @@ msgstr ""
 msgid "No USB devices found"
 msgstr ""
 
-#: src/views/Autopilot.vue
-msgid "No board running"
-msgstr ""
-
 #: src/components/bridges/Bridget.vue
 msgid ""
 "No bridges available. You can add a serial to UDP bridge by clicking the + "
@@ -2786,11 +2794,17 @@ msgid "No files in the queue."
 msgstr ""
 
 #: src/alerts/rules/autopilot.ts
+#: src/views/Autopilot.vue
 msgid "No flight controller detected"
 msgstr ""
 
 #: src/components/wizard/Wizard.vue
 msgid "No flight controller detected."
+msgstr ""
+
+#: src/views/Autopilot.vue
+#, javascript-format
+msgid "No flight controller selected, detected: ${ 0 }"
 msgstr ""
 
 #: src/components/app/ImagePicker.vue
@@ -2828,6 +2842,10 @@ msgstr ""
 msgid ""
 "No parameters to change. This means all the parameters in this group are "
 "already set to the desired values"
+msgstr ""
+
+#: src/components/kraken/modals/ExtensionDetailsModal.vue
+msgid "No readme available"
 msgstr ""
 
 #: src/views/RecordsView.vue
@@ -3526,6 +3544,7 @@ msgstr ""
 msgid "Retrieve from Cloud"
 msgstr ""
 
+#: src/components/kraken/modals/ExtensionDetailsModal.vue
 #: src/components/version-chooser/VersionChooser.vue
 #: src/components/wizard/Wizard.vue
 msgid "Retry"
