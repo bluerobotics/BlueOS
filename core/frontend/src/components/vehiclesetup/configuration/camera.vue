@@ -112,6 +112,16 @@
                     />
                   </v-col>
                 </v-row>
+                <v-alert
+                  v-if="pitch_min_param && pitch_max_param && pitch_min_value >= pitch_max_value"
+                  dense
+                  small
+                  outlined
+                  type="warning"
+                  style="margin: auto;"
+                >
+                  {{ t`Min Angle must be lower than Max Angle. Otherwise ArduPilot does not move the servo.` }}
+                </v-alert>
                 <v-row class="ma-3">
                   <v-col>
                     <strong>{{ t`Calculated PWM/degree:` }}</strong> {{ pwm_per_deg.toFixed(2) }} <br>
