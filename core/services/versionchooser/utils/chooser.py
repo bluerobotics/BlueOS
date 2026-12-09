@@ -1,3 +1,4 @@
+import asyncio
 import json
 import pathlib
 import re
@@ -10,6 +11,7 @@ import aiodocker
 import aiohttp
 import appdirs
 import docker
+from commonwealth.utils.general import HostOs, get_host_os
 from fastapi import Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from loguru import logger
@@ -23,6 +25,19 @@ from utils.dockerhub import (
 
 DOCKER_CONFIG_PATH = pathlib.Path(appdirs.user_config_dir("bootstrap"), "startup.json")
 
+# Set by core/Dockerfile on the images that know how to run on a Raspberry Pi OS Trixie host. Older ones are refused
+# for lacking it: they were never built nor tested against Trixie.
+TRIXIE_SUPPORT_LABEL = "org.bluerobotics.blueos.trixie-support"
+
+
+def host_is_trixie() -> bool:
+    host_os = get_host_os()
+    if host_os == HostOs.Other:
+        # An unreadable os-release is cached as Other, and must not let an unsupported core in until a restart
+        get_host_os.cache_clear()
+        host_os = get_host_os()
+    return host_os == HostOs.Trixie
+
 
 class VersionChooser:
     def __init__(self, client: aiodocker.Docker):
@@ -35,7 +50,7 @@ class VersionChooser:
         if "pytest" in sys.modules:  # don't run this in testing environment
             return
         # TODO: migrate this to aiodocker once https://github.com/aio-libs/aiodocker/issues/696 is fixed
-        client = docker.from_env()
+        client = docker.from_env(version="1.41")
         client.images.prune({"dangling": True})
 
     @staticmethod
@@ -105,12 +120,13 @@ class VersionChooser:
 
         return JSONResponse(status_code=501, content={"error": f"Response: {response}"})
 
-    async def is_valid_version(self, image: str) -> Tuple[bool, str]:
+    async def is_valid_version(self, image: str, is_core: bool = False) -> Tuple[bool, str]:
         """
         Check if the image exists locally and runs on this vehicle.
 
         Args:
             image (str): the repository of the image
+            is_core (bool): also require Trixie support when the host runs Trixie, which only cores need
 
         Returns:
             Tuple[bool, str]: (True, image) if the image is valid, (False, error_msg) otherwise
@@ -132,6 +148,15 @@ class VersionChooser:
             logger.critical(error_msg)
             return False, error_msg
 
+        labels = image_info.get("Config", {}).get("Labels") or {}
+        if is_core and TRIXIE_SUPPORT_LABEL not in labels and await asyncio.to_thread(host_is_trixie):
+            error_msg = (
+                f"{image} does not support Raspberry Pi OS Trixie, which this vehicle runs. "
+                "Choose a newer BlueOS version, or reflash the vehicle with an older Raspberry Pi OS."
+            )
+            logger.critical(error_msg)
+            return False, error_msg
+
         return True, image
 
     async def pull_version(self, repository: str, tag: str) -> StreamingResponse:
@@ -149,7 +174,7 @@ class VersionChooser:
 
         async def generate() -> AsyncGenerator[bytes, None]:
             try:
-                async for line in self.client.images.pull(f"{repository}:{tag}", repo=repository, tag=tag, stream=True):
+                async for line in self.client.images.pull(f"{repository}:{tag}", stream=True):
                     yield json.dumps(line).encode("utf-8")
             except Exception as e:
                 logger.error(f"pull of {repository}:{tag}  failed: {e}")
@@ -206,7 +231,7 @@ class VersionChooser:
         """
         try:
             bootstrap = await self.client.containers.get(self.bootstrap_name)  # type: ignore
-            return str(bootstrap["Config"]["Image"])
+            return str(bootstrap["Config"]["Image"]).removeprefix("docker.io/")
         except Exception as e:
             logger.critical(f"unable to read bootstrap version: {e}")
             return "Unknown"
@@ -256,6 +281,10 @@ class VersionChooser:
             await bootstrap.kill()
             result = await bootstrap.wait()  # type: ignore
             logger.info(f"Response after waiting for {self.bootstrap_name} to be stopped: {result}")
+            # podman, unlike docker, starts the stopped containers of the unless-stopped policy again on boot
+            await bootstrap.docker._query_json(  # pylint: disable=protected-access
+                f"containers/{bootstrap.id}/update", method="POST", data={"RestartPolicy": {"Name": "no"}}
+            )
 
         HOME = "/root"
         bootstrap_config = {
@@ -297,7 +326,7 @@ class VersionChooser:
                 500 - Invalid settings file/Other internal error
         """
 
-        image_check = await self.is_valid_version(f"{image}:{tag}")
+        image_check = await self.is_valid_version(f"{image}:{tag}", is_core=True)
         if not image_check[0]:
             return JSONResponse(status_code=412, content={"error": image_check[1]})
 
@@ -410,7 +439,7 @@ class VersionChooser:
             if not any("/blueos-core:" in tag for tag in image["RepoTags"]):
                 continue
             for image_tag in image["RepoTags"]:
-                image_repository, tag = image_tag.split(":")
+                image_repository, tag = image_tag.removeprefix("docker.io/").split(":")
                 assert isinstance(output["local"], list)
                 output["local"].append(
                     {
