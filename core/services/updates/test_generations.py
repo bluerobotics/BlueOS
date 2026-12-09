@@ -13,6 +13,8 @@ import generations
 STORE = "/nix/store"
 SYSTEM_ONE = f"{STORE}/{'1' * 32}-nixos-system-blueos-1.4.0"
 SYSTEM_TWO = f"{STORE}/{'2' * 32}-nixos-system-blueos-1.5.0"
+STORE_ONE = f"{STORE}/{'1' * 32}-blueos-podman-store-1"
+STORE_TWO = f"{STORE}/{'2' * 32}-blueos-podman-store-1"
 
 
 def encoded(document: dict[str, object]) -> str:
@@ -30,12 +32,13 @@ def inspection(  # pylint: disable=too-many-arguments
     state: str = "",
     log: str = "",
     generations_lines: str = "",
+    current_release: str = "",
 ) -> str:
     # /run/current-system and /run/booted-system are symlinks into the store, so
     # resolving a file in either names the generation it came from.
     return "\n".join(
         [
-            f"running\t{running}\t{profile}\t{known_good}\t{release('1.5.0')}\t"
+            f"running\t{running}\t{profile}\t{known_good}\t{current_release or release('1.5.0')}\t"
             f"{SYSTEM_TWO}/kernel|{SYSTEM_TWO}/initrd|{SYSTEM_TWO}/kernel-modules|systemd 2",
             f"booted\t{SYSTEM_TWO}/kernel|{SYSTEM_TWO}/initrd|{SYSTEM_TWO}/kernel-modules|systemd 2",
             f"state\t{state}",
@@ -190,6 +193,31 @@ def test_missing_boot_files_do_not_imply_a_reboot() -> None:
     unknown = generations.BootIdentity()
 
     assert unknown.differs_from(booted) is False
+
+
+def test_reboot_is_required_when_only_the_shipped_image_differs() -> None:
+    """A guest swapping its image store changes no boot file, but still needs one."""
+    running = encoded({"version": "1.5.0", "container": STORE_ONE})
+    candidate = encoded({"version": "1.5.0", "container": STORE_TWO})
+    lines = f"gen\t2\t1700000000\t{SYSTEM_TWO}\t{candidate}"
+    state = generations.parse_inspection(inspection(current_release=running, generations_lines=lines))
+
+    assert state.reboot_required(state.generations[0]) is True
+
+
+def test_reboot_is_not_required_when_the_shipped_image_is_the_same() -> None:
+    same = encoded({"version": "1.5.0", "container": STORE_ONE})
+    state = generations.parse_inspection(
+        inspection(current_release=same, generations_lines=f"gen\t2\t1700000000\t{SYSTEM_TWO}\t{same}")
+    )
+
+    assert state.reboot_required(state.generations[0]) is False
+
+
+def test_a_service_deployment_has_no_image_to_compare() -> None:
+    state = generations.parse_inspection(inspection(generations_lines=generation_lines()))
+
+    assert state.reboot_required(state.generations[0]) is False
 
 
 def test_a_release_that_is_not_blueos_json_is_reported_as_unknown() -> None:

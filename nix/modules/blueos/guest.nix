@@ -328,6 +328,12 @@ in
     sdImage.storePaths =
       if bakedStore != null then [ bakedStore ] else map (image: image.archive) cfg.container.images;
 
+    # What this generation carries, recorded in release.json. A store path
+    # identifies the packed images exactly; a card that pulls instead is
+    # identified by the reference it pulls, since it has no store of its own.
+    services.blueos.container.containerImage =
+      if bakedStore != null then "${bakedStore}" else core;
+
     # Podman serves the Docker API on /run/docker.sock, which is the only
     # interface the bootstrap and the version chooser use.
     virtualisation = {

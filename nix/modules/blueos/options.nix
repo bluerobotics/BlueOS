@@ -157,6 +157,21 @@ in
         '';
       };
 
+      containerImage = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        internal = true;
+        description = ''
+          What a guest generation records in `release.json` to identify the
+          BlueOS it carries.
+
+          The image store's store path rather than an image tag: two generations
+          can ship the same tag and still carry different images, and the store
+          is what actually changes on disk. Null on a deployment that runs BlueOS
+          as system services, since there is no image to name.
+        '';
+      };
+
       coreImage = mkOption {
         type = types.str;
         default = "bluerobotics/blueos-core";
