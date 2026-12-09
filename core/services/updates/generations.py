@@ -33,6 +33,12 @@ SWITCH_LOG_TAIL_BYTES = 4096
 # NixOS decides whether an activation can happen in place by comparing these.
 BOOT_FILES = ("kernel", "initrd", "kernel-modules")
 
+# The field a guest generation records its image store in. Two generations can
+# boot the same kernel and still ship different BlueOS, and the store that holds
+# it is replaced on disk rather than in place, so it needs a reboot the kernel
+# comparison cannot see.
+IMAGE_KEY = "container"
+
 
 @dataclass(frozen=True)
 class BootIdentity:
@@ -99,6 +105,18 @@ def _decode(raw: str) -> Optional[str]:
         return None
 
 
+def _image_differs(candidate: str, running: str) -> bool:
+    """Whether two generations ship different BlueOS images.
+
+    Both empty means neither is a guest, and the kernel comparison is the whole
+    answer. One empty means the candidate is not a container deployment, which is
+    a different deployment rather than a moved image.
+    """
+    if not candidate and not running:
+        return False
+    return candidate != running
+
+
 @dataclass(frozen=True)
 class Snapshot:  # pylint: disable=too-many-instance-attributes
     current_toplevel: Optional[str] = None
@@ -159,11 +177,15 @@ class Snapshot:  # pylint: disable=too-many-instance-attributes
         """Whether activating `generation` needs a reboot before it takes effect.
 
         Mirrors what nixos-rebuild compares, plus the init interface version that
-        `switch-to-configuration` refuses to activate across.
+        `switch-to-configuration` refuses to activate across, plus the image the
+        generation ships: a guest replaces its image store on disk rather than in
+        place, so a new BlueOS under one kernel still needs a reboot.
         """
         if generation.boot.differs_from(self.booted):
             return True
-        return bool(generation.boot.interface) and generation.boot.interface != self.current_boot.interface
+        if bool(generation.boot.interface) and generation.boot.interface != self.current_boot.interface:
+            return True
+        return _image_differs(str(generation.release.get(IMAGE_KEY, "")), str(self.current_release.get(IMAGE_KEY, "")))
 
     def info(self, generation: Generation) -> GenerationInfo:
         return GenerationInfo(
@@ -335,6 +357,8 @@ CANDIDATE_SCRIPT = (
     SHELL_HELPERS
     + f"""
 printf 'candidate\\t%s\\n' "$(boot_identity "$1")"
+printf 'candidate-release\\t%s\\n' "$(encode "$1/etc/blueos/release.json")"
+printf 'running-release\\t%s\\n' "$(encode {CURRENT_SYSTEM}/etc/blueos/release.json)"
 printf 'booted\\t%s\\n' "$(boot_identity {BOOTED_SYSTEM})"
 printf 'running\\t%s\\n' "$(boot_identity {CURRENT_SYSTEM})"
 """
@@ -350,8 +374,12 @@ async def candidate_reboot_required(toplevel: str) -> bool:
     candidate = BootIdentity()
     booted = BootIdentity()
     running = BootIdentity()
+    images: Dict[str, str] = {}
     for line in result.stdout.splitlines():
         kind, _, rest = line.partition("\t")
+        if kind.endswith("-release"):
+            images[kind.removesuffix("-release")] = _release(_decode(rest or "")).get(IMAGE_KEY, "")
+            continue
         identity = BootIdentity.parse((rest or "").split("|"))
         if kind == "candidate":
             candidate = identity
@@ -360,4 +388,7 @@ async def candidate_reboot_required(toplevel: str) -> bool:
         elif kind == "running":
             running = identity
 
-    return candidate.differs_from(booted) or (bool(candidate.interface) and candidate.interface != running.interface)
+    if candidate.differs_from(booted) or (bool(candidate.interface) and candidate.interface != running.interface):
+        return True
+
+    return _image_differs(images.get("candidate", ""), images.get("running", ""))
