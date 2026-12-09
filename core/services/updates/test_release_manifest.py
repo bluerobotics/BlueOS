@@ -10,7 +10,6 @@ from pytest import MonkeyPatch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import release_manifest
 from release_manifest import board, manifest_url, published
 
 MANIFEST: dict[str, Any] = {

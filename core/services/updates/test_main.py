@@ -4,7 +4,6 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import AsyncContextManager, Callable, Iterator, List, Optional
-from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -83,6 +82,7 @@ class Outgoing:
         self.reboot_required: bool = False
         self.published: List[api_models.Release] = []
 
+    # pylint: disable=too-many-arguments
     async def activate(
         self, toplevel: str, selection: object, mode: object, reboot: bool, number: Optional[int] = None
     ) -> activation.Activation:
@@ -164,9 +164,7 @@ def test_status_reports_a_pending_activation_without_a_mode_as_a_switch(
     assert client.get("/v1.0/status").json()["pending"]["mode"] == "switch"
 
 
-def test_status_answers_with_message_when_the_host_cannot_be_read(
-    client: TestClient, monkeypatch: MonkeyPatch
-) -> None:
+def test_status_answers_with_message_when_the_host_cannot_be_read(client: TestClient, monkeypatch: MonkeyPatch) -> None:
     refusing_snapshot(monkeypatch, "commander is unreachable")
 
     response = client.get("/v1.0/status")
@@ -192,7 +190,9 @@ def test_activating_a_generation_hands_the_number_to_the_host(client: TestClient
 
     # An older generation boots a different kernel, so activating it needs a reboot
     assert response.status_code == 202
-    assert outgoing.activated == [(SYSTEM_ONE, activation.Selection.GENERATION, activation.ActivationMode.SWITCH, True, 1)]
+    assert outgoing.activated == [
+        (SYSTEM_ONE, activation.Selection.GENERATION, activation.ActivationMode.SWITCH, True, 1)
+    ]
     assert response.json()["message"] == "Generation 1 is installed; reboot to boot into it."
 
 
@@ -286,7 +286,9 @@ def test_restarting_switches_the_running_generation_to_itself(client: TestClient
 
     body = client.post("/v1.0/restart").json()
 
-    assert outgoing.activated == [(SYSTEM_TWO, activation.Selection.STORE, activation.ActivationMode.SWITCH, False, None)]
+    assert outgoing.activated == [
+        (SYSTEM_TWO, activation.Selection.STORE, activation.ActivationMode.SWITCH, False, None)
+    ]
     assert body["message"] == "Restarting the BlueOS services."
 
 

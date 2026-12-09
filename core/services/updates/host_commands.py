@@ -107,9 +107,7 @@ async def run(command: str, timeout: float = COMMAND_TIMEOUT_SECONDS) -> Command
 
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as session:
-            async with session.post(
-                url, params={"command": command, "i_know_what_i_am_doing": "true"}
-            ) as response:
+            async with session.post(url, params={"command": command, "i_know_what_i_am_doing": "true"}) as response:
                 return _result(response.status, await response.json(content_type=None))
     except aiohttp.ClientError as error:
         raise HostError(f"commander is unreachable at {url}: {error}") from error

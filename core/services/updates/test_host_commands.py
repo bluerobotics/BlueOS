@@ -20,7 +20,7 @@ class FakeResponse:
         self.status = status
         self._body = body
 
-    async def json(self, *args: Any, **kwargs: Any) -> object:
+    async def json(self, *_args: Any, **_kwargs: Any) -> object:
         return self._body
 
     async def __aenter__(self) -> "FakeResponse":
@@ -147,7 +147,7 @@ def test_an_argument_cannot_escape_the_script_it_is_given_to() -> None:
 async def test_scripts_are_wrapped_before_they_reach_commander(monkeypatch: MonkeyPatch) -> None:
     recorded: list[str] = []
 
-    async def fake_run(command: str, timeout: float = 0) -> CommandResult:
+    async def fake_run(command: str, **_kwargs: Any) -> CommandResult:
         recorded.append(command)
         return CommandResult("", "", 0)
 
