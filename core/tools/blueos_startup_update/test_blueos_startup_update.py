@@ -27,7 +27,7 @@ exec(  # pylint: disable=exec-used
     compile(MODULE_PATH.read_text(encoding="utf-8"), str(MODULE_PATH), "exec"), blueos_startup_update.__dict__
 )
 
-from commonwealth.utils.general import CpuType
+from commonwealth.utils.general import CpuType, HostOs
 
 
 class Distribution(NamedTuple):
@@ -1140,3 +1140,71 @@ def test_network_manager_conf_keys_are_case_sensitive_for_the_migration() -> Non
 
     assert not changed
     assert commands == NM_READ_ONLY
+
+
+PATCHES_FOR_EVERY_HOST = [
+    "startup",
+    "userdata",
+    "nginx",
+    "dns",
+    "ssh",
+    "noIPV6",
+    "cgroups",
+    "dhcpcd_wait",
+]
+PATCHES_FOR_CPU = {
+    CpuType.PI3: ["revert_update_dwc2", "clean_config_pi3"],
+    CpuType.PI4: ["navigator", "dwc2", "i2c4"],
+    CpuType.PI5: ["navigator", "dwc2", "i2c4"],
+    CpuType.Other: [],
+}
+PATCHES_FOR_OS = {
+    HostOs.Bullseye: [],
+    HostOs.Bookworm: ["wpa", "networkmanager"],
+    HostOs.Trixie: ["networkmanager"],
+    HostOs.Other: [],
+}
+
+
+@pytest.mark.parametrize("host_os", PATCHES_FOR_OS)
+@pytest.mark.parametrize("host_cpu", PATCHES_FOR_CPU)
+def test_select_patches_by_host(host_cpu: CpuType, host_os: HostOs) -> None:
+    selected = [name for name, _ in blueos_startup_update.select_patches(host_cpu, host_os)]
+    common = list(PATCHES_FOR_EVERY_HOST)
+    if host_os != HostOs.Trixie:
+        common.insert(PATCHES_FOR_EVERY_HOST.index("noIPV6") + 1, "swap")
+    assert selected == common + PATCHES_FOR_CPU[host_cpu] + PATCHES_FOR_OS[host_os]
+
+
+def run_ipv6_patch(host_os: HostOs, files: Dict[str, str]) -> Tuple[bool, Dict[str, str]]:
+    def fake_load_file(path: str) -> str:
+        if path not in files:
+            raise blueos_startup_update.HostFileError(f"Failed to read {path}")
+        return files[path]
+
+    def fake_save_file(path: str, content: str, _backup_identifier: str) -> None:
+        files[path] = content
+
+    with patch.object(blueos_startup_update, "load_file", fake_load_file), patch.object(
+        blueos_startup_update, "save_file", fake_save_file
+    ), patch.object(blueos_startup_update, "get_host_os", lambda: host_os):
+        return blueos_startup_update.ensure_ipv6_disabled(), files
+
+
+def test_ipv6_is_disabled_through_sysctl_d_on_trixie() -> None:
+    needs_restart, files = run_ipv6_patch(HostOs.Trixie, {"/etc/sysctl.conf": ""})
+    assert needs_restart
+    assert files["/etc/sysctl.d/99-blueos.conf"].split() == [
+        "net.ipv6.conf.all.disable_ipv6=1",
+        "net.ipv6.conf.default.disable_ipv6=1",
+        "net.ipv6.conf.lo.disable_ipv6=1",
+    ]
+    assert files["/etc/sysctl.conf"] == ""
+    assert not run_ipv6_patch(HostOs.Trixie, files)[0], "the patch did not converge"
+
+
+def test_ipv6_sysctl_conf_stays_required_before_trixie() -> None:
+    with pytest.raises(blueos_startup_update.HostFileError):
+        run_ipv6_patch(HostOs.Bookworm, {})
+    needs_restart, files = run_ipv6_patch(HostOs.Bookworm, {"/etc/sysctl.conf": ""})
+    assert needs_restart and "/etc/sysctl.d/99-blueos.conf" not in files
