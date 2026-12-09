@@ -6,10 +6,12 @@ import re
 from typing import Any, Dict, Optional
 
 import activation
+import deployment
 import generations
 import release_manifest
 from api_models import (
     ActivationResponse,
+    DeploymentResponse,
     DownloadResponse,
     ErrorBody,
     GenerationsResponse,
@@ -161,6 +163,16 @@ updates_router = APIRouter(
         status.HTTP_500_INTERNAL_SERVER_ERROR: {"model": ErrorBody, "description": "The host could not be reached"}
     },
 )
+
+
+@updates_router.get(
+    "/deployment",
+    response_model=DeploymentResponse,
+    summary="Whether this vehicle updates by NixOS generation, by container image, or both.",
+)
+async def get_deployment() -> DeploymentResponse:
+    found = await deployment.detect()
+    return DeploymentResponse(generations=found.generations, images=found.images)
 
 
 @updates_router.get(

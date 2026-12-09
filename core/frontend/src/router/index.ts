@@ -59,6 +59,11 @@ const routes: Array<RouteConfig> = [
     component: defineAsyncComponent(() => import('../views/VersionChooser.vue')),
   },
   {
+    path: '/tools/system-updates',
+    name: 'System Updates',
+    component: defineAsyncComponent(() => import('../views/SystemUpdates.vue')),
+  },
+  {
     path: '/vehicle/video-manager',
     name: 'Video Manager',
     component: defineAsyncComponent(() => import('../views/VideoManagerView.vue')),
