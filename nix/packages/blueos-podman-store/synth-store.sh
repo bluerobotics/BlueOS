@@ -224,7 +224,7 @@ while read -r archive reference; do
       --argjson config_size "$(stat -c %s "$scratch/$config")" \
       --argjson manifest_size "$manifest_size" \
       --arg names "$names" '
-      {id: $id, digest: $digest, layer: $top, metadata: "{}",
+      {id: $id, created: "1970-01-01T00:00:00Z", digest: $digest, layer: $top, metadata: "{}",
        names: ($names | split(" ")),
        "big-data-names": [$config_key, $manifest_key, "manifest"],
        "big-data-sizes": {($config_key): $config_size, ($manifest_key): $manifest_size,
