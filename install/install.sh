@@ -328,6 +328,43 @@ echo "uninitialized" > /etc/machine-id
 echo "Restarting random-seeds."
 rm -rf /var/lib/systemd/random-seed /loader/random-seed
 
+echo "Configuring the host files that blueos_startup_update patches."
+# Keep in sync with ensure_ipv6_disabled(), update_swap_size() and fix_wpa_service().
+# A new image that ships them already patched does not restart on its first boot because of them.
+# NetworkManager.conf stays stock on purpose: NetworkManager must manage eth0 on the first boot to write the DHCP
+# name server into resolv.conf. The startup update then sets dns=none and reloads NetworkManager.
+# The swap size skips the free-space check of update_swap_size(): the image build has no real card to measure.
+# Raspberry Pi OS expands the root partition on the first boot, before dphys-swapfile creates the swap file. On a
+# card too small for 1024 MB the swap file is not created, where the patch would fall back to 512 MB.
+touch /etc/sysctl.conf
+for scope in all default lo
+do
+    key="net\.ipv6\.conf\.${scope}\.disable_ipv6"
+    sed -i -E "s/^\s*#\s*(${key})\s*=\s*1/\1=1/" /etc/sysctl.conf
+    grep -Eq "^\s*${key}\s*=\s*1" /etc/sysctl.conf || echo "net.ipv6.conf.${scope}.disable_ipv6=1" >> /etc/sysctl.conf
+done
+
+if [ -f /etc/dphys-swapfile ]
+then
+    swap_size=$(sed -nE 's/^CONF_SWAPSIZE=([0-9]+).*/\1/p' /etc/dphys-swapfile | head -n 1)
+    if [ -n "$swap_size" ] && [ "$swap_size" -lt 1024 ]
+    then
+        sed -i -E 's/^CONF_SWAPSIZE=[0-9]+/CONF_SWAPSIZE=1024/' /etc/dphys-swapfile
+    fi
+fi
+
+if grep -qi bookworm /etc/os-release
+then
+    wpa_service=/lib/systemd/system/wpa_supplicant.service
+    if [ -f "$wpa_service" ]
+    then
+        grep -q '^ExecStart=.*-i ' "$wpa_service" || sed -i '/^ExecStart=/ s|$| -i wlan0|' "$wpa_service"
+        grep -q '^ExecStart=.*-c ' "$wpa_service" ||
+            sed -i '/^ExecStart=/ s|$| -c /etc/wpa_supplicant/wpa_supplicant.conf|' "$wpa_service"
+    fi
+fi
+echo "Host files configured."
+
 echo "creating dns link"
 sudo ln --force /etc/resolv.conf /etc/resolv.conf.host
 
