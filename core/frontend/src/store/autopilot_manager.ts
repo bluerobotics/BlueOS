@@ -51,6 +51,10 @@ class AutopilotManagerStore extends VuexModule {
 
   default_serials: SerialEndpoint[] | null = null
 
+  get default_serial3_endpoint(): string {
+    return this.default_serials?.find(({ port }) => port === 'B')?.endpoint ?? ''
+  }
+
   // All vehicle types include the values ArduSub overloaded for legacy lights support, so we need to filter by it
   get lights1_servo_function(): number {
     const is_sub = this.firmware_vehicle_type === FirmwareVehicleType.ArduSub

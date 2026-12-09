@@ -96,6 +96,7 @@
 <script lang="ts">
 import Vue, { PropType } from 'vue'
 
+import { fetchAutopilotDefaultSerials } from '@/components/autopilot/AutopilotManagerUpdater'
 import autopilot from '@/store/autopilot_manager'
 import beacon from '@/store/beacon'
 import { AutopilotEndpoint, EndpointType, userFriendlyEndpointType } from '@/types/autopilot'
@@ -223,8 +224,9 @@ export default Vue.extend({
     showDialog(state: boolean) {
       this.$emit('change', state)
     },
-    updateIp() {
-      switch (this.edited_endpoint.connection_type) {
+    async updateIp() {
+      const { connection_type } = this.edited_endpoint
+      switch (connection_type) {
         case EndpointType.udpin:
         case EndpointType.tcpin:
           this.edited_endpoint.place = '0.0.0.0'
@@ -234,7 +236,10 @@ export default Vue.extend({
           this.edited_endpoint.place = this.user_ip_address
           break
         default:
-          this.edited_endpoint.place = '/dev/ttyAMA1' // Serial3
+          await fetchAutopilotDefaultSerials()
+          if (this.edited_endpoint.connection_type === connection_type) {
+            this.edited_endpoint.place = autopilot.default_serial3_endpoint
+          }
       }
     },
   },
