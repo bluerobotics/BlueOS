@@ -1,10 +1,16 @@
 import use_nixos_updates from '@/utils/updates_backend'
 import * as VersionChooserDocker from '@/utils/version_chooser'
-import * as VersionChooserNixos from '@/utils/version_chooser_nixos'
 
 /** Restarting the core means a different endpoint depending on the backend. */
-const version_chooser_api = use_nixos_updates ? VersionChooserNixos : VersionChooserDocker
+async function restartCore(): Promise<void> {
+  if (use_nixos_updates) {
+    // On request, so the generation-based client is a chunk a vehicle without a
+    // NixOS host never fetches.
+    const { restartCore: restart } = await import('@/utils/version_chooser_nixos')
+    return restart()
+  }
 
-const restartCore = version_chooser_api.restartCore
+  return VersionChooserDocker.restartCore()
+}
 
 export { restartCore }
