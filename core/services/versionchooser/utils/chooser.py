@@ -68,7 +68,7 @@ class VersionChooser:
         full_name = f"{image_name}:{tag}"
         image = await self.client.images.get(full_name)
         output = {
-            "repository": image_name,
+            "repository": image_name.removeprefix("docker.io/"),
             "tag": tag,
             "last_modified": image["Created"],
             "sha": image["Id"],
