@@ -428,7 +428,6 @@ import Alerter from './components/app/Alerter.vue'
 import BackendStatusChecker from './components/app/BackendStatusChecker.vue'
 import InternetTrayMenu from './components/app/InternetTrayMenu.vue'
 import NewVersionNotificatorDocker from './components/app/NewVersionNotificator.vue'
-import NewVersionNotificatorNixos from './components/app/NewVersionNotificatorNixos.vue'
 import OnBoardComputerRequiredTrayMenu from './components/app/OnBoardComputerRequiredTrayMenu.vue'
 import PiradeModeTrayMenu from './components/app/PirateModeTrayMenu.vue'
 import PowerMenu from './components/app/PowerMenu.vue'
@@ -457,6 +456,12 @@ import Disk from './widgets/Disk.vue'
 import Networking from './widgets/Networking.vue'
 
 const notifier = new Notifier(frontend_service)
+
+// On request, so the generation-based notificator is a chunk a vehicle without
+// a NixOS host never fetches.
+const NewVersionNotificatorNixos = defineAsyncComponent(
+  () => import('./components/app/NewVersionNotificatorNixos.vue'),
+)
 
 export default Vue.extend({
   name: 'App',

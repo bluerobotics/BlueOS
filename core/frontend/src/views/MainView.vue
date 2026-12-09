@@ -78,10 +78,9 @@
 
 <script lang="ts">
 import { t } from 'ttag'
-import Vue from 'vue'
+import Vue, { defineAsyncComponent } from 'vue'
 
 import SelfHealthTestDocker from '@/components/health/SelfHealthTest.vue'
-import SelfHealthTestNixos from '@/components/health/SelfHealthTestNixos.vue'
 import GenericViewer from '@/components/vehiclesetup/viewers/GenericViewer.vue'
 import VideoThumbnail from '@/components/video-manager/VideoThumbnail.vue'
 import { OneMoreTime } from '@/one-more-time'
@@ -117,10 +116,18 @@ interface AppItem {
   style?: Record<string, string>
 }
 
+// On request, so the generation-based health test is a chunk a vehicle without
+// a NixOS host never fetches. A static import would ship it everywhere.
+const SelfHealthTestNixos = defineAsyncComponent(
+  () => import('@/components/health/SelfHealthTestNixos.vue'),
+)
+
+const self_health_test = use_nixos_updates ? SelfHealthTestNixos : SelfHealthTestDocker
+
 export default Vue.extend({
   name: 'MainView',
   components: {
-    'blueos-self-health-test': use_nixos_updates ? SelfHealthTestNixos : SelfHealthTestDocker,
+    'blueos-self-health-test': self_health_test,
     GenericViewer,
   },
   data() {
