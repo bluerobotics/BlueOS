@@ -188,28 +188,16 @@ export default {
       return this.type_param?.value === 1 || this.type_param?.value === 7
     },
     pitch_max_param(): Parameter | undefined {
-      if (this.servo_reversed) {
-        return autopilot_data.parameters.find((p) => p.name === 'MNT1_PITCH_MAX')
-      }
-      return autopilot_data.parameters.find((p) => p.name === 'MNT1_PITCH_MIN')
+      return autopilot_data.parameter('MNT1_PITCH_MAX')
     },
     pitch_max_value(): number {
-      if (this.servo_reversed) {
-        return -(this.pitch_max_param?.value ?? 0)
-      }
       return this.pitch_max_param?.value ?? 0
     },
     pitch_min_value(): number {
-      if (this.servo_reversed) {
-        return -(this.pitch_min_param?.value ?? 0)
-      }
       return this.pitch_min_param?.value ?? 0
     },
     pitch_min_param(): Parameter | undefined {
-      if (this.servo_reversed) {
-        return autopilot_data.parameters.find((p) => p.name === 'MNT1_PITCH_MIN')
-      }
-      return autopilot_data.parameters.find((p) => p.name === 'MNT1_PITCH_MAX')
+      return autopilot_data.parameter('MNT1_PITCH_MIN')
     },
     servo_params(): Parameter[] {
       return autopilot_data.parameterRegex('SERVO[0-9]+_FUNCTION')
@@ -268,19 +256,16 @@ export default {
       if (!data) {
         return -1
       }
-      const max_angle = this.pitch_max_param?.value ?? 0
-      const min_angle = this.pitch_min_param?.value ?? 0
-      const angle_range = Math.abs(max_angle - min_angle)
+      const max_angle = this.pitch_max_value
+      const min_angle = this.pitch_min_value
+      const angle_range = max_angle - min_angle
       const max_pwm = this.pitch_servo_pwm_max_param?.value ?? 0
       const min_pwm = this.pitch_servo_pwm_min_param?.value ?? 0
       const pwm_range = max_pwm - min_pwm
       if (angle_range === 0 || pwm_range === 0) {
         return 0
       }
-      if (this.servo_reversed) {
-        return -min_angle - (this.mount_output_pwm - min_pwm) * angle_range / pwm_range
-      }
-      return max_angle - (this.mount_output_pwm - max_pwm) * angle_range / pwm_range
+      return min_angle + (this.mount_output_pwm - min_pwm) * angle_range / pwm_range
     },
 
   },
@@ -355,9 +340,10 @@ export default {
       )
     },
     update_svg(): void {
-      const new_angle = this.mount_output_angle
-      const max_angle = this.pitch_max_value
-      const min_angle = this.pitch_min_value
+      // The drawing turns down for a positive angle, so it needs the negated pitch
+      const new_angle = -this.mount_output_angle
+      const max_angle = -this.pitch_max_value
+      const min_angle = -this.pitch_min_value
       const center_x = 130
       const center_y = 119
       let drawing_angle = 0
