@@ -20,6 +20,7 @@ from exceptions import (
 )
 from firmware.FirmwareManagement import FirmwareManager
 from flight_controller_detector.Detector import Detector as BoardDetector
+from flight_controller_detector.linux.detector import LinuxFlightControllerDetector
 from flight_controller_detector.linux.linux_boards import LinuxFlightController
 from loguru import logger
 from mavlink_proxy.Endpoint import Endpoint, EndpointType
@@ -319,6 +320,11 @@ class AutoPilotManager(metaclass=Singleton):
         if isinstance(self._current_board, LinuxFlightController):
             return self._current_board.get_serials()
         return []
+
+    def get_default_serials(self) -> List[Serial]:
+        """The serial ports of the Linux board in this host, never the saved ones. The board does not need to run."""
+        board = LinuxFlightControllerDetector.detect_boards()
+        return board.get_serials() if board else []
 
     def get_serial_cmdline(self) -> str:
         return " ".join([f"-{entry.port} {entry.endpoint}" for entry in self.get_serials()])

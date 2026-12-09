@@ -101,6 +101,12 @@ def get_serials() -> Any:
     return autopilot.get_serials()
 
 
+@index_router_v1.get("/default_serials", response_model=List[Serial])
+@index_to_http_exception
+async def get_default_serials() -> Any:
+    return await asyncio.to_thread(autopilot.get_default_serials)
+
+
 @index_router_v1.get("/firmware_info", response_model=FirmwareInfo, summary="Get version and type of current firmware.")
 @index_to_http_exception
 async def get_firmware_info() -> Any:
