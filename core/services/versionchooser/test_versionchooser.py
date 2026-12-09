@@ -609,3 +609,100 @@ async def test_cleanup_uses_the_known_api_version(known: str, expected: str) -> 
         VersionChooser.cleanup()
 
     from_env.assert_called_once_with(version=expected)
+
+
+PODMAN_VERSION = {"Components": [{"Name": "Podman Engine"}]}
+DOCKER_VERSION = {"Components": [{"Name": "Engine"}]}
+
+
+async def test_set_bootstrap_version_disables_restart_of_the_replaced_bootstrap() -> None:
+    """podman starts a stopped container with the unless-stopped policy on boot, next to the new bootstrap"""
+    calls: list[str] = []
+    bootstrap = mock.AsyncMock()
+    bootstrap.id = "old-id"
+    bootstrap.kill.side_effect = lambda: calls.append("kill")
+    bootstrap.wait.side_effect = lambda: calls.append("wait")
+    client = mock.AsyncMock()
+    client.version.return_value = PODMAN_VERSION
+    client.containers.get.return_value = bootstrap
+    client.containers.create.return_value.start.side_effect = lambda: calls.append("start")
+    client._query_json.side_effect = lambda *_args, **_kwargs: calls.append("update")
+    chooser = VersionChooser(client)
+
+    with mock.patch.object(chooser, "is_valid_version", AsyncMock(return_value=(True, ""))):
+        response = await chooser.set_bootstrap_version("master")
+
+    assert response.status_code == 200
+    client._query_json.assert_awaited_once_with(
+        "containers/old-id/update", method="POST", data={"RestartPolicy": {"Name": "no"}}
+    )
+    assert calls == ["kill", "wait", "start", "update"]
+
+
+async def test_set_bootstrap_version_keeps_the_restart_policy_of_the_replaced_bootstrap_on_docker() -> None:
+    """docker keeps a killed container with the unless-stopped policy stopped on boot"""
+    client = mock.AsyncMock()
+    client.version.return_value = DOCKER_VERSION
+    chooser = VersionChooser(client)
+
+    with mock.patch.object(chooser, "is_valid_version", AsyncMock(return_value=(True, ""))):
+        response = await chooser.set_bootstrap_version("master")
+
+    assert response.status_code == 200
+    client.containers.create.return_value.start.assert_awaited_once()
+    client._query_json.assert_not_awaited()
+
+
+async def test_set_bootstrap_version_skips_the_restart_policy_update_without_a_replaced_bootstrap() -> None:
+    client = mock.AsyncMock()
+    client.version.return_value = PODMAN_VERSION
+    client.containers.get.side_effect = RuntimeError("no such container")
+    chooser = VersionChooser(client)
+
+    with mock.patch.object(chooser, "is_valid_version", AsyncMock(return_value=(True, ""))):
+        response = await chooser.set_bootstrap_version("master")
+
+    assert response.status_code == 200
+    client.containers.create.return_value.start.assert_awaited_once()
+    client.version.assert_not_awaited()
+    client._query_json.assert_not_awaited()
+
+
+async def test_set_bootstrap_version_starts_the_new_bootstrap_when_the_restart_policy_update_fails() -> None:
+    client = mock.AsyncMock()
+    client.version.return_value = PODMAN_VERSION
+    client._query_json.side_effect = RuntimeError("update refused")
+    chooser = VersionChooser(client)
+
+    with mock.patch.object(chooser, "is_valid_version", AsyncMock(return_value=(True, ""))):
+        response = await chooser.set_bootstrap_version("master")
+
+    assert response.status_code == 200
+    client._query_json.assert_awaited_once()
+    client.containers.create.assert_awaited_once()
+    client.containers.create.return_value.start.assert_awaited_once()
+
+
+async def test_set_bootstrap_version_starts_the_new_bootstrap_when_the_engine_detection_fails() -> None:
+    client = mock.AsyncMock()
+    client.version.side_effect = RuntimeError("engine unreachable")
+    chooser = VersionChooser(client)
+
+    with mock.patch.object(chooser, "is_valid_version", AsyncMock(return_value=(True, ""))):
+        response = await chooser.set_bootstrap_version("master")
+
+    assert response.status_code == 200
+    client._query_json.assert_not_awaited()
+
+
+async def test_set_bootstrap_version_keeps_the_restart_policy_of_the_replaced_bootstrap_when_the_start_fails() -> None:
+    client = mock.AsyncMock()
+    client.version.return_value = PODMAN_VERSION
+    client.containers.create.return_value.start.side_effect = RuntimeError("start refused")
+    chooser = VersionChooser(client)
+
+    with mock.patch.object(chooser, "is_valid_version", AsyncMock(return_value=(True, ""))):
+        with pytest.raises(RuntimeError):
+            await chooser.set_bootstrap_version("master")
+
+    client._query_json.assert_not_awaited()
