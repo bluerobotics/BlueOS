@@ -30,6 +30,7 @@ curl -fsSL -o /tmp/$DTS_NAME $DTS_PATH/$DTS_NAME.dts
 dtc -@ -Hepapr -I dts -O dtb -o "$BOOT_PATH/overlays/$DTS_NAME.dtbo" /tmp/$DTS_NAME
 
 # Remove any configuration related to i2c and spi/spi1 and do the necessary changes for navigator
+# core/tools/blueos_startup_update/test_first_boot.py cuts this script at this line: keep the line when you edit.
 echo "- Enable I2C, SPI and UART."
 for STRING in \
     "enable_uart=" \
@@ -83,6 +84,7 @@ for STRING in \
 done
 
 # Check for valid modules file to load kernel modules
+# core/tools/blueos_startup_update/test_first_boot.py cuts this script at this line: keep the line when you edit.
 if [ -f "/etc/modules" ]; then
     MODULES_FILE="/etc/modules"
 else
@@ -98,6 +100,7 @@ for STRING in "bcm2835-v4l2" "i2c-bcm2835" "i2c-dev"; do
 done
 
 # Remove any console serial configuration
+# core/tools/blueos_startup_update/test_first_boot.py cuts this script at this line: keep the line when you edit.
 echo "- Configure serial."
 sudo sed -e 's/console=serial[0-9],[0-9]*\ //' -i $CMDLINE_FILE
 
