@@ -87,9 +87,9 @@ blueos.lib.mkGuestImage {
 }
 ```
 
-The image seeds `/root/.config/blueos/bootstrap/startup.json` on the first boot only, so it never undoes the version the vehicle is on. It also pulls the core image and tags it `:factory` at boot, because that tag has to exist locally for a factory reset to have something to fall back to.
+The image seeds `/root/.config/blueos/bootstrap/startup.json` on the first boot, and from then on follows the generation: a generation change ships a different squashfs with a different BlueOS image, so the tag the bootstrap starts is moved with it. Between generations the version chooser still owns that tag. The core image is tagged `:factory` at boot only when the card carries archives; a store already names it `:factory` in the record.
 
-That work is a single unit, `blueos-bootstrap`, mirroring what `install/install.sh` does in sequence: load or pull what is missing, tag `:factory`, `podman create` the bootstrap container if it does not already exist, then `podman start` it. It retries indefinitely, so a board that powers up without a network or with a wrong clock (a Pi has no battery-backed RTC, and Docker Hub's certificates validate by date) simply keeps trying until it succeeds. `install/configs/blueos.service` on Raspbian is the equivalent of the last step alone.
+That work is a single unit, `blueos-bootstrap`, mirroring what `install/install.sh` does in sequence: load or pull what is missing, tag `:factory`, `podman create` the bootstrap container if it does not already exist, then `podman start` it. Unlike the bootstrap container itself it does not retry: a board that powers up without a network fails the unit rather than looping until the registry answers, which is the gap to close before relying on it for a card that pulls.
 
 The runtime is Podman, serving the Docker API on `/run/docker.sock`, which is the only interface the bootstrap and the version chooser use. `virtualisation.podman.dockerCompat` supplies a `docker` command, so nothing in BlueOS had to change.
 
@@ -120,9 +120,9 @@ That is the point of the runtime choice. Podman treats an additional store as re
 Two consequences worth knowing:
 
 - **A shipped image is deleted by untagging, not by reclaiming space.** The layers stay in the read-only store, so deleting one and letting the next boot re-tag it costs nothing. That is the deliberate trade for the offline guarantee.
-- **`podman image prune` is safe.** A nameless read-only image counts as dangling, so prune reports it, but it cannot remove it: the store is read-only and Podman only deletes from writable stores. Confirmed, because `chooser.py` runs `prune` on every startup.
+- **`podman image prune` is safe.** The store is read-only, and Podman only deletes from writable stores, so prune cannot remove a shipped image. Confirmed, because `chooser.py` runs `prune` on every startup.
 
-The store's images are shipped **without names**. A tag created at boot is written to the writable store, so a name shipped in the read-only store would be listed a second time next to it, and BlueOS would offer every version twice. `store.sqfs.tags` records the tag each shipped image should get, and the boot script applies it by id.
+The store's images carry their names **in their records**, so nothing has to be tagged at boot. `podman tag` would instead copy the record into the writable store, and that copy resolves its layers only through that store, which has none of them: the image lists but cannot run. `store.sqfs.tags` is kept as a build-time check that every archive produced a record.
 
 Names are fully qualified on purpose. Podman qualifies an unqualified name with `localhost/`, so tagging `bluerobotics/blueos-core` would create `localhost/bluerobotics/blueos-core` alongside the `docker.io/...` repository the archive carries, and BlueOS lists versions by repository.
 
