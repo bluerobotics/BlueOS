@@ -126,7 +126,7 @@ class HotspotManager:
     def desired_channel_frequency(self) -> int:
         return self.base_interface_channel_frequency()
 
-    def _create_virtual_interface(self) -> None:
+    def _delete_virtual_interface(self) -> None:
         logger.debug("Deleting virtual access point interface (if exists).")
         wireless_interfaces = self.iw.get_interfaces_dict()
         if self._ap_interface_name in wireless_interfaces:
@@ -136,6 +136,9 @@ class HotspotManager:
             lambda self: self._ap_interface_name not in self.iw.get_interfaces_dict(),
             "Could not delete virtual interface. Timeout exceeded.",
         )
+
+    def _create_virtual_interface(self) -> None:
+        self._delete_virtual_interface()
 
         logger.debug("Creating virtual access point interface.")
         # pylint: disable=consider-using-with
@@ -198,10 +201,13 @@ class HotspotManager:
             self._subprocess.kill()
             if not self._dhcp_server:
                 logger.warning("Cannot stop DHCP server for hotspot, as was already not running.")
-                return
-            self._dhcp_server.stop()
+            else:
+                self._dhcp_server.stop()
         else:
             logger.info("Tried to stop hostpot, but it was already not running.")
+        # kill() is a SIGKILL, so hostapd never removes the beacon, and uap0 is created by iw, not by hostapd.
+        # The AP keeps beaconing until uap0 is deleted, also when hostapd had already exited on its own.
+        self._delete_virtual_interface()
 
     async def restart(self) -> None:
         self.stop()
