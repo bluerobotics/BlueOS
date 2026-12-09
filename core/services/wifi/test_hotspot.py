@@ -1,7 +1,7 @@
 import sys
 from ipaddress import IPv4Address
 from pathlib import Path
-from typing import Any, List
+from typing import Any, Dict, List
 from unittest.mock import AsyncMock, MagicMock, patch
 
 _WIFI_DIR = str(Path(__file__).resolve().parent)
@@ -46,7 +46,22 @@ def _bare_hotspot() -> HotspotManager:
     hotspot._subprocess = None
     hotspot._dhcp_server = None
     hotspot._ipv4_gateway = IPv4Address("192.168.42.1")
+    hotspot.iw = MagicMock()
+    hotspot.iw.get_interfaces_dict.return_value = {}
+    hotspot.ipr = MagicMock()
     return hotspot
+
+
+def _with_uap0(hotspot: HotspotManager, events: List[str]) -> None:
+    interfaces: Dict[str, List[Any]] = {"uap0": [], "wlan0": []}
+    hotspot.iw.get_interfaces_dict.side_effect = lambda: dict(interfaces)
+    hotspot.ipr.link_lookup.return_value = [7]
+
+    def del_interface(index: int) -> None:
+        events.append(f"del {index}")
+        interfaces.pop("uap0")
+
+    hotspot.iw.del_interface.side_effect = del_interface
 
 
 def _alive_process() -> MagicMock:
@@ -81,6 +96,34 @@ def test_stop_kills_hostapd_even_if_uap0_is_down() -> None:
         hotspot.stop()
     process.kill.assert_called_once()
     hotspot._dhcp_server.stop.assert_called_once()
+
+
+@pytest.mark.parametrize("has_dhcp_server", [True, False])
+def test_stop_deletes_uap0_after_killing_hostapd(has_dhcp_server: bool) -> None:
+    hotspot = _bare_hotspot()
+    events: List[str] = []
+    _with_uap0(hotspot, events)
+    process = _alive_process()
+    process.kill.side_effect = lambda: events.append("kill")
+    hotspot._subprocess = process
+    if has_dhcp_server:
+        hotspot._dhcp_server = MagicMock()
+    with patch("wifi_handlers.wpa_supplicant.Hotspot.time.sleep"):
+        hotspot.stop()
+    assert events == ["kill", "del 7"]
+
+
+@pytest.mark.parametrize("hostapd_state", ["never started", "exited"])
+def test_stop_deletes_leftover_uap0_when_hostapd_is_gone(hostapd_state: str) -> None:
+    hotspot = _bare_hotspot()
+    events: List[str] = []
+    _with_uap0(hotspot, events)
+    if hostapd_state == "exited":
+        hotspot._subprocess = MagicMock()
+        hotspot._subprocess.poll.return_value = 0
+    with patch("wifi_handlers.wpa_supplicant.Hotspot.time.sleep"):
+        hotspot.stop()
+    assert events == ["del 7"]
 
 
 @pytest.mark.asyncio
