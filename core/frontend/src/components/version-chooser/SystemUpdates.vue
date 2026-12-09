@@ -174,6 +174,7 @@
       </v-card>
 
       <v-card
+        v-if="settings.is_pirate_mode || releases.length > 0"
         max-width="900"
         class="mx-auto my-12 pa-4"
       >
@@ -213,7 +214,7 @@
           class="text-caption text--secondary"
         >
           <!-- eslint-disable-next-line max-len -->
-          {{ t`This vehicle was built without a release manifest, so there is nothing to download. Versions can still be deployed with nixos-rebuild or deploy-rs, which are protected by the same rollback.` }}
+          {{ t`This vehicle was built without a release manifest, so there is nothing to download. Versions can still be deployed with nixos-rebuild, which are protected by the same rollback.` }}
         </p>
       </v-card>
 
@@ -301,7 +302,7 @@ const ACTIVATION_TIMEOUT_MS = 5 * 60 * 1000
 const POLL_INTERVAL_MS = 1000
 
 export default Vue.extend({
-  name: 'VersionChooserNixos',
+  name: 'SystemUpdates',
   components: {
     GenerationCard,
     ReleaseCard,
