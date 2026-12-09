@@ -240,7 +240,7 @@ export default {
       && this.pitch_servo_pwm_max_param && this.pitch_servo_pwm_min_param) {
         const pwm_range = this.pitch_servo_pwm_max_param.value - this.pitch_servo_pwm_min_param.value
         const angle_range = this.pitch_max_param.value - this.pitch_min_param.value
-        return pwm_range / angle_range
+        return Math.abs(pwm_range / angle_range)
       }
       return 0
     },
