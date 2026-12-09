@@ -1,9 +1,12 @@
 import errno
+import os
 import re
+import stat
 from contextlib import contextmanager
 from typing import Iterator, Optional
 
 import serial
+from loguru import logger
 from serial.tools.list_ports_linux import SysFS
 
 GENERIC_SERIAL_PLATFORM = "GenericSerial"
@@ -51,6 +54,8 @@ PROBE_RESPONSE_TIMEOUT_SECONDS = 0.2
 # EBUSY from opening a port another process holds exclusively, EAGAIN/EWOULDBLOCK from the exclusive flock
 PORT_BUSY_ERRNOS = {errno.EBUSY, errno.EAGAIN, errno.EWOULDBLOCK}
 
+PROC_PATH = "/proc"
+
 
 class SerialPortBusy(Exception):
     """The port is held by another process, like the MAVLink router, so whether it has a board is unknown."""
@@ -65,9 +70,57 @@ def is_port_busy_error(error: BaseException) -> bool:
     return isinstance(error, OSError) and error.errno in PORT_BUSY_ERRNOS
 
 
+def _has_device_open(process_path: str, device: int) -> bool:
+    try:
+        fds = os.listdir(f"{process_path}/fd")
+    except OSError:
+        # The process exited or can't be inspected
+        return False
+    for fd in fds:
+        fd_path = f"{process_path}/fd/{fd}"
+        try:
+            # Only device nodes can be the port, skipping other files saves a stat for each of them
+            if not os.readlink(fd_path).startswith("/dev/"):
+                continue
+            fd_stat = os.stat(fd_path)
+        except OSError:
+            continue
+        if stat.S_ISCHR(fd_stat.st_mode) and fd_stat.st_rdev == device:
+            return True
+    return False
+
+
+def port_holder_pid(path: str) -> Optional[int]:
+    """Pid of another process with the port open, None if there is none or it can't be told.
+
+    pyserial's exclusive flock is advisory and taken after the open, which can already reset the device through DTR,
+    so a process that doesn't flock the port would share it with the probe. Ports are matched by device number, the
+    holder may have opened it through another path, like /dev/serial/by-id or another mount namespace's /dev.
+    """
+    try:
+        port_stat = os.stat(path)
+        if not stat.S_ISCHR(port_stat.st_mode):
+            return None
+        own_pid = os.getpid()
+        for entry in os.listdir(PROC_PATH):
+            if (
+                entry.isdigit()
+                and int(entry) != own_pid
+                and _has_device_open(f"{PROC_PATH}/{entry}", port_stat.st_rdev)
+            ):
+                return int(entry)
+    except Exception as error:
+        logger.debug(f"Could not check which processes have {path} open: {error}")
+    return None
+
+
 @contextmanager
 def open_probe_port(path: str) -> Iterator[serial.Serial]:
     """Open the port exclusively for a probe, raising SerialPortBusy if another process holds it."""
+    holder = port_holder_pid(path)
+    if holder is not None:
+        logger.debug(f"{path} is open by process {holder}")
+        raise SerialPortBusy(path)
     try:
         with serial.Serial(
             path, PROBE_BAUDRATE, timeout=PROBE_RESPONSE_TIMEOUT_SECONDS, write_timeout=0, exclusive=True

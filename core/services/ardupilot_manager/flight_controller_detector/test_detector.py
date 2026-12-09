@@ -1,18 +1,23 @@
 import asyncio
 import errno
+import os
+import shutil
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from typing import List, Optional
 
 import flight_controller_detector.Detector as detector_module
 import pytest
 import serial
-from conftest import FakePort, FakeProbes
+from conftest import FakePort, FakeProbes, open_by_process
+from flight_controller_detector import mavlink_board_id, serial_identification
 from flight_controller_detector.Detector import Detector
 from flight_controller_detector.serial_identification import (
     SerialPortBusy,
     is_bootloader_product,
     is_plausible_autopilot,
+    port_holder_pid,
     serial_platform_name,
 )
 from typedefs import FlightController, FlightControllerFlags, Platform, PlatformType
@@ -20,6 +25,8 @@ from typedefs import FlightController, FlightControllerFlags, Platform, Platform
 pytestmark = pytest.mark.asyncio
 
 REAL_ASK_BOOTLOADER = Detector._ask_bootloader_for_board_id_sync
+# Stands in for the port's tty, the holder scan matches the character device an open fd points to
+CHARACTER_DEVICE = "/dev/null"
 
 
 async def detect(*known_boards: FlightController) -> List[FlightController]:
@@ -303,7 +310,54 @@ async def test_ports_without_board_are_not_probed_again(probes: FakeProbes) -> N
 
     Detector.invalidate_caches()
     assert not await redetect()
-    assert probes.probed == ["/dev/ttyACM0"] * 3
+    assert probes.probed == ["/dev/ttyACM0"] * 2
+
+
+async def test_invalidate_caches_probes_again_ports_that_had_a_board(probes: FakeProbes) -> None:
+    probes.ports = [
+        FakePort("/dev/ttyACM0", product="CubeOrange"),
+        FakePort(
+            "/dev/ttyACM1",
+            product="STM32 VCP",
+            vid=0x0483,
+            serial_number="5678",
+            usb_device_path="/sys/devices/usb1/1-2",
+        ),
+    ]
+    probes.mavlink = {"/dev/ttyACM0": 140}
+    assert len(await redetect()) == 1
+
+    # The board reboots behind a USB-serial adapter, it stays on USB and takes longer than NEW_PORT_SECONDS to answer
+    probes.mavlink = {}
+    Detector.invalidate_caches()
+    assert not await redetect()
+    age_ports()
+    assert not await redetect()
+    assert {device for device, _identity in Detector._no_board_cache} == {"/dev/ttyACM0", "/dev/ttyACM1"}
+    probes.probed.clear()
+
+    probes.mavlink = {"/dev/ttyACM0": 140}
+    Detector.invalidate_caches()
+    assert len(await redetect()) == 1
+    assert probes.probed == ["/dev/ttyACM0"]
+    assert {device for device, _identity in Detector._no_board_cache} == {"/dev/ttyACM1"}
+
+
+async def test_invalidate_caches_probes_again_ports_with_the_serial_number_of_a_board(probes: FakeProbes) -> None:
+    probes.ports = [FakePort("/dev/ttyACM0", product="CubeOrange-BL")]
+    probes.bootloader = {"/dev/ttyACM0": 140}
+    assert len(await redetect()) == 1
+
+    # Its firmware, on the same MCU serial number, boots too slowly to answer before NEW_PORT_SECONDS
+    probes.ports = [FakePort("/dev/ttyACM0", product="CubeOrange")]
+    assert not await redetect()
+    age_ports()
+    assert not await redetect()
+    assert Detector._no_board_cache
+
+    probes.mavlink = {"/dev/ttyACM0": 140}
+    Detector.invalidate_caches()
+    assert len(await redetect()) == 1
 
 
 async def test_new_ports_are_probed_until_their_board_boots(probes: FakeProbes) -> None:
@@ -324,9 +378,6 @@ async def test_invalidate_detection_keeps_ports_without_board(probes: FakeProbes
     Detector.invalidate_detection()
     assert not await Detector.detect_serial_flight_controllers(())
     assert probes.probed == ["/dev/ttyACM0"] * 2
-
-    Detector.invalidate_caches()
-    assert len(await Detector.detect_serial_flight_controllers(())) == 1
 
 
 async def test_ports_without_board_are_probed_again_once_replugged(probes: FakeProbes) -> None:
@@ -530,6 +581,52 @@ async def test_busy_port_is_probed_again_once_free(probes: FakeProbes) -> None:
     probes.busy = set()
     assert len(await redetect()) == 1
     assert probes.probed == ["/dev/ttyACM0"] * 3
+
+
+@pytest.mark.parametrize("product", ["CubeOrange", "CubeOrange-BL"])
+async def test_port_open_by_another_process_is_busy(
+    probes: FakeProbes, monkeypatch: pytest.MonkeyPatch, proc: Path, product: str
+) -> None:
+    opened: List[str] = []
+
+    def unanswered_serial(path: str, *_args: object, **_kwargs: object) -> None:
+        opened.append(path)
+        raise serial.SerialException(errno.EIO, "no board")
+
+    monkeypatch.setattr(detector_module, "get_board_id", mavlink_board_id.get_board_id)
+    monkeypatch.setattr(Detector, "_ask_bootloader_for_board_id_sync", REAL_ASK_BOOTLOADER)
+    monkeypatch.setattr(serial, "Serial", unanswered_serial)
+    probes.ports = [FakePort(CHARACTER_DEVICE, product=product)]
+    open_by_process(proc, 4242, "/dev/zero", CHARACTER_DEVICE)
+
+    boards = await redetect()
+    age_ports()
+    assert await redetect() == boards
+    assert [FlightControllerFlags.is_bootloader in board.flags for board in boards] == (
+        [True] if product.endswith("-BL") else []
+    )
+    assert not opened, "a port another process has open must not be opened"
+    assert not Detector._no_board_cache
+
+    shutil.rmtree(proc / "4242")
+    assert not await redetect()
+    assert opened
+    assert Detector._no_board_cache
+
+
+def test_port_holder_skips_own_exited_and_unrelated_processes(proc: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    open_by_process(proc, os.getpid(), CHARACTER_DEVICE)
+    (proc / "4242").mkdir()
+    open_by_process(proc, 4343, "socket:[1234]", "/dev/zero", "/dev/gone", "/tmp")
+    (proc / "self").symlink_to(proc / str(os.getpid()))
+    assert port_holder_pid(CHARACTER_DEVICE) is None
+
+    open_by_process(proc, 4444, CHARACTER_DEVICE)
+    assert port_holder_pid(CHARACTER_DEVICE) == 4444
+    assert port_holder_pid("/dev/gone") is None
+
+    monkeypatch.setattr(serial_identification, "PROC_PATH", str(proc / "missing"))
+    assert port_holder_pid(CHARACTER_DEVICE) is None
 
 
 @pytest.mark.parametrize(

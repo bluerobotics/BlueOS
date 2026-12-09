@@ -169,8 +169,8 @@ class Detector:
             if known_board is not None:
                 return known_board
 
-        # Cleared when the device leaves or invalidate_caches() runs (installs): opening a port can reset the device and
-        # an unresponsive bootloader takes seconds to give up
+        # Cleared when the device leaves or, for ports that had a board, when invalidate_caches() runs (installs):
+        # opening a port can reset the device and an unresponsive bootloader takes seconds to give up
         port_key = (port.device, Detector._usb_identity(port))
         if port_key in Detector._no_board_cache or port_key in Detector._detected_boards:
             return Detector._detected_boards.get(port_key)
@@ -290,10 +290,22 @@ class Detector:
         cls._probe_serial_flight_controllers.invalidate()  # type: ignore[attr-defined]
 
     @classmethod
+    def _had_board(cls, port_key: Tuple[str, UsbIdentity]) -> bool:
+        device, identity = port_key
+        serial_number = identity[2]
+        return (
+            port_key in cls._detected_boards
+            or cls._port_identities.get(device) == identity
+            or (serial_number is not None and serial_number in cls._board_ids_by_serial)
+        )
+
+    @classmethod
     def invalidate_caches(cls) -> None:
         cls.invalidate_detection()
         cls._bootloader_cache.clear()
-        cls._no_board_cache.clear()
+        # Unrelated devices stay skipped. A board behind a USB-serial adapter reboots without leaving USB and can take
+        # longer than NEW_PORT_SECONDS to answer, so ports that had a board are probed again
+        cls._no_board_cache -= {port_key for port_key in cls._no_board_cache if cls._had_board(port_key)}
         cls._detected_boards.clear()
         cls._first_seen.clear()
 

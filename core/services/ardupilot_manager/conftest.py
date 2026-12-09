@@ -1,9 +1,11 @@
 import asyncio
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Set
 
 import flight_controller_detector.Detector as detector_module
 import pytest
+from flight_controller_detector import serial_identification
 from flight_controller_detector.Detector import Detector
 from flight_controller_detector.serial_identification import SerialPortBusy
 
@@ -51,13 +53,33 @@ class FakeProbes:
         return self.bootloader.get(device)
 
 
+@pytest.fixture(name="proc", autouse=True)
+def fixture_proc(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Empty /proc for the port holder scan, so tests don't depend on the ports the host running them has open."""
+    proc = tmp_path / "proc"
+    proc.mkdir()
+    monkeypatch.setattr(serial_identification, "PROC_PATH", str(proc))
+    return proc
+
+
+def open_by_process(proc: Path, pid: int, *targets: str) -> None:
+    fd_dir = proc / str(pid) / "fd"
+    fd_dir.mkdir(parents=True)
+    for fd, target in enumerate(targets):
+        (fd_dir / str(fd)).symlink_to(target)
+
+
 @pytest.fixture(name="probes")
 def fixture_probes(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeProbes]:
-    Detector.invalidate_caches()
+    Detector.invalidate_detection()
+    monkeypatch.setattr(Detector, "_bootloader_cache", {})
+    monkeypatch.setattr(Detector, "_no_board_cache", set())
+    monkeypatch.setattr(Detector, "_detected_boards", {})
+    monkeypatch.setattr(Detector, "_first_seen", {})
     monkeypatch.setattr(Detector, "_port_identities", {})
     monkeypatch.setattr(Detector, "_board_ids_by_serial", {})
     monkeypatch.setattr(Detector, "_last_serial_boards", [])
     # A lock that ever waited is bound to the event loop of that test
     monkeypatch.setattr(Detector, "_probing_lock", asyncio.Lock())
     yield FakeProbes(monkeypatch)
-    Detector.invalidate_caches()
+    Detector.invalidate_detection()
