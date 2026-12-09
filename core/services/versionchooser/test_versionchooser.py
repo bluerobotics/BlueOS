@@ -522,3 +522,22 @@ async def test_fetch_remote_tags_sha_dns_error() -> None:
     assert fetch_sha.await_count == 1
     assert {tag.tag for tag in tags} == {"master", "latest"}
     assert all(tag.sha is None for tag in tags)
+
+
+async def test_set_local_versions_strips_docker_io_prefix() -> None:
+    """Podman lists local images as docker.io/bluerobotics/blueos-core:tag, Docker without the registry"""
+    client_mock = mock.AsyncMock()
+    client_mock.images.list.return_value = [{**image_list[0], "RepoTags": ["docker.io/bluerobotics/blueos-core:test1"]}]
+    output: dict[str, Any] = {"local": [], "error": None}
+
+    await VersionChooser(client_mock).set_local_versions(output)
+
+    assert [(image["repository"], image["tag"]) for image in output["local"]] == [("bluerobotics/blueos-core", "test1")]
+
+
+async def test_get_bootstrap_version_strips_docker_io_prefix() -> None:
+    """Podman reports the bootstrap image as docker.io/bluerobotics/blueos-bootstrap:tag, Docker without the registry"""
+    client_mock = mock.AsyncMock()
+    client_mock.containers.get.return_value = {"Config": {"Image": "docker.io/bluerobotics/blueos-bootstrap:1.4.0"}}
+
+    assert await VersionChooser(client_mock).get_bootstrap_version() == "bluerobotics/blueos-bootstrap:1.4.0"

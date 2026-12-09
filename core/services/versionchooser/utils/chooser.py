@@ -206,7 +206,7 @@ class VersionChooser:
         """
         try:
             bootstrap = await self.client.containers.get(self.bootstrap_name)  # type: ignore
-            return str(bootstrap["Config"]["Image"])
+            return str(bootstrap["Config"]["Image"]).removeprefix("docker.io/")
         except Exception as e:
             logger.critical(f"unable to read bootstrap version: {e}")
             return "Unknown"
@@ -410,7 +410,7 @@ class VersionChooser:
             if not any("/blueos-core:" in tag for tag in image["RepoTags"]):
                 continue
             for image_tag in image["RepoTags"]:
-                image_repository, tag = image_tag.split(":")
+                image_repository, tag = image_tag.removeprefix("docker.io/").split(":")
                 assert isinstance(output["local"], list)
                 output["local"].append(
                     {
