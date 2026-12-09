@@ -24,9 +24,7 @@ class Recorder:
         self.result = result or CommandResult("", "", 0)
         self.fail_on = fail_on
 
-    async def script(
-        self, body: str, *arguments: str, root: bool = False, timeout: float = 0
-    ) -> CommandResult:
+    async def script(self, body: str, *arguments: str, root: bool = False, timeout: float = 0) -> CommandResult:
         self.commands.append((body, root))
         return self.result if self.fail_on in body else CommandResult("", "", 0)
 
