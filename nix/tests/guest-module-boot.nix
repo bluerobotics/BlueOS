@@ -28,6 +28,9 @@ pkgs.testers.runNixOSTest {
         # The test framework sets this at the same priority host.nix uses for
         # the empty hostname BlueOS expects.
         networking.hostName = lib.mkForce "";
+        # The test framework forces this to "test" and so does version.nix;
+        # a higher priority is what settles the two.
+        system.nixos.label = lib.mkOverride 10 "guest-test";
         boot.loader.grub.enable = lib.mkForce false;
         boot.loader.generic-extlinux-compatible.enable = lib.mkForce false;
         sdImage.compressImage = false;
@@ -78,6 +81,14 @@ pkgs.testers.runNixOSTest {
     probe("store-unit", "systemctl show blueos-podman-store.service -p ActiveState -p Result")
     probe("bootstrap-unit", "systemctl show blueos-bootstrap.service -p ActiveState -p Result")
     probe("startup-tag", "jq -r .core.tag /root/.config/blueos/bootstrap/startup.json")
+    probe("startup-environment", "jq -c .core.environment /root/.config/blueos/bootstrap/startup.json")
+    probe("release-json", "cat /etc/blueos/release.json")
+    probe("applied-generation", "cat /var/lib/blueos/updates/applied-generation")
+    probe("generation-marker-matches", "test \"$(readlink -f /run/current-system)\" = \"$(cat /var/lib/blueos/updates/applied-generation)\"")
+    probe("boot-health-unit", "systemctl show blueos-boot-health.service -p ActiveState -p Result")
+    probe("rollback-timer", "systemctl show blueos-rollback.timer -p ActiveState")
+    probe("bootcount", "ls -la /boot/firmware/bootcount 2>&1; cat /boot/firmware/bootcount 2>/dev/null | od -An -c | head -1")
+    probe("good-conf", "ls -la /boot/extlinux/good.conf 2>&1; head -2 /boot/extlinux/good.conf 2>/dev/null")
     probe("ordering", "systemctl show podman.service -p After | tr ' ' '\n' | grep -c blueos-podman-store")
   '';
 }
