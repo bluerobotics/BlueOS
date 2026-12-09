@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass
 from enum import Enum
 from functools import cache
 from pathlib import Path
-from typing import Any, AsyncGenerator
+from typing import Any, AsyncGenerator, Dict, Protocol
 
 import psutil
 from commonwealth.utils.commands import HostFileError, load_file
@@ -24,6 +24,17 @@ class CpuType(str, Enum):
 class HostOs(str, Enum):
     Bookworm = "Debian(Raspberry Pi OS?) 12 (Bookworm)"
     Bullseye = "Debian(Raspberry Pi OS?) 11 (Bullseye)"
+    Other = "Other"
+
+
+class VersionClient(Protocol):
+    async def version(self) -> Dict[str, Any]:
+        ...
+
+
+class ContainerEngine(str, Enum):
+    Docker = "Docker"
+    Podman = "Podman"
     Other = "Other"
 
 
@@ -56,6 +67,30 @@ def get_host_os() -> HostOs:
     if "bullseye" in os_release.lower():
         return HostOs.Bullseye
     return HostOs.Other
+
+
+_container_engine: dict[str, ContainerEngine] = {}
+
+
+async def get_container_engine(client: VersionClient) -> ContainerEngine:
+    """Detect the engine behind an aiodocker client from the `Components` of `GET /version`.
+
+    The engine does not change while BlueOS runs, so the first answer is kept and later calls do not ask again.
+    Errors of the request are not caught and not kept. An engine without `Components` (Docker before API 1.35)
+    is `Other`.
+    """
+    if "engine" in _container_engine:
+        return _container_engine["engine"]
+    components = (await client.version()).get("Components") or []
+    names = [component.get("Name") or "" for component in components]
+    if any("Podman" in name for name in names):
+        engine = ContainerEngine.Podman
+    elif "Engine" in names:
+        engine = ContainerEngine.Docker
+    else:
+        engine = ContainerEngine.Other
+    _container_engine["engine"] = engine
+    return engine
 
 
 def delete_everything(path: Path, ignore: list[Path] | None = None, open_files: set[Path] | None = None) -> None:
