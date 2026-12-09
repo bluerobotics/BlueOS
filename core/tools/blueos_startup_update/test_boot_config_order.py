@@ -1,3 +1,7 @@
+import re
+import subprocess
+import tempfile
+from pathlib import Path
 from typing import Dict, List
 
 import blueos_startup_update
@@ -5,12 +9,17 @@ import pytest
 from commonwealth.utils.general import CpuType
 from test_blueos_startup_update import (
     BOOKWORM,
+    MULTI_BOARD_INSTALL_SCRIPT,
     NAVIGATOR_BOARDS,
     NAVIGATOR_INSTALL_SCRIPTS,
+    REPOSITORY_PATH,
+    TRIXIE,
     Distribution,
     apply_boot_config_patches,
+    boot_patches,
     install_script_configuration,
     install_script_section,
+    multi_board_sections,
     section_configuration,
     stock_files,
 )
@@ -27,7 +36,23 @@ def apply_install_script_section(script_name: str, config_txt: str) -> str:
     for string in insertions:
         line_number += 1
         lines.insert(line_number, string)
-    return "\n".join(lines) + "\n"
+    config = "\n".join(lines) + "\n"
+    if "close_overlay_scope()" in (REPOSITORY_PATH / script_name).read_text(encoding="utf-8"):
+        config = close_overlay_scope(script_name, section_name, config)
+    return config
+
+
+def close_overlay_scope(script_name: str, section_name: str, config_txt: str) -> str:
+    """Run the close_overlay_scope function of an install script, in bash, on a config.txt."""
+    content = (REPOSITORY_PATH / script_name).read_text(encoding="utf-8")
+    function = re.search(r"^close_overlay_scope\(\) \{\n.*?^\}\n", content, re.DOTALL | re.MULTILINE)
+    assert function, f"{script_name} does not close the overlay scope of its section"
+    with tempfile.TemporaryDirectory() as directory:
+        config_file = Path(directory) / "config.txt"
+        config_file.write_text(config_txt, encoding="utf-8")
+        script = f'CONFIG_FILE="$1"\n{function.group(0)}\nclose_overlay_scope "$2"'
+        subprocess.run(["bash", "-c", script, "bash", config_file, section_name], check=True)
+        return config_file.read_text(encoding="utf-8")
 
 
 def assert_dtparam_lines_precede_overlays(section_lines: List[str]) -> None:
@@ -319,3 +344,113 @@ def test_board_section_rewrite_keeps_a_protected_line_and_a_plain_one(
     section_lines = section_configuration(files[distribution.config_file], section_name)
     assert section_lines.count(protected) == 1
     assert section_lines.count(user_line) == 1
+
+
+@pytest.mark.parametrize("distribution, cpu_type", NAVIGATOR_BOARDS)
+def test_board_section_closes_the_scope_of_an_overlay_the_user_keeps(
+    distribution: Distribution, cpu_type: CpuType
+) -> None:
+    section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+    files = stock_files(distribution)
+    files[distribution.config_file] += f"\n[{section_name}]\ndtoverlay=my-hat\n[all]\ndtparam=audio=on\n"
+
+    apply_boot_config_patches(cpu_type, distribution, files)
+    patched = dict(files)
+
+    section_lines = section_configuration(files[distribution.config_file], section_name)
+    assert "dtoverlay=my-hat" in section_lines
+    assert not blueos_startup_update.boot_config_overlay_is_open(
+        section_lines
+    ), "the dtparam lines written below the section would go to dtoverlay=my-hat"
+    applied = apply_boot_config_patches(cpu_type, distribution, files)
+    assert not any(applied.values()) and files == patched, "closing the overlay did not converge"
+
+
+@pytest.mark.parametrize("distribution, cpu_type", NAVIGATOR_BOARDS)
+def test_board_section_puts_a_protected_line_in_the_slot_of_the_board_line(
+    distribution: Distribution, cpu_type: CpuType
+) -> None:
+    section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+    protected_spi = "dtparam=spi=off #custom"
+    files = stock_files(distribution)
+    files[distribution.config_file] += f"\n[{section_name}]\ndtoverlay=my-hat\n{protected_spi}\n"
+
+    apply_boot_config_patches(cpu_type, distribution, files)
+
+    section_lines = section_configuration(files[distribution.config_file], section_name)
+    assert section_lines.index(protected_spi) < section_lines.index("dtoverlay=my-hat")
+    assert not blueos_startup_update.boot_config_overlay_is_open(section_lines[: section_lines.index(protected_spi)])
+
+
+def test_install_script_closes_the_scope_of_an_overlay_already_in_the_section() -> None:
+    script_name = NAVIGATOR_INSTALL_SCRIPTS[CpuType.PI5]
+    config = "arm_64bit=1\n[pi5]\ndtparam=spi=on\ndtoverlay=nospi10\n\n[all]\ndtparam=audio=on\n"
+
+    closed = close_overlay_scope(script_name, "pi5", config)
+
+    assert closed == config.replace("dtoverlay=nospi10\n", "dtoverlay=nospi10\ndtoverlay=\n")
+    assert close_overlay_scope(script_name, "pi5", closed) == closed
+    assert close_overlay_scope(script_name, "pi5", config.replace("dtoverlay=nospi10\n", "")) == config.replace(
+        "dtoverlay=nospi10\n", ""
+    )
+
+
+@pytest.mark.parametrize("cpu_type", [CpuType.PI4, CpuType.PI5])
+def test_multi_board_script_writes_what_the_startup_patches_manage(cpu_type: CpuType) -> None:
+    section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+    managed = blueos_startup_update.navigator_managed_entries(cpu_type)
+    # The scope is closed when a board overlay is last
+    expected = [line for line, _ in managed]
+    expected.append(blueos_startup_update.BOOT_CONFIG_END_OVERLAY_SCOPE)
+
+    assert multi_board_sections()[section_name] == expected
+
+
+def test_multi_board_script_closes_every_section_it_writes() -> None:
+    sections = multi_board_sections()
+    assert sorted(sections) == ["pi3", "pi4", "pi5"]
+    for name, lines in sections.items():
+        assert lines[0] == blueos_startup_update.BOOT_CONFIG_END_OVERLAY_SCOPE, name
+        assert not blueos_startup_update.boot_config_overlay_is_open(lines), f"[{name}] ends with an open overlay"
+
+
+def multi_board_script_boot_files() -> Dict[str, str]:
+    """Run what bcm_multi.sh writes into config.txt and cmdline.txt, in bash, on the stock Trixie files."""
+    content = (REPOSITORY_PATH / MULTI_BOARD_INSTALL_SCRIPT).read_text(encoding="utf-8")
+    config_steps = content[
+        content.index('echo "- Enable I2C, SPI and UART."') : content.index('if [ -f "/etc/modules" ]')
+    ]
+    cmdline_steps = content[content.index('echo "- Configure serial."') : content.index("# Boards without an EEPROM")]
+    with tempfile.TemporaryDirectory() as directory:
+        config_file = Path(directory) / "config.txt"
+        cmdline_file = Path(directory) / "cmdline.txt"
+        config_file.write_text(TRIXIE.stock_config, encoding="utf-8")
+        cmdline_file.write_text(TRIXIE.stock_cmdline, encoding="utf-8")
+        script = f'CONFIG_FILE="$1"\nCMDLINE_FILE="$2"\n{config_steps}\n{cmdline_steps}'
+        subprocess.run(["bash", "-c", script, "bash", config_file, cmdline_file], check=True)
+        files = stock_files(TRIXIE)
+        files[TRIXIE.config_file] = config_file.read_text(encoding="utf-8")
+        files[TRIXIE.cmdline_file] = cmdline_file.read_text(encoding="utf-8")
+    return files
+
+
+@pytest.mark.parametrize("cpu_type", [CpuType.PI4, CpuType.PI5])
+def test_multi_board_script_and_startup_patches_converge(cpu_type: CpuType) -> None:
+    files = multi_board_script_boot_files()
+    section_name = install_script_section(NAVIGATOR_INSTALL_SCRIPTS[cpu_type])
+    written = section_configuration(files[TRIXIE.config_file], section_name)
+    apply_boot_config_patches(cpu_type, TRIXIE, files)
+    assert section_configuration(files[TRIXIE.config_file], section_name) == written
+    applied = apply_boot_config_patches(cpu_type, TRIXIE, files)
+    assert not any(applied.values())
+
+
+@pytest.mark.parametrize("cpu_type", [CpuType.PI3, CpuType.PI4, CpuType.PI5])
+def test_first_boot_of_a_trixie_image_needs_no_boot_patch_restart(cpu_type: CpuType) -> None:
+    files = multi_board_script_boot_files()
+    shipped = dict(files)
+
+    applied = apply_boot_config_patches(cpu_type, TRIXIE, files, boot_patches(cpu_type))
+
+    assert not any(applied.values()), f"the first boot would reboot for {sorted(n for n, v in applied.items() if v)}"
+    assert files == shipped
