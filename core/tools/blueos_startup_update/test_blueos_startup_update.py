@@ -833,7 +833,8 @@ def test_dns_patch_leaves_an_equivalent_link_alone() -> None:
         commands.append(command)
         match = re.fullmatch(r"\[ '(?P<dest>[^']+)' -ef '(?P<src>[^']+)' \]", command)
         if not match:
-            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+            # The in-place relink needs an existing bind file, so a missing bind falls through to the rebuild
+            return subprocess.CompletedProcess(command, 1 if "resolv.conf.new" in command else 0, stdout="", stderr="")
         return subprocess.CompletedProcess(command, 0 if match["dest"] in equivalent else 1, stdout="", stderr="")
 
     def apply(host_points_bind_at_live_file: bool) -> bool:
@@ -852,6 +853,51 @@ def test_dns_patch_leaves_an_equivalent_link_alone() -> None:
 
     assert apply(False) is True, "a missing bind has to be patched, or the bind never gets created"
     assert any("ln " in command for command in commands), "a missing bind was reported without being created"
+
+
+def test_dns_patch_relinks_a_stale_bind_without_asking_for_a_restart(tmp_path: Path) -> None:
+    # NetworkManager replaces resolv.conf by rename and leaves the bind on the previous inode, which the running
+    # container has mounted. The patch has to fill that inode and link resolv.conf to it, not make a new bind.
+    live = tmp_path / "resolv.conf"
+    bind = tmp_path / "resolv.conf.host"
+    bind.write_text("nameserver 8.8.8.8\n", encoding="utf-8")
+    bound_inode = bind.stat().st_ino
+    live.write_text("nameserver 192.0.2.1\n", encoding="utf-8")
+
+    def run_command(command: str, _check: bool = True, _log_output: bool = True) -> "subprocess.CompletedProcess[str]":
+        command = command.replace("sudo ", "").replace("/etc/resolv.conf", str(live))
+        return subprocess.run(["bash", "-c", command], capture_output=True, text=True, check=False)
+
+    with patch.object(blueos_startup_update, "run_command", run_command):
+        assert blueos_startup_update.create_dns_conf_host_link() is False
+
+    assert live.stat().st_ino == bound_inode == bind.stat().st_ino
+    assert bind.read_text(encoding="utf-8") == "nameserver 192.0.2.1\n"
+
+
+@pytest.mark.parametrize("live_is_symlink", [True, False])
+def test_dns_patch_asks_for_a_restart_when_it_cannot_relink_in_place(tmp_path: Path, live_is_symlink: bool) -> None:
+    # A symlinked resolv.conf belongs to the init system, and a missing bind has nothing to fill. Both keep the
+    # old rebuild of the bind, which a restart has to pick up.
+    live = tmp_path / "resolv.conf"
+    bind = tmp_path / "resolv.conf.host"
+    target = tmp_path / "stub-resolv.conf"
+    target.write_text("nameserver 192.0.2.1\n", encoding="utf-8")
+    if live_is_symlink:
+        os.symlink(target, live)
+        bind.write_text("nameserver 8.8.8.8\n", encoding="utf-8")
+    else:
+        live.write_text("nameserver 192.0.2.1\n", encoding="utf-8")
+
+    def run_command(command: str, _check: bool = True, _log_output: bool = True) -> "subprocess.CompletedProcess[str]":
+        command = command.replace("sudo ", "").replace("/etc/resolv.conf", str(live))
+        return subprocess.run(["bash", "-c", command], capture_output=True, text=True, check=False)
+
+    with patch.object(blueos_startup_update, "run_command", run_command):
+        assert blueos_startup_update.create_dns_conf_host_link() is True
+
+    assert live.is_symlink() is live_is_symlink
+    assert not (tmp_path / "resolv.conf.new").exists()
 
 
 @pytest.mark.parametrize("boot_file", ["config.txt", "cmdline.txt"])

@@ -636,6 +636,19 @@ def create_dns_conf_host_link() -> bool:
     if is_same_file(original_resolv_conf_file, resolv_conf_file_host_link):
         return False
 
+    # NetworkManager writes resolv.conf by replacing the file, which leaves the bind on the previous inode. Fill
+    # that inode with the new content and link resolv.conf to it, so the running container keeps its bind.
+    in_place = (
+        f"[ -f {resolv_conf_file_host_link} ] && [ ! -L {resolv_conf_file_host_link} ]"
+        f" && [ ! -L {original_resolv_conf_file} ]"
+        f" && sudo cp {original_resolv_conf_file} {resolv_conf_file_host_link}"
+        f" && sudo ln -f {resolv_conf_file_host_link} {original_resolv_conf_file}.new"
+        f" && sudo mv -f {original_resolv_conf_file}.new {original_resolv_conf_file}"
+    )
+    if run_command(in_place, False).returncode == 0:
+        logger.info("Linked resolv.conf to the existing bind, no restart needed")
+        return False
+
     # Creates a static reoslv conf to allow docker binds
     if not create_hard_link(original_resolv_conf_file, resolv_conf_file_host_link):
         logger.error("Failed to apply patch")
