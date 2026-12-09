@@ -37,14 +37,6 @@ const menus = [
     text: t`Manage BlueOS versions and update to the latest available.`,
   },
   {
-    title: t`System Updates`,
-    icon: 'mdi-nix',
-    route: '/tools/system-updates',
-    advanced: false,
-    requires: 'generations',
-    text: t`Manage the NixOS generations this vehicle boots, and update the system that BlueOS runs on.`,
-  },
-  {
     title: t`Disk`,
     icon: 'mdi-harddisk',
     route: '/tools/disk',
@@ -120,6 +112,14 @@ const menus = [
     route: '/tools/system-information',
     advanced: false,
     text: t`Detailed system status information, CPU, memory, disk, and ethernet status.`,
+  },
+  {
+    title: t`System Updates`,
+    icon: 'mdi-nix',
+    route: '/tools/system-updates',
+    advanced: false,
+    requires: 'generations',
+    text: t`Manage the NixOS generations this vehicle boots, and update the system that BlueOS runs on.`,
   },
   {
     title: t`Terminal`,
