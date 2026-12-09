@@ -420,7 +420,13 @@ async def serial_test_mavlink_server(
 
 @pytest.mark.timeout(120)
 @pytest.mark.asyncio
-async def test_router(valid_output_endpoints: Set[Endpoint], valid_master_endpoints: Set[Endpoint]) -> None:
+async def test_router(
+    valid_output_endpoints: Set[Endpoint],
+    valid_master_endpoints: Set[Endpoint],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
     # Run both router tests in parallel
     await asyncio.gather(
         serial_test_mavlink_server(valid_output_endpoints, valid_master_endpoints),
