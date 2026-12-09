@@ -45,6 +45,11 @@ class GenerationsResponse(BaseModel):
     generations: List[GenerationInfo] = Field(..., description="Every generation on the system profile, newest first")
 
 
+class DeploymentResponse(BaseModel):
+    generations: bool = Field(..., description="Whether this host keeps versions as NixOS generations")
+    images: bool = Field(..., description="Whether BlueOS runs as a container whose image the version chooser owns")
+
+
 class ActivationResponse(BaseModel):
     toplevel: str = Field(..., description="Store path of the generation the activation starts")
     reboot_required: bool = Field(..., description="Whether the generation only takes effect after a reboot")

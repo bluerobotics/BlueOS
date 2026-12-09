@@ -389,7 +389,7 @@
     </v-main>
     <ethernet-updater />
     <mavlink-updater />
-    <blueos-new-version-notificator />
+    <component :is="new_version_notificator" />
     <Wizard @start-tour="setStartTour" />
     <alerter />
     <VTour
@@ -421,7 +421,7 @@ import { Service } from '@/types/helper'
 import { armDisarm } from '@/utils/ardupilot_mavlink'
 import { convertGitDescribeToTag, convertGitDescribeToUrl } from '@/utils/helper_functions'
 import updateTime from '@/utils/update_time'
-import use_nixos_updates from '@/utils/updates_backend'
+import { useGenerations, useImages } from '@/utils/updates_backend'
 import * as VCU from '@/utils/version_chooser'
 
 import Alerter from './components/app/Alerter.vue'
@@ -485,7 +485,8 @@ export default Vue.extend({
     'backend-status-checker': BackendStatusChecker,
     Alerter,
     'vehicle-banner': VehicleBanner,
-    'blueos-new-version-notificator': use_nixos_updates ? NewVersionNotificatorNixos : NewVersionNotificatorDocker,
+    NewVersionNotificatorDocker,
+    NewVersionNotificatorNixos,
     SystemCheckerTrayMenu,
     VehicleRebootRequiredTrayMenu,
     OnBoardComputerRequiredTrayMenu,
@@ -508,6 +509,9 @@ export default Vue.extend({
     start_tour: false,
   }),
   computed: {
+    new_version_notificator(): typeof Vue {
+      return useGenerations() ? NewVersionNotificatorNixos : NewVersionNotificatorDocker
+    },
     widgets(): TopBarWidget[] {
       const widgets = [
         {
@@ -600,7 +604,18 @@ export default Vue.extend({
           }
         })
 
-      const filteredDefaultMenu = this.menus.filter((menu) => !menu.advanced || settings.is_pirate_mode)
+      const filteredDefaultMenu = this.menus.filter((menu) => {
+        if (menu.advanced && !settings.is_pirate_mode) {
+          return false
+        }
+        if (menu.requires === 'images') {
+          return useImages()
+        }
+        if (menu.requires === 'generations') {
+          return useGenerations()
+        }
+        return true
+      })
 
       // Built-in entries keep the order of menus.ts; installed extensions go on top, by name.
       foundExtensions.sort((a, b) => a.title.localeCompare(b.title))
@@ -847,7 +862,7 @@ export default Vue.extend({
         // Invalid URL, ignore
       }
     })
-    this.bootstrap_version = use_nixos_updates ? undefined : await VCU.loadBootstrapCurrentVersion()
+    this.bootstrap_version = useImages() ? await VCU.loadBootstrapCurrentVersion() : undefined
   },
 
   beforeDestroy() {
