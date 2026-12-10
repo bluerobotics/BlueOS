@@ -448,12 +448,11 @@ class AutoPilotManager(metaclass=Singleton):
             await self._set_preferred_router_locked(router, tlog_mode)
 
     async def _set_preferred_router_locked(self, router: str, tlog_mode: Optional[TLogMode] = None) -> None:
+        await self.mavlink_manager.set_preferred_router(router, self.autopilot_default_endpoints, tlog_mode)
         self._settings_manager.settings.preferred_router = router
         if tlog_mode is not None:
             self._settings_manager.settings.tlog_mode = tlog_mode
-            self.mavlink_manager.set_tlog_mode(tlog_mode)
         self._settings_manager.save()
-        await self.mavlink_manager.set_preferred_router(router, self.autopilot_default_endpoints)
 
     def load_preferred_router(self) -> Optional[str]:
         try:

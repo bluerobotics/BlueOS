@@ -131,17 +131,24 @@ class Manager:
         await self.tool.start(master_endpoint)
         self._last_valid_endpoints = self.endpoints()
 
-    async def set_preferred_router(self, router_name: str, default_endpoints: Optional[List[Endpoint]] = None) -> None:
+    async def set_preferred_router(
+        self,
+        router_name: str,
+        default_endpoints: Optional[List[Endpoint]] = None,
+        tlog_mode: Optional[TLogMode] = None,
+    ) -> None:
         if default_endpoints is None:
             default_endpoints = []
 
+        # Raises ValueError for an unknown name, before the running router is stopped
+        interface = AbstractRouter.get_interface(router_name)
         try:
             endpoints = self.endpoints()
             master_endpoint = self.master_endpoint
             logdir = self.tool.logdir()
-            tlog_mode = self.tool.tlog_mode()
+            tlog_mode = self.tool.tlog_mode() if tlog_mode is None else tlog_mode
             await self.stop()
-            self.tool = AbstractRouter.get_interface(router_name)()
+            self.tool = interface()
             self.tool.set_logdir(logdir)
             self.tool.set_tlog_mode(tlog_mode)
             for endpoint in endpoints | set(default_endpoints):
