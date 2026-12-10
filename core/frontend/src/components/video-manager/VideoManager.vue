@@ -1,5 +1,6 @@
 <template>
   <v-card
+    data-testid="video-manager"
     elevation="0"
     class="video-manager"
   >
