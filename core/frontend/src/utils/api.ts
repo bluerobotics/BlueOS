@@ -9,71 +9,77 @@ export { backend_offline_error }
 export const isBackendOffline = (error: any): boolean => {
   if (error === backend_offline_error) { return true }
   if (error.message === 'Network Error') { return true }
-  return false;
+  return false
 }
 
 // Every back_axios call used to hit /status first, which piled up under normal polling.
-// Cache a recent "online" result for 3s (same cadence as BackendStatusChecker.vue's UI poll;
-// that component only reads frontend.backend_offline -- it does not hit /status itself).
-// Offline is never cached.
+// Any answer from the backend keeps the online result fresh for 3s (same cadence as BackendStatusChecker.vue's
+// UI poll; that component only reads frontend.backend_offline -- it does not hit /status itself).
 const STATUS_TTL_MS = 3000
+// Same as most requests: the check must not be stricter than the request it holds back.
+const STATUS_TIMEOUT_MS = 10000
 
-let last_online_at = 0
+let last_answer_at = Date.now()
 
-function applyStatusResult(backend_offline: boolean): void {
-  frontend.setBackendOffline(backend_offline)
-  if (!backend_offline) {
-    last_online_at = Date.now()
+function markOnline(): void {
+  last_answer_at = Date.now()
+  if (frontend.backend_offline) {
+    frontend.setBackendOffline(false)
   }
+}
+
+// One shared check. A failed check only means offline when no request got an answer while it ran, because on a
+// slow link the check can time out while the backend answers other requests.
+function checkStatus(): Promise<void> {
+  if (frontend.backend_status_request === null) {
+    const started_at = Date.now()
+    // Backend status verification through /status endpoint should always return a 204 status-code.
+    const check = axios.get(frontend.backend_status_url, { timeout: STATUS_TIMEOUT_MS })
+      .then((response) => response.status === 204, () => false)
+      .then((online) => {
+        if (online) {
+          markOnline()
+        } else if (last_answer_at < started_at) {
+          frontend.setBackendOffline(true)
+        }
+      })
+      .finally(() => {
+        frontend.setBackendStatusRequest(null)
+      })
+    frontend.setBackendStatusRequest(check)
+  }
+  return frontend.backend_status_request as Promise<void>
 }
 
 const axios_backend_instance: AxiosInstance = axios.create()
 axios_backend_instance.interceptors.request.use(async (config) => {
-  const is_recently_online = last_online_at > 0 && !frontend.backend_offline
-  if (is_recently_online && (Date.now() - last_online_at) < STATUS_TTL_MS) {
+  if (!frontend.backend_offline && (Date.now() - last_answer_at) < STATUS_TTL_MS) {
     return config
   }
 
-  // Still recently online: refresh /status in the background, but do not block this request.
-  if (is_recently_online) {
-    if (frontend.backend_status_request === null) {
-      const request = axios.get(frontend.backend_status_url, { timeout: 5000 })
-      frontend.setBackendStatusRequest(request)
-      request
-        .then((response) => {
-          applyStatusResult(response.status !== 204)
-        })
-        .catch(() => {
-          applyStatusResult(true)
-        })
-        .finally(() => {
-          frontend.setBackendStatusRequest(null)
-        })
-    }
+  const check = checkStatus()
+  if (!frontend.backend_offline) {
+    // Still online: refresh /status in the background, but do not block this request.
     return config
   }
 
-  // Check if there's already a backend status request running. If yes, use it. If not, start one.
-  if (frontend.backend_status_request === null) {
-    frontend.setBackendStatusRequest(axios.get(frontend.backend_status_url, { timeout: 5000 }))
-  }
-
-  if (frontend.backend_status_request !== null) {
-    // Backend status verification through /status endpoint should always return a 204 status-code.
-    const backend_offline = await frontend.backend_status_request
-      .then((response) => response.status !== 204)
-      .catch(() => true)
-
-    // Update backend status and reset status-request variable
-    applyStatusResult(backend_offline)
-    frontend.setBackendStatusRequest(null)
-
-    if (backend_offline) {
-      // Throw dedicated error so services can differentiate between offline backend and other kind of errors
-      throw backend_offline_error
-    }
+  await check
+  if (frontend.backend_offline) {
+    // Throw dedicated error so services can differentiate between offline backend and other kind of errors
+    throw backend_offline_error
   }
   return config
 }, (error) => Promise.reject(error))
+
+// Any answer proves the backend is online, also an error answer such as a 404.
+axios_backend_instance.interceptors.response.use((response) => {
+  markOnline()
+  return response
+}, (error) => {
+  if (error.response) {
+    markOnline()
+  }
+  return Promise.reject(error)
+})
 
 export default axios_backend_instance

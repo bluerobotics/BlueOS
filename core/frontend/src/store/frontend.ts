@@ -1,4 +1,3 @@
-import { AxiosResponse } from 'axios'
 import { nanoid } from 'nanoid'
 import {
   getModule, Mutation, VuexModule,
@@ -16,7 +15,7 @@ import { DynamicModule as Module } from '@/utils/vuex'
 class FrontendStore extends VuexModule {
   backend_status_url = '/status'
 
-  backend_status_request = null as Promise<AxiosResponse> | null
+  backend_status_request = null as Promise<void> | null
 
   backend_offline = false
 
@@ -27,7 +26,7 @@ class FrontendStore extends VuexModule {
   })()
 
   @Mutation
-  setBackendStatusRequest(check: Promise<AxiosResponse> | null): void {
+  setBackendStatusRequest(check: Promise<void> | null): void {
     this.backend_status_request = check
   }
 
