@@ -3198,6 +3198,10 @@ msgid ""
 "firmware."
 msgstr ""
 
+#: src/components/vehiclesetup/configuration/compass/LargeVehicleCompassCalibrator.vue
+msgid "Point the vehicle North, then press Calibrate."
+msgstr ""
+
 #: src/components/scanner/availableServicesTable.vue
 msgid "Port"
 msgstr ""
