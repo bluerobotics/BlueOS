@@ -1,5 +1,6 @@
 <template>
   <v-card
+    data-testid="wifi-manager"
     elevation="1"
     width="500"
     max-height="80vh"
