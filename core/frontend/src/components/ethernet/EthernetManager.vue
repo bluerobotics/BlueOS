@@ -1,5 +1,6 @@
 <template>
   <v-card
+    data-testid="ethernet-manager"
     elevation="1"
     width="400"
   >
