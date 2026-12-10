@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Optional
 from unittest import mock
 
 import pytest
@@ -36,27 +37,58 @@ finally:
         del sys.modules[_name]
     sys.modules.update(_others)
 
-BOUND = "DHCPACK of 192.168.0.147 from 192.168.0.1\nbound to 192.168.0.147 -- renewal in 6327 seconds.\n"
 
-
-def test_bookworm_dhclient_stays_after_bound() -> None:
-    command = networksetup.NetworkManagerHandler()._dhclient_command("eth0")
-    assert " -d " not in command
+def test_bookworm_dhclient_goes_to_the_background_at_once() -> None:
+    command = networksetup.NetworkManagerHandler._dhclient_args("eth0")
+    assert " -nw " in command
+    assert " -d " not in command and "timeout" not in command
     assert "-lf /var/lib/dhcp/dhclient-eth0.leases" in command
     assert "-sf " in command and "cable_guy/dhclient-script" in command
 
 
-def test_dhcpcd_dhclient_stays_in_foreground() -> None:
-    assert " -d " in networksetup.DHCPCD()._dhclient_command("eth0")
-
-
-def test_trigger_stops_the_old_client_before_the_new_one_runs() -> None:
+def _trigger(running: bool, addresses: list[Optional[str]]) -> tuple[mock.Mock, mock.Mock, Optional[str]]:
     handler = networksetup.NetworkManagerHandler()
-    calls = mock.Mock()
-    calls.popen.return_value.read.return_value = BOUND
-    with mock.patch("os.popen", calls.popen), mock.patch.object(handler, "stop_dynamic_ip_acquisition", calls.stop):
-        assert handler.trigger_dynamic_ip_acquisition("eth0") == "192.168.0.147"
-    assert [call[0] for call in calls.mock_calls[:2]] == ["stop", "popen"]
+    with mock.patch("subprocess.run", return_value=mock.Mock(returncode=0 if running else 1)) as run:
+        with mock.patch("os.popen") as popen, mock.patch("time.sleep"):
+            with mock.patch.object(handler, "get_interface_dynamic_ip", side_effect=addresses):
+                address = handler.trigger_dynamic_ip_acquisition("eth0")
+    return run, popen, address
+
+
+def test_trigger_starts_a_client_and_waits_for_the_address() -> None:
+    run, popen, address = _trigger(running=False, addresses=[None, None, None, "1.2.3.4"])
+    pattern = networksetup.NetworkManagerHandler._dhclient_pattern("eth0")
+    assert run.call_args.args[0] == ["pgrep", "-f", "-x", pattern]
+    assert popen.call_args.args[0].startswith("dhclient -nw -v ")
+    assert address == "1.2.3.4"
+
+
+def test_trigger_gives_up_waiting_for_a_slow_server_and_leaves_the_client_running() -> None:
+    _, popen, address = _trigger(running=False, addresses=[None] * 11)
+    popen.assert_called_once()
+    assert address is None
+
+
+def test_trigger_keeps_a_client_that_already_runs() -> None:
+    run, popen, address = _trigger(running=True, addresses=["1.2.3.4"])
+    popen.assert_not_called()
+    assert [call.args[0][0] for call in run.call_args_list] == ["pgrep"]
+    assert address == "1.2.3.4"
+
+
+def test_trigger_replaces_a_client_that_has_no_address_after_60_s() -> None:
+    run, _, _ = _trigger(running=False, addresses=[None] * 11)
+    pattern = networksetup.NetworkManagerHandler._dhclient_pattern("eth0")
+    assert run.call_args_list[0].args[0] == ["pkill", "-KILL", "-O", "60", "-f", "-x", pattern]
+
+
+def test_dhclient_asks_again_every_10_s_after_its_first_minute() -> None:
+    config = Path(networksetup.__file__).with_name("dhclient.conf").read_text(encoding="utf-8")
+    assert "retry 10;" in config
+    assert (
+        f"-cf {Path(networksetup.__file__).with_name('dhclient.conf')} "
+        in networksetup.NetworkManagerHandler._dhclient_args("eth0")
+    )
 
 
 def test_stop_kills_only_the_client_of_the_interface_without_running_its_script() -> None:
@@ -64,7 +96,6 @@ def test_stop_kills_only_the_client_of_the_interface_without_running_its_script(
     with mock.patch("subprocess.run") as run:
         handler.stop_dynamic_ip_acquisition("eth0")
     assert run.call_args.args[0] == ["pkill", "-KILL", "-f", "-x", re.escape(handler._dhclient_args("eth0"))]
-    assert handler._dhclient_command("eth0") == f"timeout 5 {handler._dhclient_args('eth0')}"
 
 
 def _run_dhclient_script(tmp_path: Path, **env: str) -> tuple[str, str]:
