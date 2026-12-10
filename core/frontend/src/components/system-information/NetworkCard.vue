@@ -1,5 +1,6 @@
 <template>
   <v-card
+    data-testid="system-network-card"
     class="ma-3"
     min-width="340"
   >
