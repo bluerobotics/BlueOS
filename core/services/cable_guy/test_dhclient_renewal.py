@@ -91,6 +91,16 @@ def test_dhclient_asks_again_every_10_s_after_its_first_minute() -> None:
     )
 
 
+@pytest.mark.parametrize(("restart", "stops"), [(True, True), (False, False)])
+def test_asking_for_a_dynamic_ip_stops_the_client_only_on_request(restart: bool, stops: bool) -> None:
+    manager = object.__new__(EthernetManager)
+    manager.network_handler = mock.Mock()
+    manager._dhcp_servers = []
+    manager.add_static_ip = mock.Mock()  # type: ignore[method-assign]
+    manager.trigger_dynamic_ip_acquisition("eth0", restart=restart)
+    assert manager.network_handler.stop_dynamic_ip_acquisition.called is stops
+
+
 def test_stop_kills_only_the_client_of_the_interface_without_running_its_script() -> None:
     handler = networksetup.NetworkManagerHandler()
     with mock.patch("subprocess.run") as run:

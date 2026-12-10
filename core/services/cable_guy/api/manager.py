@@ -300,13 +300,16 @@ class EthernetManager:
         self.ipr.link("set", index=interface_index, state=interface_state)
         logger.info(f"Setting interface {interface_name} to '{interface_state}' state.")
 
-    def trigger_dynamic_ip_acquisition(self, interface_name: str) -> None:
+    def trigger_dynamic_ip_acquisition(self, interface_name: str, restart: bool = False) -> None:
         """Trigger external DHCP servers to possibly acquire a dynamic IP by restarting the interface.
 
         Args:
             interface_name (str): Interface name
+            restart (bool, optional): Stop a running DHCP client first, to ask for a new lease at once
         """
         try:
+            if restart:
+                self.network_handler.stop_dynamic_ip_acquisition(interface_name)
             self.network_handler.trigger_dynamic_ip_acquisition(interface_name)
             return
         except NotImplementedError as error:
