@@ -96,6 +96,10 @@ class PullTracker {
         if (!data) {
           continue
         }
+        // dockerd sends its last error line without an id
+        if ('error' in data || 'errorDetail' in data) {
+          throw new Error(data.errorDetail?.message || data.error || 'Unknown error during Docker pull.')
+        }
         if ('id' in data) {
           const { id } = data
           if (!this.layers.includes(id)) {
@@ -106,12 +110,6 @@ class PullTracker {
           }
           if ('status' in data) {
             this.layer_status[id] = data.status
-          }
-          if ('errorDetail' in data) {
-            throw new Error(data.errorDetail.message || 'Unknown error during Docker pull.')
-          }
-          if ('error' in data) {
-            throw new Error(data.error || 'Unknown error during Docker pull.')
           }
           if (data?.progressDetail?.total !== undefined) {
             this.layer_progress_detail[id] = data.progressDetail
