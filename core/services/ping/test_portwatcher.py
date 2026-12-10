@@ -84,3 +84,57 @@ def test_a_literal_ignored_path_is_not_read_as_a_pattern(tmp_path: Path) -> None
 
     assert not watcher.port_should_be_probed(MagicMock(device=str(literal)))
     assert watcher.port_should_be_probed(MagicMock(device=str(one)))
+
+
+@pytest.mark.asyncio
+async def test_new_port_is_probed_on_its_second_scan_so_udev_has_made_its_links() -> None:
+    port = MagicMock(device="/dev/ttyACM0", subsystem="usb")
+    probe = AsyncMock(return_value=None)
+    watcher = PortWatcher(probe_callback=probe, found_callback=AsyncMock())
+    scans = 0
+
+    async def sleep(_: float) -> None:
+        nonlocal scans
+        scans += 1
+        assert probe.await_count == (0 if scans == 1 else 1)
+        if scans == 2:
+            raise asyncio.CancelledError()
+
+    with (
+        patch.object(watcher, "add_ping360", new_callable=AsyncMock),
+        patch("portwatcher.serial.tools.list_ports.comports", return_value=[port]),
+        patch("portwatcher.asyncio.sleep", side_effect=sleep),
+    ):
+        with pytest.raises(asyncio.CancelledError):
+            await watcher.start_watching()
+
+    assert scans == 2
+
+
+@pytest.mark.asyncio
+async def test_a_probe_that_raises_does_not_stop_the_probe_of_other_new_ports() -> None:
+    broken = MagicMock(device="/dev/ttyACM1", subsystem="usb")
+    new = MagicMock(device="/dev/ttyACM0", subsystem="usb")
+    probed: list[str] = []
+
+    async def probe(port: MagicMock) -> None:
+        probed.append(port.device)
+        if port is broken:
+            raise KeyError("broken")
+
+    watcher = PortWatcher(probe_callback=probe, found_callback=AsyncMock())
+    scans = [[broken], [broken], [new, broken], [new, broken]]
+
+    async def sleep(_: float) -> None:
+        if not scans:
+            raise asyncio.CancelledError()
+
+    with (
+        patch.object(watcher, "add_ping360", new_callable=AsyncMock),
+        patch("portwatcher.serial.tools.list_ports.comports", side_effect=lambda: scans.pop(0) if scans else []),
+        patch("portwatcher.asyncio.sleep", side_effect=sleep),
+    ):
+        with pytest.raises(asyncio.CancelledError):
+            await watcher.start_watching()
+
+    assert "/dev/ttyACM0" in probed

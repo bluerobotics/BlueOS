@@ -28,6 +28,7 @@ class PortWatcher:
         self.known_ips: Set[str] = set()
         self.ignored_paths: Set[str] = set()
         self.ignored_ports: Set[str] = set()
+        self.previous_devices: Set[str] = set()
 
         self.probe_callback: Callable[[Any], Coroutine[Any, SysFS, Optional[PingDeviceDescriptor]]] = probe_callback
         self.ethernet_ping_found_callback: Callable[
@@ -104,8 +105,12 @@ class PortWatcher:
                 ports_description = [f"{port.subsystem}:{port.name}" for port in ports]
                 logger.debug(f"Currently detected ports: {ports_description}")
                 found_ports = set()
+                # Set before the loop, so a probe that raises does not keep the other new ports out of it
+                scanned_before, self.previous_devices = self.previous_devices, {port.device for port in ports}
                 for port in ports:
-                    if self.port_should_be_probed(port):
+                    # udev creates the /dev/serial/by-id link a moment after the device node. A port is only probed
+                    # on its second scan, so a by-id ignored path or pattern already points to it.
+                    if port.device in scanned_before and self.port_should_be_probed(port):
                         await self.probe_port(port)
                     found_ports.add(port)
 
