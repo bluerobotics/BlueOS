@@ -1,5 +1,5 @@
 <template>
-  <v-card style="min-width: 280px;">
+  <v-card data-testid="ping1d-card" style="min-width: 280px;">
     <v-card-title class="justify-center pb-1">
       <v-icon
         x-large
