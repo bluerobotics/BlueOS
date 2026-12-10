@@ -1,5 +1,6 @@
 <template>
   <v-dialog
+    data-testid="wifi-connection-dialog"
     width="350"
     :value="show"
     @input="showDialog"
