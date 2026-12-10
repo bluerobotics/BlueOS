@@ -1,0 +1,18 @@
+#!/bin/sh
+# dhclient-script flushes every address of the interface, the static ones too, when a lease ends or changes.
+# Delete only the leased address, then let the stock script do the rest.
+case "$reason" in
+    # The stock script flushes the whole interface when the router of a recorded lease does not answer.
+    TIMEOUT) exit 2 ;; # dhclient then refuses the recorded lease and tries the next one
+    EXPIRE|FAIL|RELEASE|STOP) drop_old=1 ;;
+    BOUND|RENEW|REBIND|REBOOT) [ "$old_ip_address" != "$new_ip_address" ] && drop_old=1 ;;
+esac
+
+if [ -n "$drop_old" ] && [ -n "$old_ip_address" ]; then
+    ip -4 addr del "${old_ip_address}${old_subnet_mask:+/$old_subnet_mask}" dev "$interface"
+    # The stock script then flushes nothing. A renewal of the same address skips this block, so the stock script
+    # updates the lifetime of the address.
+    unset old_ip_address
+fi
+
+exec "${STOCK_DHCLIENT_SCRIPT:-/sbin/dhclient-script}"
