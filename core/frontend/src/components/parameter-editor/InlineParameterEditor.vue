@@ -266,6 +266,10 @@ export default Vue.extend({
       return true
     },
     isValidType(input: number | string): boolean | string {
+      // Number('') is 0, so an empty field needs its own check
+      if (String(input).trim() === '' || !Number.isFinite(Number(input))) {
+        return 'This should be a number'
+      }
       input = Number(input)
       if (this.param?.paramType.type.includes('UINT')) {
         if (input < 0) {
