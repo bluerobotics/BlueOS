@@ -1,5 +1,5 @@
 <template>
-  <v-card class="mt-6">
+  <v-card data-testid="overview-onboard-sensors" class="mt-6">
     <v-card-title class="align-center">
       <v-icon left>
         mdi-chip
