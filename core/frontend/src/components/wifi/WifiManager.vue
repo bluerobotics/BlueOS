@@ -42,7 +42,44 @@
       </v-btn>
     </v-app-bar>
 
-    <v-sheet v-if="!wifi_is_loading">
+    <v-select
+      v-if="interface_items.length > 1"
+      id="wifi-interface-select"
+      :value="selected_interface"
+      :items="interface_items"
+      :label="t`Wifi interface`"
+      prepend-icon="mdi-wifi-cog"
+      hide-details
+      dense
+      class="mx-4 my-3"
+      @change="selectInterface"
+    >
+      <template #item="{ item }">
+        <div :class="{ 'text--disabled': item.hosting }">
+          <v-icon
+            left
+            :color="item.connected ? 'success' : undefined"
+          >
+            {{ item.hosting ? 'mdi-access-point' : item.connected ? 'mdi-wifi-check' : 'mdi-wifi-off' }}
+          </v-icon>
+          <span>{{ item.value }}</span>
+          <span class="ml-2 text--secondary">{{ item.description }}</span>
+        </div>
+      </template>
+      <template #selection="{ item }">
+        <span :class="{ 'text--disabled': item.hosting }">{{ item.value }}</span>
+        <span class="ml-2 text--secondary">{{ item.description }}</span>
+      </template>
+    </v-select>
+
+    <v-card-text
+      v-if="selected_hosting_interface"
+      class="text-body-1 text-center"
+    >
+      {{ t`${selected_hosting_interface} is in hotspot mode and cannot connect to networks.` }} <br>
+      {{ t`Turn off the hotspot to use it as a wifi client.` }}
+    </v-card-text>
+    <v-sheet v-else-if="!wifi_is_loading">
       <wifi-network-card
         v-if="current_network"
         connected
@@ -199,6 +236,7 @@ export default Vue.extend({
   data() {
     return {
       selected_network: null as Network | null,
+      picked_hosting_interface: null as string | null,
       show_connection_dialog: false,
       show_disconnection_dialog: false,
       show_hotspot_disconnect_warning: false,
@@ -216,6 +254,32 @@ export default Vue.extend({
     },
     wifi_status(): WifiStatus | null {
       return wifi.network_status
+    },
+    selected_hosting_interface(): string | null {
+      const name = this.picked_hosting_interface
+      return name !== null && wifi.hosting_interfaces.includes(name) ? name : null
+    },
+    selected_interface(): string | undefined {
+      return this.selected_hosting_interface ?? wifi.selected_interface ?? wifi.interfaces[0]
+    },
+    interface_items(): { value: string, connected: boolean, description: string, hosting: boolean }[] {
+      const clients = wifi.interfaces.map((name) => {
+        const status = wifi.interface_statuses[name]
+        const connected = status?.state === 'connected'
+        let description = t`disconnected`
+        if (connected) {
+          description = status.ssid
+        } else if (status === undefined) {
+          description = ''
+        }
+        return {
+          value: name, connected, description, hosting: false,
+        }
+      })
+      const hosting = wifi.hosting_interfaces.map((name) => ({
+        value: name, connected: false, description: t`hotspot mode`, hosting: true,
+      }))
+      return [...clients, ...hosting]
     },
     current_network(): Network | null {
       this.$emit('current-network', wifi.current_network)
@@ -275,6 +339,14 @@ export default Vue.extend({
     beacon.registerBeaconListener(this)
   },
   methods: {
+    async selectInterface(selected_interface: string): Promise<void> {
+      if (wifi.hosting_interfaces.includes(selected_interface)) {
+        this.picked_hosting_interface = selected_interface
+        return
+      }
+      this.picked_hosting_interface = null
+      await wifi.selectInterface(selected_interface)
+    },
     forgetNetwork(network: Network): void {
       wifi.forgettNetwork(network)
     },

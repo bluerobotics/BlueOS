@@ -12,7 +12,14 @@ export interface HotspotStatus {
     supported: boolean
   }
 
+export interface HotspotInterface {
+    name: string
+    // The card cannot connect to networks while it hosts the hotspot
+    dedicated: boolean
+}
+
 export interface WifiStatus {
+    interface?: string
     bssid: string
     freq: number
     ssid: string

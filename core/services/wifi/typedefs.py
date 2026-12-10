@@ -9,7 +9,14 @@ class HotspotStatus(BaseModel):
     enabled: bool
 
 
+class HotspotInterface(BaseModel):
+    name: str
+    # The card runs one interface at a time, so it cannot be a client while it hosts the hotspot
+    dedicated: bool = False
+
+
 class WifiStatus(BaseModel):
+    interface: Optional[str] = None
     bssid: Optional[str] = None
     freq: Optional[str] = None
     ssid: Optional[str] = None

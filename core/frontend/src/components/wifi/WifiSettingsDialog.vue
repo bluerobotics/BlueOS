@@ -26,6 +26,28 @@
             hide-details="auto"
             :rules="[isValidPassword]"
           />
+          <v-select
+            v-if="interfaces.length > 1"
+            id="hotspot-interface-select"
+            v-model="selected_hotspot_interface"
+            :items="interfaces"
+            item-text="name"
+            item-value="name"
+            :label="t`Hotspot interface`"
+            :hint="selected_is_dedicated ? t`This card cannot connect to networks while it hosts the hotspot.` : ''"
+            persistent-hint
+            hide-details="auto"
+          >
+            <template #item="{ item }">
+              <span>{{ item.name }}</span>
+              <span
+                v-if="item.dedicated"
+                class="ml-2 text--secondary"
+              >
+                {{ t`hotspot only` }}
+              </span>
+            </template>
+          </v-select>
 
           <v-checkbox
             v-model="enable_smart_hotspot"
@@ -65,8 +87,8 @@ import Notifier from '@/libs/notifier'
 import wifi from '@/store/wifi'
 import { wifi_service } from '@/types/frontend_services'
 import { VForm } from '@/types/vuetify'
-import { NetworkCredentials } from '@/types/wifi'
-import back_axios from '@/utils/api'
+import { HotspotInterface, NetworkCredentials } from '@/types/wifi'
+import back_axios, { isBackendOffline } from '@/utils/api'
 
 const notifier = new Notifier(wifi_service)
 
@@ -87,6 +109,8 @@ export default Vue.extend({
       inputed_ssid: wifi.hotspot_credentials?.ssid || '',
       inputed_password: wifi.hotspot_credentials?.password || '',
       enable_smart_hotspot: wifi.smart_hotspot_status || false,
+      selected_hotspot_interface: wifi.hotspot_interface,
+      hotspot_interfaces: [] as HotspotInterface[],
       saving_settings: false,
     }
   },
@@ -94,8 +118,39 @@ export default Vue.extend({
     form(): VForm {
       return this.$refs.form as VForm
     },
+    interfaces(): HotspotInterface[] {
+      return this.hotspot_interfaces
+    },
+    selected_is_dedicated(): boolean {
+      return this.hotspot_interfaces.some(
+        ({ name, dedicated }) => dedicated && name === this.selected_hotspot_interface,
+      )
+    },
+  },
+  watch: {
+    show(value: boolean): void {
+      if (value) {
+        this.selected_hotspot_interface = wifi.hotspot_interface
+        this.fetchHotspotInterfaces()
+      }
+    },
   },
   methods: {
+    async fetchHotspotInterfaces(): Promise<void> {
+      await back_axios({
+        method: 'get',
+        url: `${wifi.API_URL}/hotspot_interfaces`,
+        timeout: 10000,
+      })
+        .then((response) => {
+          this.hotspot_interfaces = response.data
+        })
+        .catch((error) => {
+          this.hotspot_interfaces = []
+          if (isBackendOffline(error)) { return }
+          notifier.pushBackError('HOTSPOT_INTERFACES_FETCH_FAIL', error, true)
+        })
+    },
     async saveSettings(): Promise<boolean> {
       if (!this.form.validate()) {
         return false
@@ -127,6 +182,23 @@ export default Vue.extend({
           .catch((error) => {
             notifier.pushBackError('SMART_HOTSPOT_TOGGLE_FAIL', error, true)
           })
+        const hotspot_interface = this.selected_hotspot_interface
+        if (hotspot_interface !== null && hotspot_interface !== wifi.hotspot_interface) {
+          await back_axios({
+            method: 'post',
+            url: `${wifi.API_URL}/hotspot_interface`,
+            params: { interface: hotspot_interface },
+            // Moving the hotspot restarts it, which can take a while
+            timeout: 60000,
+          })
+            .then(() => {
+              wifi.setHotspotInterface(hotspot_interface)
+              notifier.pushSuccess('HOTSPOT_INTERFACE_UPDATE_SUCCESS', t`Successfully updated hotspot interface.`)
+            })
+            .catch((error) => {
+              notifier.pushBackError('HOTSPOT_INTERFACE_UPDATE_FAIL', error, true)
+            })
+        }
         this.showDialog(false)
         return true
       } catch (error) {
