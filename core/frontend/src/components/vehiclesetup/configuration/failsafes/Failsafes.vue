@@ -1,5 +1,5 @@
 <template>
-  <div v-if="params_finished_loaded" class="pt-1 pb-1">
+  <div v-if="params_finished_loaded" data-testid="failsafes" class="pt-1 pb-1">
     <div class="ma-3 pa-1 d-flex flex-row flex-wrap flex-grow-0 justify-center failsafes-container">
       <failsafe-card
         v-for="failsafeDefinition in failsafes"

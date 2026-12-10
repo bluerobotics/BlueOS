@@ -1,6 +1,7 @@
 <template>
   <v-card
     v-if="all_required_params_are_available"
+    data-testid="failsafe-card"
     elevation="2"
     :class="{ 'disabled-failsafe': is_disabled }"
     class="mb-4 mt-4 pa-4 d-flex flex-column flex-sm-row flex-grow-0 justify-left failsafe-card"
