@@ -1,5 +1,5 @@
 <template>
-  <v-card class="battery-card mb-4" elevation="2">
+  <v-card data-testid="power-battery-card" class="battery-card mb-4" elevation="2">
     <v-card-title class="d-flex align-center">
       <v-icon left>
         mdi-battery
