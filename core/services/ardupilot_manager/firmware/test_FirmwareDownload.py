@@ -1,9 +1,11 @@
 import asyncio
 import os
 import platform
+from types import SimpleNamespace
 
 import aiohttp
 import pytest
+from exceptions import FirmwareDownloadFail
 from firmware.FirmwareDownload import FirmwareDownloader
 from typedefs import Platform, Vehicle
 
@@ -78,6 +80,8 @@ def test_fetch_retries_transient_errors(monkeypatch: pytest.MonkeyPatch) -> None
 
     class FakeResponse:
         status = 200
+        url = SimpleNamespace(scheme="https")
+        history = ()
 
         def raise_for_status(self) -> None:
             pass
@@ -101,6 +105,58 @@ def test_fetch_retries_transient_errors(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(asyncio, "sleep", no_sleep)
     assert asyncio.run(FirmwareDownloader._fetch("https://example.invalid/file")) == b"data"
     assert calls["count"] == 3
+
+
+def test_fetch_refuses_redirect_through_http(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Hop:
+        url = SimpleNamespace(scheme="http")
+
+    class DowngradedResponse:
+        status = 200
+        url = SimpleNamespace(scheme="https")
+        history = (Hop(),)
+
+        def raise_for_status(self) -> None:
+            pass
+
+        async def read(self) -> bytes:
+            return b"data"
+
+        async def __aenter__(self) -> "DowngradedResponse":
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            pass
+
+    monkeypatch.setattr(aiohttp.ClientSession, "get", lambda *_, **__: DowngradedResponse())
+    with pytest.raises(FirmwareDownloadFail, match="redirect from https"):
+        asyncio.run(FirmwareDownloader._fetch("https://example.invalid/file"))
+    assert asyncio.run(FirmwareDownloader._fetch("http://example.invalid/file")) == b"data"
+
+
+def test_fetch_accepts_redirect_through_https_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Hop:
+        url = SimpleNamespace(scheme="https")
+
+    class RedirectedResponse:
+        status = 200
+        url = SimpleNamespace(scheme="https")
+        history = (Hop(),)
+
+        def raise_for_status(self) -> None:
+            pass
+
+        async def read(self) -> bytes:
+            return b"data"
+
+        async def __aenter__(self) -> "RedirectedResponse":
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            pass
+
+    monkeypatch.setattr(aiohttp.ClientSession, "get", lambda *_, **__: RedirectedResponse())
+    assert asyncio.run(FirmwareDownloader._fetch("https://example.invalid/file")) == b"data"
 
 
 def test_fetch_does_not_retry_client_errors(monkeypatch: pytest.MonkeyPatch) -> None:

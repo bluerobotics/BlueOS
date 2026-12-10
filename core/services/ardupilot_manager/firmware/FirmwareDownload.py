@@ -64,6 +64,14 @@ class FirmwareDownloader:
                 connector = aiohttp.TCPConnector(ssl=FirmwareDownloader._create_ssl_context())
                 async with aiohttp.ClientSession(connector=connector) as session:
                     async with session.get(url) as response:
+                        # aiohttp follows redirects, and a hop over plain http would drop the TLS protection
+                        insecure_hop = next(
+                            (hop for hop in (*response.history, response) if hop.url.scheme != "https"), None
+                        )
+                        if urlparse(url).scheme == "https" and insecure_hop:
+                            raise FirmwareDownloadFail(
+                                f"Refusing a redirect from https to plain http: {insecure_hop.url}"
+                            )
                         response.raise_for_status()
                         return await response.read()
             except (aiohttp.ClientError, asyncio.TimeoutError) as error:
