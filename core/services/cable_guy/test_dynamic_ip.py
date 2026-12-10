@@ -22,11 +22,7 @@ def fixture_cable_guy(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterat
     monkeypatch.setattr(appdirs, "user_config_dir", lambda *args, **kwargs: str(tmp_path))
     for name in ("IW", "IPRoute", "NDB"):
         monkeypatch.setattr(pyroute2, name, MagicMock())
-    monkeypatch.setitem(
-        sys.modules,
-        "networksetup",
-        SimpleNamespace(AbstractNetworkHandler=object, NetworkHandlerDetector=object),
-    )
+    sys.modules["networksetup"] = SimpleNamespace(AbstractNetworkHandler=object, NetworkHandlerDetector=object)  # type: ignore[assignment]
     monkeypatch.setattr(psutil, "net_if_addrs", lambda: {"enx0a1b2c": []})
 
     import main  # pylint: disable=import-outside-toplevel
@@ -66,7 +62,7 @@ def test_client_marker_is_saved_after_the_trigger_succeeds(cable_guy: Any) -> No
     assert "enx0a1b2c" in saved_names(cable_guy)
 
 
-def test_client_marker_is_not_saved_when_the_trigger_fails(cable_guy: Any) -> None:
+def test_client_marker_is_not_saved_when_the_handler_raises(cable_guy: Any) -> None:
     cable_guy.manager.network_handler.trigger_dynamic_ip_acquisition.side_effect = RuntimeError("dhclient failed")
     client = TestClient(cable_guy.app, raise_server_exceptions=False)
 
