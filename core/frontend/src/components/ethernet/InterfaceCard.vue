@@ -1,5 +1,6 @@
 <template>
   <v-expansion-panel
+    data-testid="ethernet-interface-card"
     flat
   >
     <v-expansion-panel-header color="primary">

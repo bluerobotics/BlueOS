@@ -1,5 +1,6 @@
 <template>
   <v-dialog
+    data-testid="ethernet-address-deletion-dialog"
     width="350"
     :value="show"
     @input="resolve"
