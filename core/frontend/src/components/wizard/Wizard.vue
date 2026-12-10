@@ -1,6 +1,7 @@
 <template>
   <v-dialog
     v-model="should_open"
+    data-testid="wizard"
     transition="dialog-top-transition"
     width="800"
     height="400"
@@ -39,7 +40,7 @@
         </v-stepper-header>
 
         <v-stepper-items>
-          <v-stepper-content step="0">
+          <v-stepper-content data-testid="wizard-step-welcome" step="0">
             <v-card class="ma-2 pa-5">
               <div class="welcome" style="display: flex; justify-content: center; align-items: center; width: 100%;">
                 {{ t`Welcome to BlueOS!` }}
@@ -50,6 +51,7 @@
             <v-row class="pa-5 justify-space-between">
               <v-row class="pl-3 pt-2">
                 <v-btn
+                  data-testid="wizard-skip-button"
                   color="warning darken"
                   class="mr-5"
                   @click="show_skip = true"
@@ -58,6 +60,7 @@
                 </v-btn>
               </v-row>
               <v-btn
+                data-testid="wizard-start-button"
                 color="primary"
                 @click="nextStep()"
               >
@@ -65,7 +68,7 @@
               </v-btn>
             </v-row>
           </v-stepper-content>
-          <v-stepper-content step="1">
+          <v-stepper-content data-testid="wizard-step-internet" step="1">
             <RequireInternet
               v-if="step_number === 1"
               @next="nextStep()"
@@ -80,7 +83,7 @@
               </v-btn>
             </v-row>
           </v-stepper-content>
-          <v-stepper-content step="2">
+          <v-stepper-content data-testid="wizard-step-vehicle" step="2">
             <v-alert
               v-if="board_not_detected"
               type="warning"
@@ -161,10 +164,10 @@
             </v-row>
           </v-stepper-content>
 
-          <v-stepper-content step="3">
+          <v-stepper-content data-testid="wizard-step-customize" step="3">
             <div class="d-flex flex-column align-center">
-              <v-text-field v-model="vehicle_name" :label="t`Vehicle Name`" />
-              <v-text-field v-model="mdns_name" :label="t`MDNS Name`" />
+              <v-text-field v-model="vehicle_name" data-testid="wizard-vehicle-name" :label="t`Vehicle Name`" />
+              <v-text-field v-model="mdns_name" data-testid="wizard-hostname" :label="t`MDNS Name`" />
             </div>
             <ScriptLoader
               v-if="should_open"
@@ -199,7 +202,7 @@
             </v-row>
           </v-stepper-content>
 
-          <v-stepper-content step="4">
+          <v-stepper-content data-testid="wizard-step-configure" step="4">
             <div class="d-flex flex-column align-center">
               <component
                 :is="current_page"
@@ -236,7 +239,7 @@
             </v-row>
           </v-stepper-content>
 
-          <v-stepper-content step="5">
+          <v-stepper-content data-testid="wizard-step-done" step="5">
             <v-alert :value="true" type="success">
               {{ t`Your vehicle is ready to use!` }}
             </v-alert>
@@ -268,6 +271,7 @@
     </v-card>
     <v-dialog
       v-model="show_skip"
+      data-testid="wizard-abort-dialog"
       width="fit-content"
       max-width="80%"
     >
@@ -282,6 +286,7 @@
         <v-card-actions class="justify-center pa-4">
           <v-btn
             v-tooltip="t`The wizard will show again during BlueOS usage`"
+            data-testid="wizard-remind-button"
             color="warning"
             @click="skipWizard()"
           >
@@ -290,6 +295,7 @@
           <v-spacer />
           <v-btn
             v-tooltip="t`The wizard will only show if BlueOS is updated and further configuration is necessary`"
+            data-testid="wizard-abort-button"
             color="error"
             @click="skipWizard(false)"
           >
