@@ -1,5 +1,5 @@
 <template>
-  <v-card>
+  <v-card data-testid="overview-vehicle-info">
     <v-card-title class="align-center">
       <v-icon left>
         mdi-robot-industrial

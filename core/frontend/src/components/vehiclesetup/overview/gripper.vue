@@ -1,5 +1,5 @@
 <template>
-  <v-card class="pa-2">
+  <v-card data-testid="overview-gripper-card" class="pa-2">
     <v-card-title class="align-center">
       <v-icon left>
         mdi-hand-back-right
