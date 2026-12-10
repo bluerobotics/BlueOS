@@ -1,5 +1,5 @@
 <template>
-  <v-card class="pa-2 mx-auto" min-width="100%">
+  <v-card data-testid="dns-configuration" class="pa-2 mx-auto" min-width="100%">
     <v-card-title class="text-md-center" max-width="30">
       {{ t`Host DNS nameservers` }}
     </v-card-title>
