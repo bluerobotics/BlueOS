@@ -1,6 +1,6 @@
 <template>
   <div class="main-container">
-    <v-card v-if="params_finished_loaded" outline class="pa-5 mt-4 mr-2 mb-2 main-card">
+    <v-card v-if="params_finished_loaded" data-testid="vehicle-body-card" outline class="pa-5 mt-4 mr-2 mb-2 main-card">
       <v-card v-if="params_finished_loaded" outline class="pa-5 mt-4 mr-2 mb-2">
         <v-card-title>
           {{ t`Frame` }} <parameter-label :param="frame_parameter" label="" />

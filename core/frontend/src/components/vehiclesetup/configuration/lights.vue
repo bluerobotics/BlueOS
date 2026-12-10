@@ -1,6 +1,6 @@
 <template>
   <div class="main-container">
-    <v-card>
+    <v-card data-testid="lights-config-card">
       <v-card-title> {{ t`Lights 1` }} </v-card-title>
       <v-card-text>
         {{ t`The output pin for the primary set of lights:` }}
