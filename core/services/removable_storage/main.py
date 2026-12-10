@@ -116,7 +116,8 @@ def device_name(node: dict[str, Any], path: str, used_names: set[str]) -> str:
     kname = PurePosixPath(node.get("kname") or path).name
     identifier = node.get("uuid") or kname
     name = safe_name(f"{node['label']}-{identifier}" if node.get("label") else identifier)
-    return name if name not in used_names else safe_name(f"{name}-{kname}")
+    # Truncate the base so the kname suffix survives safe_name's 64 character limit and keeps the name unique.
+    return name if name not in used_names else safe_name(f"{name[: 63 - len(kname)]}-{kname}")
 
 
 def parse_lsblk(payload: str) -> list[StorageDevice]:
