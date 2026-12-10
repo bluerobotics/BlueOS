@@ -4,26 +4,31 @@ Responsible for interacting with dockerhub
 adapted from https://github.com/al4/docker-registry-list
 """
 
-import asyncio
 import platform
-import socket
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from functools import partial
-from typing import Any, List, Optional, Tuple
+from typing import List, Optional, Tuple
 from warnings import warn
 
-import aiohttp
+from commonwealth.dockerhub import DockerHubRegistryClient
+from commonwealth.dockerhub.http import (
+    get_json_with_retry,
+    is_name_resolution_error,
+    open_session,
+)
 from loguru import logger
 
-RETRY_ATTEMPTS = 3
+__all__ = [
+    "DNS_FAILURE_MESSAGE",
+    "TagFetcher",
+    "TagMetadata",
+    "get_current_arch",
+    "remote_tags_error_message",
+]
+
 DNS_FAILURE_MESSAGE = (
     "Cannot resolve Docker Hub. The vehicle can still reach the internet by IP. "
     "Check DNS nameservers under Network, or use Manual Upload."
 )
-
-# Unreachable DockerHub used to hang on aiohttp's 5-minute default timeout.
-DOCKERHUB_TIMEOUT = aiohttp.ClientTimeout(total=60, connect=10)
 
 
 def get_current_arch() -> str:
@@ -44,107 +49,10 @@ def get_current_arch() -> str:
             raise RuntimeError(f"Unknown architecture! {machine}")
 
 
-def is_name_resolution_error(error: BaseException) -> bool:
-    if isinstance(error, socket.gaierror):
-        return True
-    if isinstance(getattr(error, "os_error", None), socket.gaierror):
-        return True
-    # e.g. lookup auth.docker.io on 192.168.31.1:53: i/o timeout
-    message = str(error).lower()
-    return "lookup " in message and ":53" in message
-
-
 def remote_tags_error_message(error: BaseException) -> str:
     if is_name_resolution_error(error):
         return DNS_FAILURE_MESSAGE
     return f"error fetching online tags: {error}"
-
-
-# getaddrinfo is not cancellable. Cap threads so leftover AAAA cannot fill the default pool.
-_HUB_DNS = ThreadPoolExecutor(max_workers=2, thread_name_prefix="hub-dns")
-_DNS_FAMILY_TIMEOUT_S = 2.0
-
-
-class _FamilyRaceResolver(aiohttp.abc.AbstractResolver):
-    """Resolve AF_INET and AF_INET6 in parallel. Keep every family that answers."""
-
-    async def _resolve_family(self, host: str, port: int, family: int) -> List[Any]:
-        loop = asyncio.get_running_loop()
-        infos = await loop.run_in_executor(
-            _HUB_DNS,
-            partial(socket.getaddrinfo, host, port, family, socket.SOCK_STREAM, socket.IPPROTO_TCP),
-        )
-        hosts: List[Any] = []
-        for address_family, _type, proto, _name, address in infos:
-            hosts.append(
-                {
-                    "hostname": host,
-                    "host": address[0],
-                    "port": address[1],
-                    "family": address_family,
-                    "proto": proto,
-                    "flags": socket.AI_NUMERICHOST | socket.AI_NUMERICSERV,
-                }
-            )
-        return hosts
-
-    async def resolve(self, host: str, port: int = 0, family: int = socket.AF_UNSPEC) -> List[Any]:
-        if family != socket.AF_UNSPEC:
-            return await self._resolve_family(host, port, family)
-
-        last_error: Optional[BaseException] = None
-
-        async def lookup(fam: int) -> List[Any]:
-            nonlocal last_error
-            try:
-                return await asyncio.wait_for(
-                    self._resolve_family(host, port, fam),
-                    timeout=_DNS_FAMILY_TIMEOUT_S,
-                )
-            except OSError as error:
-                last_error = error
-                return []
-
-        v4, v6 = await asyncio.gather(lookup(socket.AF_INET), lookup(socket.AF_INET6))
-        hosts = [*v4, *v6]
-        if hosts:
-            return hosts
-        if last_error is not None:
-            raise last_error
-        raise socket.gaierror(socket.EAI_NONAME, f"Name or service not known: {host}")
-
-    async def close(self) -> None:
-        pass
-
-
-def _session() -> aiohttp.ClientSession:
-    return aiohttp.ClientSession(
-        connector=aiohttp.TCPConnector(
-            resolver=_FamilyRaceResolver(),
-            happy_eyeballs_delay=0.25,
-        ),
-        timeout=DOCKERHUB_TIMEOUT,
-    )
-
-
-async def get_json_with_retry(session: aiohttp.ClientSession, url: str, **kwargs: Any) -> Tuple[int, str, Any]:
-    last_error: Optional[BaseException] = None
-    for attempt in range(1, RETRY_ATTEMPTS + 1):
-        try:
-            async with session.get(url, **kwargs) as resp:
-                if resp.status != 200:
-                    return resp.status, await resp.text(), None
-                return resp.status, "", await resp.json(content_type=None)
-        except Exception as error:
-            if not (isinstance(error, aiohttp.ClientConnectorError) or is_name_resolution_error(error)):
-                raise
-            last_error = error
-            if attempt == RETRY_ATTEMPTS:
-                raise
-            logger.warning(f"Docker Hub GET {url} failed: {error} (attempt {attempt}/{RETRY_ATTEMPTS})")
-            await asyncio.sleep(0.5)
-    assert last_error is not None
-    raise last_error
 
 
 @dataclass
@@ -162,56 +70,38 @@ class TagMetadata:
 class TagFetcher:
     """Fetches remote tags for a given image"""
 
-    index_url: str = "https://index.docker.io"
     docker_url: str = "https://hub.docker.com/"
 
     @staticmethod
-    async def _get_token(auth_url: str, image_name: str) -> str:
-        """[summary]
-        Gets a token for dockerhub.com
-        Args:
-            auth_url: authentication url, default to https://auth.docker.io
-            image_name: image name, for example "bluerobotics/core"
+    async def fetch_sha(metadata: TagMetadata, client: DockerHubRegistryClient) -> str:
+        """Return the image id displayed by 'docker image ls'."""
+        # images[].digest is that architecture's manifest, not the tag index.
+        # Its config descriptor is the image id, so the config blob is not fetched.
+        resolved = await client.linux_manifests(f"{metadata.repository}@{metadata.digest}")
+        manifest = resolved[0][1] if resolved else None
+        descriptor = manifest.get("config") if isinstance(manifest, dict) else None
+        digest = descriptor.get("digest") if isinstance(descriptor, dict) else None
+        if not isinstance(digest, str) or not digest:
+            raise RuntimeError(f"Manifest {metadata.digest} for {metadata.repository} has no image config")
+        return digest
 
-        Raises:
-            Exception: Raised if unable to get the token
-
-        Returns:
-            The token
-        """
-        payload = {
-            "service": "registry.docker.io",
-            "scope": f"repository:{image_name}:pull",
-        }
-
-        async with _session() as session:
-            status, _text, data = await get_json_with_retry(session, auth_url + "/token", params=payload)
-            if status != 200 or data is None:
-                warn(f"Error status {status}")
-                raise RuntimeError("Could not get auth token")
-            return str(data["token"])
-
-    async def fetch_sha(self, metadata: TagMetadata) -> str:
-        """Fetches the digest sha from a tag. This returns the image id displayed by 'docker image ls'"""
-        header = {
-            "Authorization": f"Bearer {self.last_token}",
-            "Accept": "application/vnd.docker.distribution.manifest.v2+json,application/vnd.oci.image.manifest.v1+json",
-        }
-        async with _session() as session:
-            url = f"{self.index_url}/v2/{metadata.repository}/manifests/{metadata.digest}"
-            status, text, data = await get_json_with_retry(session, url, headers=header)
-            if status != 200 or data is None:
-                warn(f"Error status {status}")
-                raise RuntimeError(f"Failed getting sha from DockerHub at {url} : {status} : {text}")
-            return str(data["config"]["digest"])
+    async def _assign_sha(self, tag: TagMetadata, client: DockerHubRegistryClient, errors: List[str]) -> bool:
+        """Store the image id on tag. Return True when name resolution failed."""
+        try:
+            tag.sha = await self.fetch_sha(tag, client)
+        except Exception as new_error:
+            if is_name_resolution_error(new_error):
+                errors.append(DNS_FAILURE_MESSAGE)
+                return True
+            errors.append(f"Error fetching sha for {tag.tag}: {new_error}")
+        return False
 
     async def fetch_remote_tags(self, repository: str, local_images: List[str]) -> Tuple[str, List[TagMetadata]]:
         """Fetches the tags available for an image in DockerHub"""
         logger.info("fetching", repository)
-        errors = []
+        errors: List[str] = []
         dns_failed = False
-        self.last_token = await self._get_token(auth_url="https://auth.docker.io", image_name=repository)
-        async with _session() as session:
+        async with DockerHubRegistryClient() as client, open_session() as session:
             status, text, data = await get_json_with_retry(
                 session,
                 f"{self.docker_url}/v2/repositories/{repository}/tags/?page_size=200&page=1&ordering=last_updated",
@@ -250,13 +140,6 @@ class TagFetcher:
                             digest=image["digest"],
                         )
                         if tag.tag in local_images and not dns_failed:
-                            try:
-                                tag.sha = await self.fetch_sha(tag)
-                            except Exception as new_error:
-                                if is_name_resolution_error(new_error):
-                                    errors.append(DNS_FAILURE_MESSAGE)
-                                    dns_failed = True
-                                elif str(new_error) not in errors:
-                                    errors.append(f"Error fetching sha for {tag}: {new_error}")
+                            dns_failed = await self._assign_sha(tag, client, errors)
                         valid_images.append(tag)
             return "\n".join(errors), valid_images

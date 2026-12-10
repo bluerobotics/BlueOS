@@ -10,6 +10,7 @@ import aiodocker
 import aiohttp
 import appdirs
 import docker
+from commonwealth.dockerhub.http import is_name_resolution_error
 from fastapi import Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from loguru import logger
@@ -17,7 +18,6 @@ from utils.dockerhub import (
     DNS_FAILURE_MESSAGE,
     TagFetcher,
     get_current_arch,
-    is_name_resolution_error,
     remote_tags_error_message,
 )
 
