@@ -10,6 +10,10 @@ from loguru import logger
 
 # PROTO_BOOT followed by PROTO_EOC, from ArduPilot's bootloader protocol
 BOOTLOADER_BOOT_COMMAND = b"\x30\x20"
+# The bootloader can enumerate on another node than the running firmware. The uploader accepts a comma-separated list
+# of ports with globs. These are the bootloader USB name patterns of `default_ports` in ArduPilot's
+# Tools/scripts/uploader.py, so re-sync them when that list changes
+BOOTLOADER_PORT_PATTERNS = "/dev/serial/by-id/usb-*-BL_*,/dev/serial/by-id/usb-*_BL_*"
 
 
 class FirmwareUploader:
@@ -60,7 +64,7 @@ class FirmwareUploader:
             self.binary(),
             firmware_path,
             "--port",
-            str(self._autopilot_port),
+            f"{self._autopilot_port},{BOOTLOADER_PORT_PATTERNS}",
             "--baud-bootloader",
             str(self._baudrate_bootloader),
             "--baud-flightstack",

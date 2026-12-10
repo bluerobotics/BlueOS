@@ -5,7 +5,7 @@ import pty
 
 import pytest
 from exceptions import FirmwareUploadFail
-from firmware.FirmwareUpload import FirmwareUploader
+from firmware.FirmwareUpload import BOOTLOADER_PORT_PATTERNS, FirmwareUploader
 
 # Mimics ArduPilot's uploader.py: no explicit flush and, after refusing a firmware for another board, retries forever
 MISMATCHED_BOARD_UPLOADER = """
@@ -14,6 +14,11 @@ with open(os.path.join(os.path.dirname(__file__), "uploader.pid"), "w", encoding
 print("WARNING: Firmware not suitable for this board (board_type=9 (fmuv3) board_id=1013 (None))")
 while True:
     time.sleep(1)
+"""
+
+ARGV_RECORDING_UPLOADER = """
+with open(os.path.join(os.path.dirname(__file__), "argv.txt"), "w", encoding="utf-8") as argv_file:
+    argv_file.write(sys.argv[sys.argv.index("--port") + 1])
 """
 
 FAILING_UPLOADER = """
@@ -54,3 +59,15 @@ def test_upload_reports_uploader_failure(tmp_path: pathlib.Path, monkeypatch: py
 
     with pytest.raises(FirmwareUploadFail, match="non-zero code 1.*Program CRC failed"):
         asyncio.run(FirmwareUploader().upload(tmp_path / "custom.apj"))
+
+
+@pytest.mark.timeout(30)
+def test_upload_also_waits_on_bootloader_ports(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    install_fake_uploader(tmp_path, monkeypatch, ARGV_RECORDING_UPLOADER)
+    uploader = FirmwareUploader()
+    uploader.set_autopilot_port(pathlib.Path("/dev/ttyACM0"))
+
+    asyncio.run(uploader.upload(tmp_path / "custom.apj"))
+
+    ports = (tmp_path / "argv.txt").read_text(encoding="utf-8").split(",")
+    assert ports == ["/dev/ttyACM0", *BOOTLOADER_PORT_PATTERNS.split(",")]
