@@ -51,7 +51,11 @@
         <StatusTextWatcher :style="`display : ${status_type === 'error' ? 'block' : 'none'};`" />
       </v-card-text>
       <v-card-actions class="justify-center">
-        <v-btn color="primary" :disabled="calibrating || !compass_mask || !coordinates" @click="calibrate()">
+        <v-btn
+          color="primary"
+          :disabled="calibrating || !compass_mask || !coordinates || priority_change_pending"
+          @click="calibrate()"
+        >
           {{ t`Calibrate` }}
         </v-btn>
         <reboot-button />
@@ -70,6 +74,8 @@ import mavlink2rest from '@/libs/MAVLink2Rest'
 import { MavCmd, MavResult } from '@/libs/MAVLink2Rest/mavlink2rest-ts/messages/mavlink2rest-enum'
 import autopilot_data from '@/store/autopilot'
 import { deviceId } from '@/utils/deviceid_decoder'
+
+import { compassPriorityChangePending } from './compassPriority'
 
 export default {
   name: 'LargeVehicleCompassCalibrator',
@@ -93,6 +99,11 @@ export default {
       status_type: '' as string | undefined,
       status_text: '' as string | undefined,
     }
+  },
+  computed: {
+    priority_change_pending(): boolean {
+      return compassPriorityChangePending(this.compass_mask)
+    },
   },
   methods: {
     calibrationFinished() {

@@ -331,6 +331,7 @@ import DefaultParamLoader from './DefaultParamLoader.vue'
 import RequireInternet from './RequireInternet.vue'
 import ScriptLoader from './ScriptLoader.vue'
 
+// Mirrored by WIZARD_VERSION in tests/e2e/blueos/browser.py, update it too
 const WIZARD_VERSION = 4
 
 const REPOSITORY_ROOT = 'https://docs.bluerobotics.com/Blueos-Parameter-Repository'
