@@ -558,3 +558,55 @@ async def test_pull_version_pulls_by_reference_only() -> None:
         pass
 
     assert pull_calls == [(("bluerobotics/blueos-core:master",), {"stream": True})]
+
+
+@pytest.mark.parametrize(
+    "message, expected",
+    [
+        ("lookup auth.docker.io on 192.168.31.1:53: i/o timeout", DNS_FAILURE_MESSAGE),
+        (
+            "filesystem layer verification failed for digest sha256:abc",
+            "error while pulling image: filesystem layer verification failed for digest sha256:abc",
+        ),
+    ],
+)
+async def test_pull_version_error_line_in_stream(message: str, expected: str) -> None:
+    async def _pull(*_args: Any, **_kwargs: Any) -> Any:
+        yield {"status": "Pulling fs layer", "id": "abc"}
+        yield {"error": message, "errorDetail": {"message": message}}
+        yield {"status": "Downloaded newer image for bluerobotics/blueos-core:master"}
+
+    client = mock.AsyncMock()
+    client.images.pull = _pull
+    response = await VersionChooser(client).pull_version("bluerobotics/blueos-core", "master")
+    payloads = [json.loads(chunk) async for chunk in response.body_iterator]
+
+    assert payloads == [{"status": "Pulling fs layer", "id": "abc"}, {"error": expected}]
+
+
+async def test_pull_version_null_error_detail_is_not_an_error() -> None:
+    async def _pull(*_args: Any, **_kwargs: Any) -> Any:
+        yield {"error": "", "errorDetail": None}
+        yield {"status": "Downloaded newer image for bluerobotics/blueos-core:master"}
+
+    client = mock.AsyncMock()
+    client.images.pull = _pull
+    response = await VersionChooser(client).pull_version("bluerobotics/blueos-core", "master")
+    payloads = [json.loads(chunk) async for chunk in response.body_iterator]
+
+    assert payloads == [
+        {"error": "", "errorDetail": None},
+        {"status": "Downloaded newer image for bluerobotics/blueos-core:master"},
+    ]
+
+
+async def test_pull_version_error_detail_only_is_an_error() -> None:
+    async def _pull(*_args: Any, **_kwargs: Any) -> Any:
+        yield {"errorDetail": {"message": "unauthorized"}}
+
+    client = mock.AsyncMock()
+    client.images.pull = _pull
+    response = await VersionChooser(client).pull_version("bluerobotics/blueos-core", "master")
+    payloads = [json.loads(chunk) async for chunk in response.body_iterator]
+
+    assert payloads == [{"error": "error while pulling image: unauthorized"}]

@@ -150,6 +150,9 @@ class VersionChooser:
         async def generate() -> AsyncGenerator[bytes, None]:
             try:
                 async for line in self.client.images.pull(f"{repository}:{tag}", stream=True):
+                    # aiodocker does not raise on an error line inside the stream
+                    if error_message := line.get("error") or (line.get("errorDetail") or {}).get("message"):
+                        raise RuntimeError(error_message)
                     yield json.dumps(line).encode("utf-8")
             except Exception as e:
                 logger.error(f"pull of {repository}:{tag}  failed: {e}")
