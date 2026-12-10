@@ -1,5 +1,5 @@
 <template>
-  <v-container>
+  <v-container data-testid="log-manager">
     <v-card
       v-if="logs_fetched"
       elevation="1"
