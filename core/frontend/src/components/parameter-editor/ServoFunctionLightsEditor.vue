@@ -6,6 +6,7 @@
       </v-col>
       <v-col cols="6">
         <inline-parameter-editor
+          :auto-set="true"
           :label="steps_param?.name"
           :param="steps_param"
         />
