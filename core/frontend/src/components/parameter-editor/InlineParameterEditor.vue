@@ -52,13 +52,13 @@
 
         <!-- Text input for numbers -->
         <v-text-field
-          v-if="custom_input || (!param?.options && !param?.bitmask)"
+          v-if="uses_text_field"
           v-model="internal_new_value_as_string"
           dense
           type="number"
           :step="param.increment ?? 0.01"
           :suffix="param.units"
-          :rules="forcing_input ? [] : [isInRange, isValidType]"
+          :rules="active_rules"
           :loading="waiting_for_param_update"
           :disabled="disabled"
           @blur="updateVariables"
@@ -156,6 +156,16 @@ export default Vue.extend({
     edited_bitmask_value(): number {
       return this.selected_bitflags.reduce((accumulator, current) => accumulator + current, 0)
     },
+    uses_text_field(): boolean {
+      return this.custom_input || !this.param?.options && !this.param?.bitmask
+    },
+    active_rules(): ((input: number | string) => boolean | string)[] {
+      // Force skips only the range, a wrong type is never sent
+      return this.forcing_input ? [this.isValidType] : [this.isInRange, this.isValidType]
+    },
+    has_rule_errors(): boolean {
+      return this.active_rules.some((rule) => rule(this.internal_new_value_as_string) !== true)
+    },
     show_advanced_checkbox(): boolean {
       return typeof this.isInRange(this.internal_new_value ?? 0) === 'string'
     },
@@ -191,8 +201,15 @@ export default Vue.extend({
     },
     is_form_valid(valid) {
       this.$emit('form-valid-change', valid)
-      if (!valid) {
-        this.forcing_input = true
+    },
+    show_advanced_checkbox(shown: boolean) {
+      if (!shown) {
+        this.forcing_input = false
+      }
+    },
+    forcing_input(forced: boolean) {
+      if (forced) {
+        this.saveEditedParam()
       }
     },
     internal_new_value() {
@@ -248,7 +265,8 @@ export default Vue.extend({
       }
       return true
     },
-    isValidType(input: number): boolean | string {
+    isValidType(input: number | string): boolean | string {
+      input = Number(input)
       if (this.param?.paramType.type.includes('UINT')) {
         if (input < 0) {
           return 'This parameter must be a positive Integer'
@@ -286,7 +304,8 @@ export default Vue.extend({
       if (this.param_value === this.internal_new_value) {
         return
       }
-      if (!this.forcing_input && !this.is_form_valid) {
+      // is_form_valid lags one keystroke behind the field, so the rules are checked here
+      if (this.uses_text_field && this.has_rule_errors) {
         return
       }
       if (this.param == null) {
@@ -327,9 +346,6 @@ export default Vue.extend({
       }
 
       this.saveEditedParam()
-      if (!this.is_form_valid) {
-        this.forcing_input = true
-      }
     },
   },
 })
