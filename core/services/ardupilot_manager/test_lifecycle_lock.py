@@ -36,6 +36,15 @@ def fixture_lifecycle() -> Lifecycle:
     return Lifecycle()
 
 
+@pytest.fixture(name="ping_sync", autouse=True)
+def fixture_ping_sync(lifecycle: Lifecycle) -> Iterator[AsyncMock]:
+    async def sync(_: Any) -> None:
+        lifecycle.calls.append("sync_ping")
+
+    with patch("autopilot_manager.sync_ping_ignored_ports", AsyncMock(side_effect=sync)) as mock:
+        yield mock
+
+
 @pytest.fixture(name="manager")
 def fixture_manager(lifecycle: Lifecycle) -> Iterator[AutoPilotManager]:
     manager = AutoPilotManager.__new__(AutoPilotManager)
@@ -87,8 +96,17 @@ async def test_failed_install_starts_autopilot_again(manager: AutoPilotManager, 
         with pytest.raises(RuntimeError):
             await manager.install_firmware_from_url("https://example.invalid/fw", SITL)
 
-    assert lifecycle.calls == ["kill", "start"]
+    assert lifecycle.calls == ["sync_ping", "kill", "start"]
     assert not manager._lifecycle_lock.locked()
+
+
+@pytest.mark.parametrize("install", ["install_from_file", "install_from_url", "restore_default"])
+async def test_install_tells_ping_to_ignore_the_bootloader_before_the_autopilot_stops(
+    manager: AutoPilotManager, lifecycle: Lifecycle, install: str
+) -> None:
+    await OPERATIONS[install](manager)
+
+    assert lifecycle.calls == ["sync_ping", "kill", "start"]
 
 
 class FakeRouterManager:

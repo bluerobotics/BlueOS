@@ -18,6 +18,7 @@
           v-for="port in ports"
           :key="port.path"
           :value="port.path"
+          :disabled="Boolean(owners[port.path])"
         >
           <template #default="{ active }">
             <v-list-item-action>
@@ -27,10 +28,23 @@
               <v-list-item-title class="text-wrap">
                 {{ port.path }}
               </v-list-item-title>
-              <v-list-item-subtitle v-if="port.device !== port.path">
-                {{ port.device ?? t`Not connected` }}
+              <v-list-item-subtitle
+                v-if="port.device !== port.path"
+                class="text-wrap"
+              >
+                {{ port.device ?? (port.path.includes('*') ? t`Pattern` : t`Not connected`) }}
+              </v-list-item-subtitle>
+              <v-list-item-subtitle
+                v-if="owners[port.path]"
+                class="text-wrap"
+              >
+                {{ t`Owner` }}: {{ owners[port.path] }}.
+                {{ t`It cannot be removed here, because the owner adds it again.` }}
               </v-list-item-subtitle>
             </v-list-item-content>
+            <v-list-item-action v-if="owners[port.path]">
+              <v-icon>mdi-lock</v-icon>
+            </v-list-item-action>
             <v-list-item-action v-if="port.device">
               <device-path-helper :device="port.device" />
             </v-list-item-action>
@@ -72,6 +86,11 @@ interface IgnoredPort {
   device: string | null
 }
 
+interface IgnoredPortEntry {
+  path: string
+  owner: string | null
+}
+
 export default Vue.extend({
   name: 'PingIgnoredPorts',
   components: {
@@ -80,6 +99,7 @@ export default Vue.extend({
   data() {
     return {
       saved: [] as string[],
+      owners: {} as Record<string, string | null>,
       selected: [] as string[],
       saving: false,
     }
@@ -106,7 +126,11 @@ export default Vue.extend({
     async fetch(): Promise<void> {
       await back_axios({ method: 'get', url: '/ping/v1.0/ignored_ports', timeout: 10000 })
         .then((response) => {
-          this.saved = response.data
+          const entries: IgnoredPortEntry[] = response.data
+          this.saved = entries.map((entry) => entry.path)
+          this.owners = Object.fromEntries(
+            entries.filter((entry) => entry.owner).map((entry) => [entry.path, entry.owner]),
+          )
           this.selected = [...this.saved]
         })
         .catch((error) => notifier.pushBackError('PING_IGNORED_PORTS_FETCH_FAIL', error))
@@ -114,7 +138,10 @@ export default Vue.extend({
     async save(): Promise<void> {
       this.saving = true
       await back_axios({
-        method: 'post', url: '/ping/v1.0/ignored_ports', data: this.selected, timeout: 10000,
+        method: 'post',
+        url: '/ping/v1.0/ignored_ports',
+        data: this.selected.map((path) => ({ path, owner: this.owners[path] ?? null })),
+        timeout: 10000,
       })
         .then(() => {
           this.saved = [...this.selected]

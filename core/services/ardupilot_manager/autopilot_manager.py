@@ -25,6 +25,7 @@ from loguru import logger
 from mavlink_proxy.Endpoint import Endpoint, EndpointType
 from mavlink_proxy.exceptions import EndpointAlreadyExists
 from mavlink_proxy.Manager import Manager as MavlinkManager
+from ping_ports import autopilot_ports, sync_ping_ignored_ports
 from settings import SettingsV1
 from typedefs import (
     Firmware,
@@ -310,6 +311,9 @@ class AutoPilotManager(metaclass=Singleton):
     def update_serials(self, serials: List[Serial]) -> None:
         self._settings_manager.settings.serials = serials
         self._settings_manager.save()
+
+    async def _sync_ping_ignored_ports(self, board: Optional[FlightController]) -> None:
+        await sync_ping_ignored_ports(autopilot_ports(board))
 
     def get_serials(self) -> List[Serial]:
         # The mapping of serial ports works as in the following table:
@@ -729,6 +733,7 @@ class AutoPilotManager(metaclass=Singleton):
                 await self.start_manual_board(flight_controller)
             else:
                 raise RuntimeError(f"Invalid board type: {flight_controller}")
+            await self._sync_ping_ignored_ports(flight_controller)
         finally:
             self.should_be_running = True
 
@@ -870,6 +875,7 @@ class AutoPilotManager(metaclass=Singleton):
     async def install_firmware_from_file(
         self, firmware_path: pathlib.Path, board: FlightController, default_parameters: Optional[Parameters] = None
     ) -> None:
+        await self._sync_ping_ignored_ports(board)
         async with self._autopilot_paused():
             await self.firmware_manager.install_firmware_from_file(firmware_path, board, default_parameters)
 
@@ -880,10 +886,12 @@ class AutoPilotManager(metaclass=Singleton):
         make_default: bool = False,
         default_parameters: Optional[Parameters] = None,
     ) -> None:
+        await self._sync_ping_ignored_ports(board)
         async with self._autopilot_paused():
             await self.firmware_manager.install_firmware_from_url(url, board, make_default, default_parameters)
 
     async def restore_default_firmware(self, board: FlightController) -> None:
+        await self._sync_ping_ignored_ports(board)
         async with self._autopilot_paused():
             await self.firmware_manager.restore_default_firmware(board)
 
