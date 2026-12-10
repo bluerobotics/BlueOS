@@ -1,5 +1,6 @@
 <template>
   <v-container
+    data-testid="local-network-test"
     class="d-flex flex-row align-center justify-center fluid"
   >
     <v-card max-width="390px" class="ma-5">
