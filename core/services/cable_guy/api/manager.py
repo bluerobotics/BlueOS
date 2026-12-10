@@ -148,6 +148,8 @@ class EthernetManager:
             if any(address.mode == AddressMode.Client for address in interface.addresses):
                 logger.info(f"Triggering dynamic IP acquisition for interface '{interface.name}'.")
                 self.trigger_dynamic_ip_acquisition(interface.name)
+            else:
+                self.network_handler.stop_dynamic_ip_acquisition(interface.name)
 
             # Handle routes configuration
             self._set_routes_configuration(interface)
@@ -298,13 +300,16 @@ class EthernetManager:
         self.ipr.link("set", index=interface_index, state=interface_state)
         logger.info(f"Setting interface {interface_name} to '{interface_state}' state.")
 
-    def trigger_dynamic_ip_acquisition(self, interface_name: str) -> None:
+    def trigger_dynamic_ip_acquisition(self, interface_name: str, restart: bool = False) -> None:
         """Trigger external DHCP servers to possibly acquire a dynamic IP by restarting the interface.
 
         Args:
             interface_name (str): Interface name
+            restart (bool, optional): Stop a running DHCP client first, to ask for a new lease at once
         """
         try:
+            if restart:
+                self.network_handler.stop_dynamic_ip_acquisition(interface_name)
             self.network_handler.trigger_dynamic_ip_acquisition(interface_name)
             return
         except NotImplementedError as error:
@@ -382,6 +387,8 @@ class EthernetManager:
             ) == str(ip_address):
                 self.remove_dhcp_server_from_interface(interface_name)
             self.network_handler.remove_static_ip(interface_name, ip_address)
+            if not static_ip:
+                self.network_handler.stop_dynamic_ip_acquisition(interface_name)
         except Exception as error:
             raise RuntimeError(f"Cannot delete IP '{ip_address}' from interface {interface_name}.") from error
 

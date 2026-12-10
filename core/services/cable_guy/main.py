@@ -126,7 +126,7 @@ def remove_dhcp_server(interface_name: str) -> Any:
 @version(1, 0)
 def trigger_dynamic_ip_acquisition(interface_name: str) -> Any:
     """REST API endpoint to trigger interface to receive a new dynamic IP."""
-    manager.trigger_dynamic_ip_acquisition(interface_name)
+    manager.trigger_dynamic_ip_acquisition(interface_name, restart=True)
     manager.save()
 
 

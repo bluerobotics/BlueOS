@@ -1,6 +1,9 @@
 import os
 import re
 import socket
+import subprocess
+import time
+from pathlib import Path
 from typing import Any, List
 
 import sdbus
@@ -31,6 +34,9 @@ class AbstractNetworkHandler:
         raise NotImplementedError("NetworkManager does not support setting interface priority")
 
     def enable_dhcp_client(self, interface_name: str) -> None:
+        pass
+
+    def stop_dynamic_ip_acquisition(self, interface_name: str) -> None:
         pass
 
     def add_static_ip(self, interface_name: str, ip: str) -> None:
@@ -177,6 +183,48 @@ class NetworkManagerHandler(AbstractNetworkHandler):
     Instead it uses the NetworkManagerSettings API to remove the connections.
     It then relies on IPRoute, dhclient, and dnsmasq to manage the interfaces.
     """
+
+    @staticmethod
+    def _dhclient_args(interface_name: str) -> str:
+        folder = Path(__file__).parent
+        lease_file = f"/var/lib/dhcp/dhclient-{interface_name}.leases"
+        files = f"-cf {folder / 'dhclient.conf'} -sf {folder / 'dhclient-script'} -lf {lease_file}"
+        return f"dhclient -nw -v {files} {interface_name}"
+
+    @classmethod
+    def _dhclient_pattern(cls, interface_name: str) -> str:
+        return re.escape(cls._dhclient_args(interface_name))
+
+    def trigger_dynamic_ip_acquisition(self, interface_name: str) -> str | None:
+        # NetworkManager leaves eth0 unmanaged, so nothing else asks for or renews the lease. -nw puts dhclient in
+        # the background at once. It keeps asking until the server answers, also a server that needs more than 5 s,
+        # and it renews the lease. A client that already runs is not restarted, so it keeps its place in that loop.
+        # Only a client that has no address after 60 s is replaced.
+        pattern = self._dhclient_pattern(interface_name)
+        address = self.get_interface_dynamic_ip(interface_name)
+        if not address:
+            # A client that asked for 60 s and has no address may be stuck, for example on an interface that was
+            # unplugged and plugged in again. dhclient keeps the old interface index.
+            subprocess.run(["pkill", "-KILL", "-O", "60", "-f", "-x", pattern], check=False, capture_output=True)
+        if subprocess.run(["pgrep", "-f", "-x", pattern], check=False, capture_output=True).returncode == 0:
+            return address
+        command = self._dhclient_args(interface_name)
+        logger.info(f"Running: {command}")
+        logger.debug(os.popen(f"{command} 2>&1").read())
+        # The routes of the interface need its address. A server that is not slow answers in this time.
+        for _ in range(10):
+            if address := self.get_interface_dynamic_ip(interface_name):
+                logger.info(f"Got IP {address} from DHCP for {interface_name}")
+                return address
+            time.sleep(0.5)
+        logger.info(f"No answer from a DHCP server for {interface_name} yet. dhclient keeps asking.")
+        return None
+
+    def stop_dynamic_ip_acquisition(self, interface_name: str) -> None:
+        # SIGKILL runs no script. The exact command line limits the kill to the client of this interface, also one
+        # that did not bind yet.
+        pattern = self._dhclient_pattern(interface_name)
+        subprocess.run(["pkill", "-KILL", "-f", "-x", pattern], check=False, capture_output=True)
 
     async def cleanup_interface_connections(self, interface_name: str) -> None:
         network_manager_settings = NetworkManagerSettings()
