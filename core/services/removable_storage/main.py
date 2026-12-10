@@ -211,7 +211,7 @@ async def discover_devices() -> list[StorageDevice]:
             detail=command_error(result, "Unable to inspect host block devices."),
         )
     try:
-        devices = parse_lsblk(result.stdout)
+        devices = await asyncio.to_thread(parse_lsblk, result.stdout)
     except ValueError as exception:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exception)) from exception
     await cleanup_orphaned_mounts(devices)
