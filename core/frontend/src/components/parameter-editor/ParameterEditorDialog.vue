@@ -30,7 +30,7 @@
               md="6"
             >
               <inline-parameter-editor
-                v-if="param"
+                v-if="show"
                 v-model="new_value"
                 :allow-custom="true"
                 :param="param"
@@ -103,6 +103,14 @@ export default Vue.extend({
   computed: {
     param_value_not_changed(): boolean {
       return this.new_value === this.param?.value
+    },
+  },
+  watch: {
+    show(shown: boolean) {
+      // The editor is mounted again on each open, and the value typed before a cancel must not survive
+      if (shown) {
+        this.new_value = this.param?.value ?? 0
+      }
     },
   },
   methods: {
