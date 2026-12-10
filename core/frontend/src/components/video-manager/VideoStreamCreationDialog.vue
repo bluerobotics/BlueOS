@@ -1,5 +1,6 @@
 <template>
   <v-dialog
+    data-testid="video-stream-creation-dialog"
     width="500"
     :value="show"
     @input="showDialog"

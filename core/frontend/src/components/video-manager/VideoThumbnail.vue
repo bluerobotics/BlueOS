@@ -1,5 +1,5 @@
 <template>
-  <v-container class="d-flex flex-column align-center justify-space-between">
+  <v-container data-testid="video-thumbnail" class="d-flex flex-column align-center justify-space-between">
     <div
       class="thumbnail-frame d-flex align-center justify-center"
       :style="{ width: parsedWidth, aspectRatio: '16 / 9' }"

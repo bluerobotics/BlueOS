@@ -1,5 +1,5 @@
 <template>
-  <v-container>
+  <v-container data-testid="video-diagnostic-helper">
     <v-row
       class="mb-6 mt-6"
       justify="center"

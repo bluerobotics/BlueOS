@@ -1,5 +1,6 @@
 <template>
   <v-dialog
+    data-testid="video-controls-dialog"
     width="750px"
     :value="show"
     scrollable

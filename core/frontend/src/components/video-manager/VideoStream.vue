@@ -1,6 +1,6 @@
 <!-- eslint-disable vuejs-accessibility/click-events-have-key-events -->
 <template>
-  <v-card style="min-width: 300px;">
+  <v-card data-testid="video-stream" style="min-width: 300px;">
     <v-container>
       <div class="stream-info-grid">
         <div class="info-label">
