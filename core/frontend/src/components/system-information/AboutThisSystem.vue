@@ -1,5 +1,6 @@
 <template>
   <v-sheet
+    data-testid="system-about"
     shaped
     class="pa-6 d-flex flex-column align-center"
   >

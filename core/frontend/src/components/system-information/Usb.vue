@@ -1,5 +1,6 @@
 <template>
   <v-container
+    data-testid="system-usb"
     fluid
     class="pa-4"
   >

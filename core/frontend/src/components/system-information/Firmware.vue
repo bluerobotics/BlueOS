@@ -1,5 +1,6 @@
 <template>
   <v-sheet
+    data-testid="system-firmware"
     shaped
     class="pa-6 d-flex flex-column align-center"
     style="min-width: 600px;"

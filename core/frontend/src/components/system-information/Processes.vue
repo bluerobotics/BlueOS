@@ -1,5 +1,6 @@
 <template>
   <v-data-table
+    data-testid="system-processes"
     dense
     :headers="filteredHeader"
     :items="process"
