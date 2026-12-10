@@ -71,7 +71,7 @@
                   </td>
                   <td width="80%">
                     <v-slider
-                      v-model="motor_targets[motor.target]"
+                      :value="motor_targets[motor.target] || 1500"
                       class="align-center"
                       :min="1000"
                       :max="2000"
@@ -80,6 +80,7 @@
                       color="primary"
                       track-color="primary"
                       :disabled="!is_armed || !is_manual"
+                      @input="is_armed && $set(motor_targets, motor.target, $event)"
                       @mouseup="restart_motor_zeroer()"
                       @mousedown="pause_motor_zeroer()"
                     />
@@ -418,6 +419,9 @@ export default Vue.extend({
     is_armed() {
       // To reflect changed made from other sources like from GCSs
       this.desired_armed_state = this.is_armed
+      if (!this.is_armed) {
+        this.motor_targets = {}
+      }
     },
     is_rover() {
       this.updateReversionValues()
@@ -530,8 +534,9 @@ export default Vue.extend({
       if (!this.has_focus && this.motors_zeroed) {
         return
       }
-      for (const motor of this.available_motors) {
-        this.motor_targets[motor.target] = 1500
+      // Only motors the user already moved are zeroed, so no motor gets a command before the user chooses it.
+      for (const target of Object.keys(this.motor_targets)) {
+        this.motor_targets[parseInt(target, 10)] = 1500
       }
       this.motors_zeroed = true
     },
