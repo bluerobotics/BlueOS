@@ -19,7 +19,7 @@
             </div>
           </div>
 
-          <v-card class="mb-4" elevation="2">
+          <v-card data-testid="settings-appearance-card" class="mb-4" elevation="2">
             <v-card-title class="d-flex align-center">
               <v-avatar color="primary" size="36" class="mr-3">
                 <v-icon color="white" size="20">
@@ -40,6 +40,7 @@
               <v-row>
                 <v-col cols="12" md="6">
                   <v-card
+                    data-testid="settings-dark-theme"
                     class="theme-card h-100"
                     :class="{ 'selected-card': settings.is_dark_theme }"
                     outlined
@@ -67,6 +68,7 @@
                 </v-col>
                 <v-col cols="12" md="6">
                   <v-card
+                    data-testid="settings-light-theme"
                     class="theme-card h-100"
                     :class="{ 'selected-card': !settings.is_dark_theme }"
                     outlined
@@ -98,7 +100,7 @@
 
               <v-row align="center" no-gutters>
                 <v-col cols="12" sm="6">
-                  <div class="d-flex align-center">
+                  <div data-testid="settings-language" class="d-flex align-center">
                     <v-avatar color="primary" size="48" class="mr-4">
                       <v-icon color="white" size="28">
                         mdi-translate
@@ -134,7 +136,7 @@
             </v-card-text>
           </v-card>
 
-          <v-card class="mb-4" elevation="2">
+          <v-card data-testid="settings-advanced-card" class="mb-4" elevation="2">
             <v-card-title class="d-flex align-center">
               <v-avatar color="deep-purple" size="36" class="mr-3">
                 <v-icon color="white" size="20">
@@ -154,7 +156,7 @@
             <v-card-text>
               <v-row align="center" no-gutters class="mb-4">
                 <v-col cols="12" sm="8">
-                  <div class="d-flex align-center">
+                  <div data-testid="settings-pirate-mode" class="d-flex align-center">
                     <v-avatar
                       :color="settings.is_pirate_mode ? 'error' : 'grey'"
                       size="48"
@@ -191,7 +193,7 @@
               <v-expand-transition>
                 <v-row v-if="settings.is_pirate_mode" align="center" no-gutters>
                   <v-col cols="12" sm="8">
-                    <div class="d-flex align-center">
+                    <div data-testid="settings-developer-mode" class="d-flex align-center">
                       <v-avatar
                         :color="settings.is_dev_mode ? 'primary' : 'grey'"
                         size="48"
@@ -228,7 +230,7 @@
             </v-card-text>
           </v-card>
 
-          <v-card class="mb-4" elevation="2">
+          <v-card data-testid="settings-data-card" class="mb-4" elevation="2">
             <v-card-title class="d-flex align-center">
               <v-avatar color="info" size="36" class="mr-3">
                 <v-icon color="white" size="20">
@@ -248,7 +250,7 @@
             <v-card-text>
               <v-row align="center" no-gutters class="mb-4">
                 <v-col cols="12" sm="6">
-                  <div class="d-flex align-center">
+                  <div data-testid="settings-system-logs" class="d-flex align-center">
                     <v-avatar color="info" size="48" class="mr-4">
                       <v-icon color="white" size="28">
                         mdi-file-document-multiple
@@ -318,7 +320,7 @@
 
               <v-row align="center" no-gutters>
                 <v-col cols="12" sm="6">
-                  <div class="d-flex align-center">
+                  <div data-testid="settings-mavlink-logs" class="d-flex align-center">
                     <v-avatar color="success" size="48" class="mr-4">
                       <v-icon color="white" size="28">
                         mdi-airplane
@@ -374,7 +376,7 @@
             </v-card-text>
           </v-card>
 
-          <v-card class="mb-4" elevation="2">
+          <v-card data-testid="settings-system-card" class="mb-4" elevation="2">
             <v-card-title class="d-flex align-center">
               <v-avatar color="warning" size="36" class="mr-3">
                 <v-icon color="white" size="20">
@@ -396,7 +398,7 @@
                 <v-col cols="12" md="6">
                   <v-row align="center" no-gutters>
                     <v-col cols="12" sm="8">
-                      <div class="d-flex align-center">
+                      <div data-testid="settings-run-wizard" class="d-flex align-center">
                         <v-avatar color="warning" size="48" class="mr-4">
                           <v-icon color="white" size="28">
                             mdi-wizard-hat
@@ -429,7 +431,7 @@
                 <v-col cols="12" md="6">
                   <v-row align="center" no-gutters>
                     <v-col cols="12" sm="8">
-                      <div class="d-flex align-center">
+                      <div data-testid="settings-reset" class="d-flex align-center">
                         <v-avatar color="error" size="48" class="mr-4">
                           <v-icon color="white" size="28">
                             mdi-cog-refresh
