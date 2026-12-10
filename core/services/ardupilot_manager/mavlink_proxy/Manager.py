@@ -1,3 +1,4 @@
+import os
 import pathlib
 from typing import List, Optional, Set, Type
 
@@ -7,6 +8,7 @@ import mavlink_proxy.MAVLinkRouter
 import mavlink_proxy.MAVLinkServer
 import mavlink_proxy.MAVP2P
 import mavlink_proxy.MAVProxy
+import psutil
 from loguru import logger
 from mavlink_proxy.AbstractRouter import AbstractRouter
 from mavlink_proxy.Endpoint import Endpoint
@@ -155,6 +157,33 @@ class Manager:
                 await self.start(master_endpoint)
         except Exception as error:
             logger.error(f"Failed to set preferred router to {router_name}. {error}")
+
+    @staticmethod
+    def kill_leftover_routers() -> None:
+        """Kill routers that no manager owns, for example the ones a killed manager left running."""
+        # shortcut: matches the process name only, so a mavproxy.py leftover (a python process) is not found
+        names = {interface.binary_name() for interface in AbstractRouter.__subclasses__()}
+        # A killed orphan stays a zombie when PID 1 does not reap it. Its name is still the router name
+        # Skip routers in other PID namespaces, for example extensions, visible when core runs with --pid=host
+        own_namespace = os.readlink("/proc/self/ns/pid")
+
+        def is_leftover(process: psutil.Process) -> bool:
+            try:
+                return (
+                    process.info["name"] in names
+                    and process.info["status"] != psutil.STATUS_ZOMBIE
+                    and os.readlink(f"/proc/{process.pid}/ns/pid") == own_namespace
+                )
+            except OSError:
+                return False
+
+        leftovers = list(filter(is_leftover, psutil.process_iter(["name", "status"])))
+        for process in leftovers:
+            logger.warning(f"Killing leftover router process {process.info['name']} (pid {process.pid})")
+            try:
+                process.kill()
+            except psutil.NoSuchProcess:
+                pass
 
     async def stop(self) -> None:
         self.should_be_running = False
