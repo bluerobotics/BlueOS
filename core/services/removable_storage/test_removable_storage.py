@@ -232,6 +232,15 @@ async def test_cleanup_orphaned_mounts_only_removes_directory_after_successful_u
     assert "|| true" not in commands[0]
 
 
+def test_device_name_keeps_kname_suffix_for_long_duplicate_names() -> None:
+    node = {"kname": "/dev/sdb1", "label": "a" * 80}
+    first = removable_storage.device_name(node, "/dev/sdb1", set())
+    second = removable_storage.device_name(node, "/dev/sdb1", {first})
+    assert second != first
+    assert second.endswith("-sdb1")
+    assert len(second) <= 64
+
+
 @pytest.mark.asyncio
 async def test_cleanup_orphaned_mounts_removes_empty_leftover_directory(
     monkeypatch: pytest.MonkeyPatch,
