@@ -91,6 +91,89 @@ async def test_failed_install_starts_autopilot_again(manager: AutoPilotManager, 
     assert not manager._lifecycle_lock.locked()
 
 
+async def test_serial_board_is_alive_only_while_it_answers(manager: AutoPilotManager) -> None:
+    manager._current_board = FlightController(name="Pixhawk1", platform=Platform.Pixhawk1)
+    manager.should_be_running = True
+    manager._start_fail_count = 0
+    manager._heartbeat_fail_count = 0
+    manager._max_heartbeat_failures = 10
+    manager._heartbeat_alive = False
+    manager.vehicle_manager = MagicMock(is_heart_beating=AsyncMock(return_value=True))
+
+    async def watchdog_pass() -> None:
+        with patch("autopilot_manager.asyncio.sleep", AsyncMock(side_effect=asyncio.CancelledError)):
+            with pytest.raises(asyncio.CancelledError):
+                await manager.auto_restart_ardupilot()
+
+    await watchdog_pass()
+    assert manager.is_running() and manager.is_alive()
+
+    manager.should_be_running = False
+    assert not manager.is_alive(), "a stopped autopilot is not alive, whatever the last check said"
+    manager.should_be_running = True
+
+    manager.vehicle_manager.is_heart_beating.return_value = False
+    await watchdog_pass()
+    assert manager.is_running(), "the intent flag stays true"
+    assert not manager.is_alive()
+
+    manager.vehicle_manager.is_heart_beating.return_value = True
+    await watchdog_pass()
+    assert manager.is_alive()
+
+    manager.vehicle_manager.is_heart_beating.side_effect = RuntimeError("mavlink2rest is down")
+    await watchdog_pass()
+    assert not manager.is_alive()
+
+
+async def test_stale_heartbeat_answer_is_not_stored(manager: AutoPilotManager) -> None:
+    manager._current_board = FlightController(name="Pixhawk1", platform=Platform.Pixhawk1)
+    manager.should_be_running = True
+    manager._start_fail_count = 0
+    manager._heartbeat_fail_count = 0
+    manager._max_heartbeat_failures = 10
+    manager._heartbeat_alive = False
+
+    async def answer_while_a_start_replaces_the_vehicle_manager() -> bool:
+        manager.vehicle_manager = MagicMock()
+        return True
+
+    manager.vehicle_manager = MagicMock(is_heart_beating=answer_while_a_start_replaces_the_vehicle_manager)
+    with patch("autopilot_manager.asyncio.sleep", AsyncMock(side_effect=asyncio.CancelledError)):
+        with pytest.raises(asyncio.CancelledError):
+            await manager.auto_restart_ardupilot()
+    assert not manager.is_alive()
+
+    async def answer_while_a_stop_holds_the_lock() -> bool:
+        await manager._lifecycle_lock.acquire()
+        return True
+
+    manager.vehicle_manager = MagicMock(is_heart_beating=answer_while_a_stop_holds_the_lock)
+    with patch("autopilot_manager.asyncio.sleep", AsyncMock(side_effect=asyncio.CancelledError)):
+        with pytest.raises(asyncio.CancelledError):
+            await manager.auto_restart_ardupilot()
+    assert not manager.is_alive()
+
+
+async def test_stop_and_reboot_clear_the_heartbeat_answer(manager: AutoPilotManager) -> None:
+    manager._current_board = FlightController(name="Pixhawk1", platform=Platform.Pixhawk1)
+    manager.vehicle_manager = MagicMock(
+        disarm_vehicle=AsyncMock(), reboot_vehicle=AsyncMock(side_effect=RuntimeError("reboot sent"))
+    )
+    manager.mavlink_manager = MagicMock(stop=AsyncMock())
+    manager._heartbeat_alive = True
+    manager.should_be_running = True
+
+    with patch.multiple(manager, terminate_ardupilot_subprocess=AsyncMock(), prune_ardupilot_processes=AsyncMock()):
+        await AutoPilotManager._kill_ardupilot_locked(manager)
+    assert not manager._heartbeat_alive
+
+    manager._heartbeat_alive = True
+    with pytest.raises(RuntimeError, match="reboot sent"):
+        await manager.restart_ardupilot()
+    assert not manager._heartbeat_alive
+
+
 class FakeRouterManager:
     def __init__(self, lifecycle: Lifecycle, should_be_running: bool = True) -> None:
         self.lifecycle = lifecycle

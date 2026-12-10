@@ -163,6 +163,7 @@ class AutoPilotManager(metaclass=Singleton):
         self.ardupilot_subprocess: Optional[Any] = None
         self.vehicle_manager = VehicleManager()
         self._heartbeat_fail_count = 0  # Consecutive heartbeat failures
+        self._heartbeat_alive = False
         self._max_heartbeat_failures = 10  # Threshold for restarting Ardupilot after consecutive heartbeat failures
 
         self.should_be_running = False
@@ -187,6 +188,10 @@ class AutoPilotManager(metaclass=Singleton):
         except Exception as error:
             logger.warning(f"Failed to remove logs: {error}")
 
+    def is_alive(self) -> bool:
+        # is_running() is the intent for a serial board. The last heartbeat check says if the autopilot answers.
+        return self.is_running() and self._heartbeat_alive
+
     def is_running(self) -> bool:
         if self.current_board is None:
             return False
@@ -200,6 +205,11 @@ class AutoPilotManager(metaclass=Singleton):
 
         # Serial or others that are not processes based
         return self.should_be_running
+
+    def _store_heartbeat_answer(self, checked: VehicleManager, alive: bool) -> None:
+        # A start makes a new vehicle manager and a stop or reboot holds the lock, so a waiting check is old then
+        if checked is self.vehicle_manager and not self._lifecycle_lock.locked():
+            self._heartbeat_alive = alive
 
     async def auto_restart_ardupilot(self) -> None:
         """Auto-restart Ardupilot when it's not running but was supposed to."""
@@ -231,7 +241,9 @@ class AutoPilotManager(metaclass=Singleton):
             # Monitor MAVLink heartbeat while autopilot is supposed to be running
             if self.should_be_running and self.is_running():
                 try:
-                    alive = await self.vehicle_manager.is_heart_beating()
+                    vehicle_manager = self.vehicle_manager
+                    alive = await vehicle_manager.is_heart_beating()
+                    self._store_heartbeat_answer(vehicle_manager, alive)
                     if alive:
                         self._heartbeat_fail_count = 0
                     else:
@@ -240,6 +252,7 @@ class AutoPilotManager(metaclass=Singleton):
                             f"Heartbeat check False ({self._heartbeat_fail_count}/{self._max_heartbeat_failures})"
                         )
                 except Exception as error:
+                    self._heartbeat_alive = False
                     self._heartbeat_fail_count += 1
                     logger.warning(
                         f"heartbeat check failed ({self._heartbeat_fail_count}/{self._max_heartbeat_failures}): {error}"
@@ -670,6 +683,7 @@ class AutoPilotManager(metaclass=Singleton):
 
     async def _kill_ardupilot_locked(self) -> None:
         self.should_be_running = False
+        self._heartbeat_alive = False
         if not self.current_board or self.current_board.platform != Platform.SITL:
             try:
                 logger.info("Disarming vehicle.")
@@ -752,6 +766,7 @@ class AutoPilotManager(metaclass=Singleton):
                 await self._start_ardupilot_locked()
                 return
 
+            self._heartbeat_alive = False
             await self.vehicle_manager.reboot_vehicle()
 
             # The lifecycle lock already holds the router watchdog off, this only marks the router as
