@@ -1,5 +1,6 @@
 <template>
   <v-card
+    data-testid="nmea-socket-card"
     width="100%"
     class="pa-0 my-4"
   >

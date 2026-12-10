@@ -1,5 +1,6 @@
 <template>
   <v-card
+    data-testid="nmea-injector"
     width="500"
     elevation="0"
     class="mx-auto my-6 injectors-list"
