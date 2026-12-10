@@ -14,15 +14,19 @@
 #
 #   - with `bootcount`, the boot count limit is enabled so a generation that
 #     never reaches userspace can be abandoned by the bootloader alone. nixpkgs'
-#     ubootRaspberryPiAarch64 has no bootcount support. Only useful when
-#     rollback.nix is imported, since that is what writes the good.conf
-#     altbootcmd boots and what clears the counter; without it the counter
-#     climbs until the boot limit is passed and the board stops booting.
+#     ubootRaspberryPiAarch64 has no bootcount support. rollback.nix is what
+#     arms the counter: it writes the good.conf altbootcmd boots, and the
+#     bootcount file.
 #
 # The counter lives in a file on the firmware FAT partition rather than in the
-# U-Boot environment: a missing file reads as 0, so deleting it disarms the
-# fallback without needing a write, and a failed FAT write cannot corrupt the
-# environment the board needs to boot at all.
+# U-Boot environment, so a failed FAT write cannot corrupt the environment the
+# board needs to boot. Upstream's driver initializes upgrade_available to 1
+# and, when the file cannot be read, leaves that default in place and writes a
+# new file on the way to bootcmd. A newly flashed card has neither the file
+# nor good.conf, so each power cycle grows the counter; the fourth passes
+# bootlimit and altbootcmd tries to sysboot a file that is not there. The
+# initializer is forced to 0. A missing file stays missing, and U-Boot counts
+# only after rollback.nix writes an armed record.
 {
   lib,
   ubootRaspberryPiAarch64,
@@ -30,6 +34,14 @@
 }:
 ubootRaspberryPiAarch64.overrideAttrs (old: {
   pname = if bootcount then "uboot-rpi-bootcount" else "uboot-rpi";
+
+  # Upstream's 1 rewrites a missing file as armed. 0 leaves the file missing.
+  postPatch =
+    (old.postPatch or "")
+    + lib.optionalString bootcount ''
+      substituteInPlace drivers/bootcount/bootcount_fs.c \
+        --replace-fail 'static u8 upgrade_available = 1;' 'static u8 upgrade_available = 0;'
+    '';
 
   # buildUBoot appends extraConfig to .config without running olddefconfig, and
   # the bootcount backend is a choice: the generic default has to be deselected
