@@ -1,4 +1,5 @@
 import asyncio
+import glob
 import os
 from typing import Any, Callable, Coroutine, Dict, Optional, Set
 from warnings import warn
@@ -39,8 +40,13 @@ class PortWatcher:
         self.port_lost_callback = callback
 
     def resolve_ignored_ports(self) -> None:
-        """Ignored paths can be a /dev/serial/by-id/ link, which points to another device after a replug"""
-        self.ignored_ports = {os.path.realpath(path) for path in self.ignored_paths}
+        """Ignored paths can be a /dev/serial/by-id/ link, which points to another device after a replug,
+        or a pattern of those links. Only a path with a * is a pattern, so a literal path can have a ? or a ["""
+        self.ignored_ports = {
+            os.path.realpath(match)
+            for path in self.ignored_paths
+            for match in (glob.glob(path) if "*" in path else [path])
+        }
 
     def port_is_ignored(self, port: SysFS) -> bool:
         device = os.path.realpath(port.device)

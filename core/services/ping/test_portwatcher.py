@@ -55,3 +55,32 @@ def test_port_should_be_probed_skips_ignored_ports(tmp_path: Path) -> None:
     watcher.ignored_paths = {str(device)}
     watcher.resolve_ignored_ports()
     assert not watcher.port_should_be_probed(port)
+
+
+def test_ignored_path_can_be_a_glob(tmp_path: Path) -> None:
+    device = tmp_path / "ttyACM1"
+    device.touch()
+    other = tmp_path / "ttyACM0"
+    other.touch()
+    (tmp_path / "usb-ArduPilot_Pixhawk1-BL_123-if00").symlink_to(device)
+    watcher = PortWatcher(probe_callback=AsyncMock(), found_callback=AsyncMock())
+
+    watcher.ignored_paths = {str(tmp_path / "usb-*-BL_*")}
+    watcher.resolve_ignored_ports()
+
+    assert not watcher.port_should_be_probed(MagicMock(device=str(device)))
+    assert watcher.port_should_be_probed(MagicMock(device=str(other)))
+
+
+def test_a_literal_ignored_path_is_not_read_as_a_pattern(tmp_path: Path) -> None:
+    literal = tmp_path / "usb-a[1]-if0"
+    literal.touch()
+    one = tmp_path / "usb-a1-if0"
+    one.touch()
+    watcher = PortWatcher(probe_callback=AsyncMock(), found_callback=AsyncMock())
+
+    watcher.ignored_paths = {str(literal)}
+    watcher.resolve_ignored_ports()
+
+    assert not watcher.port_should_be_probed(MagicMock(device=str(literal)))
+    assert watcher.port_should_be_probed(MagicMock(device=str(one)))
