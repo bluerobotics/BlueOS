@@ -1,5 +1,6 @@
 <template>
   <v-card
+    data-testid="ping-ignored-ports"
     class="ma-7"
     max-width="700"
     outlined
