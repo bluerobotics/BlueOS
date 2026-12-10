@@ -1,5 +1,5 @@
 <template>
-  <v-card class="pa-2 mx-auto" min-width="100%">
+  <v-card data-testid="network-interface-priority" class="pa-2 mx-auto" min-width="100%">
     <v-list>
       <v-card-subtitle class="text-md-center" max-width="30">
         {{ t`Drag the network interfaces to move the highest priority to the top.` }}<br>
