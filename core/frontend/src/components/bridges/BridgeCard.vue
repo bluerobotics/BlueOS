@@ -1,5 +1,6 @@
 <template>
   <v-card
+    data-testid="serial-bridge-card"
     width="100%"
     class="available-bridge pa-0 my-4"
   >

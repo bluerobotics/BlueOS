@@ -1,5 +1,6 @@
 <template>
   <v-card
+    data-testid="serial-bridges"
     width="700"
     elevation="0"
     class="mb-12 pa-6 bridges-list"
