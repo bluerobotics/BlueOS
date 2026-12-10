@@ -30,7 +30,7 @@
               md="6"
             >
               <inline-parameter-editor
-                v-if="param"
+                :key="editor_key"
                 v-model="new_value"
                 :allow-custom="true"
                 :param="param"
@@ -98,11 +98,22 @@ export default Vue.extend({
       // Form can't be computed correctly, so we save it's state under data
       is_form_valid: false,
       new_value: 0,
+      editor_key: 0,
     }
   },
   computed: {
     param_value_not_changed(): boolean {
       return this.new_value === this.param?.value
+    },
+  },
+  watch: {
+    show(shown: boolean) {
+      // A new key mounts a fresh editor on each open, so no typed text stays from the last open. The card keeps its
+      // size while the dialog fades out. new_value is reset because a parameter with value 0 emits no change.
+      if (shown) {
+        this.editor_key += 1
+        this.new_value = this.param?.value ?? 0
+      }
     },
   },
   methods: {
