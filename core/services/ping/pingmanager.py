@@ -14,6 +14,7 @@ class PingManager:
     def __init__(self) -> None:
         self.drivers: Dict[PingDeviceDescriptor, PingDriver] = {}
         self.connecting_ports: Set[int] = set()
+        self.tasks: Dict[PingDriver, asyncio.Task[None]] = {}
         self.ping1d_base_port: int = 9090
         self.ping360_base_port: int = 9092
 
@@ -21,8 +22,23 @@ class PingManager:
         """Stops the driver instance running for port "port" """
         ping_at_port = [ping for ping in self.drivers if port in [ping.port, ping.ethernet_discovery_info]]
         if ping_at_port:
-            await asyncio.to_thread(self.drivers[ping_at_port[0]].stop)
-            del self.drivers[ping_at_port[0]]
+            ping = ping_at_port[0]
+            driver = self.drivers[ping]
+            task = self.tasks.get(driver)
+            if task is not None:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            await asyncio.to_thread(driver.stop)
+            del self.drivers[ping]
+            self.tasks.pop(driver, None)
+            if driver.port is not None:
+                self.connecting_ports.discard(driver.port)
+
+    async def run_driver(self, driver: PingDriver) -> None:
+        try:
+            await driver.start()
+        except Exception:
+            logger.exception("Ping driver startup or operation failed")
 
     async def register_ethernet_ping360(self, ping: PingDeviceDescriptor) -> None:
         if ping not in self.drivers:
@@ -47,16 +63,23 @@ class PingManager:
             logger.info("Launching ping1d driver")
             port = await self.find_next_port(self.ping1d_base_port, step=-1)
             self.connecting_ports.add(port)  # Claim now, to prevent race
-            driver = Ping1DDriver(ping, port)
+            try:
+                driver = Ping1DDriver(ping, port)
+            except Exception:
+                self.connecting_ports.discard(port)
+                raise
         elif ping.ping_type == PingType.PING360:
             logger.info("Launching ping360 driver")
             port = await self.find_next_port(self.ping360_base_port, step=+1)
             self.connecting_ports.add(port)  # Claim now, to prevent race
-            driver = Ping360Driver(ping, port)
+            try:
+                driver = Ping360Driver(ping, port)
+            except Exception:
+                self.connecting_ports.discard(port)
+                raise
 
         self.drivers[ping] = driver
-        loop = asyncio.get_running_loop()
-        loop.create_task(driver.start())
+        self.tasks[driver] = asyncio.create_task(self.run_driver(driver))
 
     def devices(self) -> List[PingDeviceDescriptor]:
         return list(self.drivers)

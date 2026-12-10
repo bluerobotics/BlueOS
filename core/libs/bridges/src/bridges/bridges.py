@@ -42,6 +42,8 @@ class Bridge:
     def stop(self) -> None:
         if not self.process:
             raise RuntimeError("Bridges process doesn't exist.")
+        if self.process.poll() is not None:
+            return
         self.process.kill()
         time.sleep(1.0)
         if self.process.poll() is None:

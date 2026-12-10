@@ -83,7 +83,21 @@ class PingDriver:
         udp_port = self.port
         baud = await asyncio.to_thread(self.detect_highest_baud, serial_port)
         self.bridge_config = BridgeConfig(serial_port, baud, udp_port)
-        self.bridge = await asyncio.to_thread(self.open_bridge, self.bridge_config)
+        self.bridge = await self.create_bridge(self.bridge_config)
+
+    async def create_bridge(self, config: BridgeConfig) -> Bridge:
+        # Cancellation must not leave a worker opening a port after it is released.
+        task = asyncio.create_task(asyncio.to_thread(self.open_bridge, config))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            try:
+                bridge = await task
+            except Exception:
+                pass
+            else:
+                await asyncio.to_thread(bridge.stop)
+            raise
 
     def stop(self) -> None:
         """Stops the driver"""
