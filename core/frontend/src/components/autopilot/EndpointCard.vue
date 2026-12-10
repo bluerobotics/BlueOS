@@ -1,5 +1,6 @@
 <template>
   <v-card
+    data-testid="endpoint-card"
     class="endpoint-card d-flex justify-space-between align-center justify-center"
   >
     <div class="endpoint-name align-center justify-center">

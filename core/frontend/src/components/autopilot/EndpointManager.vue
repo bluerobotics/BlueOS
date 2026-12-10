@@ -1,5 +1,5 @@
 <template>
-  <div class="endpoints-manager d-flex flex-column align-center">
+  <div data-testid="endpoints-manager" class="endpoints-manager d-flex flex-column align-center">
     <div
       v-if="are_endpoints_available && !updating_endpoints && !updating_router"
       class="endpoints-list d-flex flex-column align-center justify-center ma-0 pa-0"

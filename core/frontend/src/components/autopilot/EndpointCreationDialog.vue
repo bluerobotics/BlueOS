@@ -1,5 +1,6 @@
 <template>
   <v-dialog
+    data-testid="endpoint-creation-dialog"
     width="500"
     :value="show"
     @input="showDialog"
