@@ -1,4 +1,5 @@
 import asyncio
+import json
 import sys
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Iterator, cast
@@ -10,8 +11,17 @@ import pytest
 sys.path.append(str(Path(__file__).resolve().parents[2] / "libs" / "commonwealth"))
 
 from autopilot_manager import AutoPilotManager
+from mavlink_proxy.Endpoint import Endpoint, EndpointType
 from mavlink_proxy.Manager import Manager
-from typedefs import FlightController, Platform, PlatformType
+from settings import Settings
+from typedefs import (
+    FlightController,
+    Platform,
+    PlatformType,
+    Serial,
+    SITLFrame,
+    TLogMode,
+)
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(5)]
 
@@ -222,3 +232,48 @@ async def test_endpoint_change_does_not_start_stopped_router(manager: AutoPilotM
 
     assert router.restarts == 0
     assert not router.should_be_running
+
+
+async def test_routes_and_stop_work_before_the_first_start(tmp_path: Path) -> None:
+    if not Manager.available_interfaces():
+        pytest.skip("No MAVLink router is installed")
+    folders: dict[str, Any] = {
+        "settings_path": tmp_path,
+        "settings_file": tmp_path / "settings.json",
+        "firmware_folder": tmp_path / "firmware",
+        "user_firmware_folder": tmp_path / "user_firmware",
+        "log_path": tmp_path / "logs",
+        "defaults_folder": tmp_path / "defaults",
+    }
+    folders["app_folders"] = [tmp_path, tmp_path / "firmware", tmp_path / "user_firmware", tmp_path / "logs"]
+    saved_endpoint = Endpoint(
+        name="Saved",
+        owner="Test",
+        connection_type=EndpointType.UDPClient,
+        place="127.0.0.1",
+        argument=14560,
+        persistent=True,
+    )
+    (tmp_path / "settings.json").write_text(
+        json.dumps({"version": 0, "content": {"endpoints": [saved_endpoint.as_dict()]}})
+    )
+    with patch.multiple(Settings, **folders):
+        manager = AutoPilotManager.__new__(AutoPilotManager)
+        manager.__init__()  # type: ignore[misc]  # pylint: disable=unnecessary-dunder-call # not Singleton: it shares one instance
+
+        assert "Saved" in {endpoint.name for endpoint in manager.get_endpoints()}
+        assert manager.load_tlog_mode() == TLogMode.disabled
+        assert manager.current_sitl_frame == SITLFrame.VECTORED
+        assert manager.get_serials() == []
+        manager.update_serials([Serial(port="C", endpoint="/dev/ttyS0")])
+        manager.set_start_on_boot(False)
+        manager.set_preferred_board(SITL)
+        manager._save_current_endpoints()
+        with patch.object(manager.vehicle_manager, "disarm_vehicle", AsyncMock()) as disarm:
+            await manager.kill_ardupilot()
+        disarm.assert_awaited_once()
+
+    saved = json.loads((tmp_path / "settings.json").read_text())["content"]
+    assert saved["start_on_boot"] is False
+    assert saved["serials"] == [{"port": "C", "endpoint": "/dev/ttyS0"}]
+    assert [endpoint["name"] for endpoint in saved["endpoints"]] == ["Saved"]
