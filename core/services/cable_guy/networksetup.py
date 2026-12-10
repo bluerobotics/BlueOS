@@ -366,7 +366,9 @@ class NetworkHandlerDetector:
 
     async def getHandler(self) -> AbstractNetworkHandler:
         for candidate in AbstractNetworkHandler.__subclasses__():
-            if await candidate().detect():
+            handler = candidate()
+            if await handler.detect():
                 logger.info(f"Detected network handler: {candidate.__name__}")
-                return candidate()
+                return handler
+            handler.ipr.close()
         raise RuntimeError("No network handler detected")
