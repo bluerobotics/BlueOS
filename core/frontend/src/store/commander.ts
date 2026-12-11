@@ -11,6 +11,11 @@ import { DynamicModule as Module } from '@/utils/vuex'
 
 const notifier = new Notifier(commander_service)
 
+export interface OsRelease {
+  name: string | null
+  os_version: string | null
+}
+
 @Module({
   dynamic: true,
   store,
@@ -19,12 +24,20 @@ const notifier = new Notifier(commander_service)
 class CommanderStore extends VuexModule {
   API_URL = '/commander/v1.0'
 
-  // environment variables need a full reboot to take effect, so we should be able to cache them
+  // environment variables and os-release need a full reboot to take effect, so we should be able to cache them
   private environmentVariables: Record<string, unknown> | undefined
+
+  // null means "not loaded". vuex-module-decorators skips reactive accessors for undefined state.
+  osRelease: OsRelease | null = null
 
   on_board_computer_reboot_required = false
 
   on_board_computer_immediate_reboot = false
+
+  @Mutation
+  setOsRelease(osRelease: string): void {
+    this.osRelease = osRelease
+  }
 
   @Mutation
   setOnBoardComputerRebootRequired(required: boolean): void {
@@ -193,6 +206,30 @@ class CommanderStore extends VuexModule {
         const message = `Could not get environment variables: ${error.response?.data ?? error.message}.`
         notifier.pushError('COMMANDER_GET_ENV_VARS_FAIL', message, true)
         return undefined
+      })
+  }
+
+  @Action
+  async fetchOsRelease(): Promise<void> {
+    if (this.osRelease !== null) {
+      return
+    }
+    await back_axios({
+      method: 'get',
+      url: `${this.API_URL}/os_release`,
+      timeout: 5000,
+    })
+      .then((response) => {
+        if (response.data) {
+          this.setOsRelease(response.data)
+        }
+      })
+      .catch((error) => {
+        if (isBackendOffline(error)) {
+          return
+        }
+        const message = `Could not get OS release: ${error.response?.data?.detail ?? error.message}.`
+        notifier.pushError('COMMANDER_GET_OS_RELEASE_FAIL', message, true)
       })
   }
 

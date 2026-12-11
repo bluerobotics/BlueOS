@@ -646,6 +646,7 @@ dependencies = [
     { name = "fastapi-versioning" },
     { name = "filebrowser" },
     { name = "loguru" },
+    { name = "pydantic" },
     { name = "uvicorn" },
 ]
 
@@ -657,6 +658,7 @@ requires-dist = [
     { name = "fastapi-versioning", specifier = "==0.10.0" },
     { name = "filebrowser", editable = "libs/filebrowser" },
     { name = "loguru", specifier = "==0.7.3" },
+    { name = "pydantic", specifier = "==2.12.5" },
     { name = "uvicorn", specifier = "==0.38.0" },
 ]
 
