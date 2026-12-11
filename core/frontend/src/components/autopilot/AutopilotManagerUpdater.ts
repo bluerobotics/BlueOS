@@ -8,6 +8,7 @@ import { Firmware, SITLFrame, Vehicle } from '@/types/autopilot'
 import { Dictionary } from '@/types/common'
 import { autopilot_service } from '@/types/frontend_services'
 import back_axios from '@/utils/api'
+import { isFilepath } from '@/utils/pattern_validators'
 
 const notifier = new Notifier(autopilot_service)
 
@@ -25,6 +26,37 @@ export async function fetchAutopilotSerialConfiguration(): Promise<void> {
       autopilot.setAutopilotSerialConfigurations([])
       notifier.pushBackError('AUTOPILOT_ENDPOINT_FETCH_FAIL', error)
     })
+}
+
+let default_serials_request: Promise<void> | null = null
+
+export function fetchAutopilotDefaultSerials(): Promise<void> {
+  if (autopilot.default_serials !== null) {
+    return Promise.resolve()
+  }
+  if (default_serials_request === null) {
+    default_serials_request = back_axios({
+      method: 'get',
+      url: `${autopilot.API_URL}/default_serials`,
+      timeout: 10000,
+    })
+      .then((response) => {
+        autopilot.setDefaultSerials(response.data)
+      })
+      .catch((error) => {
+        // Callers outside the autopilot pages use this data. A failure only hides a connector, so no pop-up.
+        notifier.pushWarning('AUTOPILOT_DEFAULT_SERIALS_FETCH_FAIL', `Failed to fetch the default serials: ${error}`)
+      })
+      .finally(() => {
+        default_serials_request = null
+      })
+  }
+  return default_serials_request
+}
+
+export async function defaultSerialPlace(current_place: string): Promise<string> {
+  await fetchAutopilotDefaultSerials()
+  return autopilot.default_serial3_endpoint || (isFilepath(current_place) ? current_place : '')
 }
 
 export async function fetchAvailableEndpoints(): Promise<void> {

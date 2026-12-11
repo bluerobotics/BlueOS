@@ -20,6 +20,7 @@ from exceptions import (
 )
 from firmware.FirmwareManagement import FirmwareManager
 from flight_controller_detector.Detector import Detector as BoardDetector
+from flight_controller_detector.linux.detector import LinuxFlightControllerDetector
 from flight_controller_detector.linux.linux_boards import LinuxFlightController
 from loguru import logger
 from mavlink_proxy.Endpoint import Endpoint, EndpointType
@@ -312,21 +313,18 @@ class AutoPilotManager(metaclass=Singleton):
         self._settings_manager.save()
 
     def get_serials(self) -> List[Serial]:
-        # The mapping of serial ports works as in the following table:
-        #
-        # |    ArduSub   |       Navigator         |
-        # | -C = Serial1 | Serial1 => /dev/ttyS0   |
-        # | -B = Serial3 | Serial3 => /dev/ttyAMA1 |
-        # | -E = Serial4 | Serial4 => /dev/ttyAMA2 |
-        # | -F = Serial5 | Serial5 => /dev/ttyAMA3 |
-        #
-        # The first column comes from https://ardupilot.org/dev/docs/sitl-serial-mapping.html
+        # The serial port maps are in flight_controller_detector/linux/navigator.py
         serials = self._settings_manager.settings.serials
         if serials:
             return serials
         if isinstance(self._current_board, LinuxFlightController):
             return self._current_board.get_serials()
         return []
+
+    def get_default_serials(self) -> List[Serial]:
+        """The serial ports of the Linux board in this host, never the saved ones. The board does not need to run."""
+        board = LinuxFlightControllerDetector.detect_boards()
+        return board.get_serials() if board else []
 
     def get_serial_cmdline(self) -> str:
         return " ".join([f"-{entry.port} {entry.endpoint}" for entry in self.get_serials()])
@@ -374,15 +372,7 @@ class AutoPilotManager(metaclass=Singleton):
         ## gets fixed.
         # pylint: disable=consider-using-with
         #
-        # The mapping of serial ports works as in the following table:
-        #
-        # |    ArduSub   |       Navigator         |
-        # | -C = Serial1 | Serial1 => /dev/ttyS0   |
-        # | -B = Serial3 | Serial3 => /dev/ttyAMA1 |
-        # | -E = Serial4 | Serial4 => /dev/ttyAMA2 |
-        # | -F = Serial5 | Serial5 => /dev/ttyAMA3 |
-        #
-        # The first column comes from https://ardupilot.org/dev/docs/sitl-serial-mapping.html
+        # The serial port maps are in flight_controller_detector/linux/navigator.py
 
         command_line = (
             f"{firmware_path}"
