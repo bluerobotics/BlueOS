@@ -43,15 +43,14 @@
         </v-alert>
         <v-divider />
         <v-alert
-          v-if="status_text"
-          :type="status_type"
+          v-if="display.text"
+          :type="display.type"
         >
-          {{ status_text }}
+          {{ display.text }}
         </v-alert>
-        <StatusTextWatcher :style="`display : ${status_type === 'error' ? 'block' : 'none'};`" />
       </v-card-text>
       <v-card-actions class="justify-center">
-        <v-btn color="primary" :disabled="calibrating || !compass_mask || !coordinates" @click="calibrate()">
+        <v-btn color="primary" :disabled="display.calibrating || !compass_mask || !coordinates" @click="calibrate()">
           {{ t`Calibrate` }}
         </v-btn>
         <reboot-button />
@@ -61,20 +60,19 @@
 </template>
 
 <script lang="ts">
-import { PropType } from 'vue'
+import Vue, { PropType } from 'vue'
 
 import north_image from '@/assets/img/configuration/compass/north.svg'
-import StatusTextWatcher from '@/components/common/StatusTextWatcher.vue'
 import RebootButton from '@/components/utils/RebootButton.vue'
-import mavlink2rest from '@/libs/MAVLink2Rest'
-import { MavCmd, MavResult } from '@/libs/MAVLink2Rest/mavlink2rest-ts/messages/mavlink2rest-enum'
-import autopilot_data from '@/store/autopilot'
 import { deviceId } from '@/utils/deviceid_decoder'
 
-export default {
+import {
+  CalibrationController, CalibrationDisplay, CalibrationKind, NO_DISPLAY,
+} from '../../calibration'
+
+export default Vue.extend({
   name: 'LargeVehicleCompassCalibrator',
   components: {
-    StatusTextWatcher,
     RebootButton,
   },
   props: {
@@ -89,53 +87,38 @@ export default {
       north_image,
       coordinates: undefined as { lat: number, lon: number } | undefined,
       compass_mask: 0,
-      calibrating: false,
-      status_type: '' as string | undefined,
-      status_text: '' as string | undefined,
+      controller: null as CalibrationController | null,
+      display: NO_DISPLAY as CalibrationDisplay,
     }
   },
-  methods: {
-    calibrationFinished() {
-      this.status_type = 'success'
-      this.status_text = 'Calibration finished'
-      this.calibrating = false
-      autopilot_data.setRebootRequired(true)
-    },
-    calibrationFailed(error: string) {
-      this.status_text = `Calibration failed: ${error}`
-      this.status_type = 'error'
-      this.calibrating = false
-    },
-    async calibrate() {
-      this.status_text = undefined
-      this.calibrating = true
-      this.largeVehicleCalibration(
-        this.compass_mask,
-        this.coordinates?.lat ?? 0,
-        this.coordinates?.lon ?? 0,
-      )
-      // wait for a MAV_CMD_ACK message with result 0 (MAV_RESULT_ACCEPTED)
-      try {
-        const ack = await mavlink2rest.waitForAck(MavCmd.MAV_CMD_FIXED_MAG_CAL_YAW)
-        if (ack.result.type !== MavResult.MAV_RESULT_ACCEPTED) {
-          throw new Error(`Unexpected result: ${ack.result.type}`)
-        }
-        this.calibrationFinished()
-      } catch (error) {
-        this.calibrationFailed(`${error}`)
+  computed: {
+  },
+  watch: {
+    dialog(open: boolean) {
+      if (!open) {
+        this.controller?.dismiss()
       }
     },
-    largeVehicleCalibration(compass_mask: number, lat: number, lon: number) {
-      mavlink2rest.sendCommandLong(
-        MavCmd.MAV_CMD_FIXED_MAG_CAL_YAW,
-        0, // North
-        compass_mask,
-        parseInt(`${lat}`, 10),
-        parseInt(`${lon}`, 10),
-      )
+  },
+  mounted() {
+    this.controller = new CalibrationController(CalibrationKind.LARGE_VEHICLE_COMPASS, {
+      show: (display) => { this.display = display },
+      resume: () => { this.dialog = true },
+    })
+  },
+  beforeDestroy() {
+    this.controller?.stop()
+  },
+  methods: {
+    calibrate() {
+      this.controller?.start({
+        compass_mask: this.compass_mask,
+        latitude: this.coordinates?.lat,
+        longitude: this.coordinates?.lon,
+      })
     },
   },
-}
+})
 </script>
 <style scoped>
 /* This label is the longest of the calibration buttons and a button never

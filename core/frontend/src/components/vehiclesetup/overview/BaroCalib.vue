@@ -48,13 +48,13 @@
         </v-simple-table>
       </v-card-text>
       <v-card-actions class="justify-center pt-4">
-        {{ calibration_status }}
+        {{ display.text }}
       </v-card-actions>
       <v-card-actions class="justify-center pa-2">
         <v-btn
           v-tooltip="t`Calibrate all barometers to ground level`"
           color="primary"
-          :disabled="disable_button"
+          :disabled="display.calibrating"
           @click="calibrate"
         >
           {{ t`Calibrate` }}
@@ -76,14 +76,16 @@ import { Dictionary } from '@/types/common'
 import { BUS_TYPE } from '@/utils/deviceid_decoder'
 import mavlink_store_get from '@/utils/mavlink'
 
-import { calibrator, PreflightCalibration } from '../calibration'
+import {
+  CalibrationController, CalibrationDisplay, CalibrationKind, NO_DISPLAY,
+} from '../calibration'
 
 export default Vue.extend({
   name: 'BaroCalibrate',
   data() {
     return {
-      calibration_status: '',
-      disable_button: false,
+      controller: null as CalibrationController | null,
+      display: NO_DISPLAY as CalibrationDisplay,
     }
   },
   computed: {
@@ -132,21 +134,22 @@ export default Vue.extend({
     },
   },
   mounted() {
+    this.controller = new CalibrationController(CalibrationKind.BAROMETER, {
+      show: (display) => { this.display = display },
+    })
     mavlink.setMessageRefreshRate({ messageName: 'SCALED_PRESSURE$', refreshRate: 1 })
     mavlink.setMessageRefreshRate({ messageName: 'SCALED_PRESSURE2$', refreshRate: 1 })
     mavlink.setMessageRefreshRate({ messageName: 'SCALED_PRESSURE3$', refreshRate: 1 })
+  },
+  beforeDestroy() {
+    this.controller?.stop()
   },
   methods: {
     bus_name(bus: number): string {
       return BUS_TYPE[bus]
     },
-    async calibrate() {
-      this.disable_button = true
-      this.calibration_status = 'Starting calibration..'
-      for await (const value of calibrator.calibrate(PreflightCalibration.PRESSURE)) {
-        this.calibration_status = value
-      }
-      this.disable_button = false
+    calibrate() {
+      this.controller?.start()
     },
   },
 })
