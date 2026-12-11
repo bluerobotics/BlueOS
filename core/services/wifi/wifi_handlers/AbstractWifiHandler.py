@@ -1,11 +1,27 @@
 import abc
+import asyncio
 from argparse import ArgumentParser, Namespace
 from typing import List, Optional
 
+import radio
 from commonwealth.settings.manager import PydanticManager
-from settings import SettingsV1
-from typedefs import SavedWifiNetwork, ScannedWifiNetwork, WifiCredentials, WifiStatus
+from exceptions import CountryLinkError
+from settings import CountrySettingsV1, SettingsV1
+from typedefs import (
+    RfkillStatus,
+    SavedWifiNetwork,
+    ScannedWifiNetwork,
+    WifiCredentials,
+    WifiStatus,
+)
 from wifi_handlers.wpa_supplicant.wpa_supplicant import WPASupplicant
+
+# The firmware of the radio can refuse a channel that the regulatory database allows. The link then stops 1.2 to 5.3 s
+# after the country is set, and the wifi state reports it up to 3.5 s later (measured on a Pi 5 with brcmfmac)
+LINK_CHECK_S = 12
+
+
+_country_lock = asyncio.Lock()
 
 
 class AbstractWifiManager:
@@ -14,6 +30,9 @@ class AbstractWifiManager:
     def __init__(self) -> None:
         self._settings_manager: PydanticManager[SettingsV1] = PydanticManager("wifi-manager", SettingsV1)
         self._settings_manager.load()
+        self._country_manager: PydanticManager[CountrySettingsV1] = PydanticManager(
+            "wifi-manager-country", CountrySettingsV1
+        )
 
     @abc.abstractmethod
     async def can_work(self) -> bool:
@@ -98,6 +117,74 @@ class AbstractWifiManager:
     @abc.abstractmethod
     def is_smart_hotspot_enabled(self) -> bool:
         return self._settings_manager.settings.smart_hotspot_enabled is True
+
+    async def set_country(self, code: str, check_link: bool = True, unblock: bool = True) -> None:
+        # A failure restores the previous country, which overlapping requests would mix up
+        async with _country_lock:
+            previous_kernel = await radio.current_country()
+            previous_saved = self._country_manager.settings.code
+            link_was_up = check_link and await self._link_up()
+            await self._apply_country(code, unblock)
+            if not link_was_up:
+                return
+            for _ in range(LINK_CHECK_S):
+                await asyncio.sleep(1)
+                if not await self._link_up():
+                    break
+            else:
+                return
+            if previous_kernel is None:
+                raise CountryLinkError(
+                    f"The wifi link dropped with the country {code}. The previous country is unknown."
+                )
+            await self._apply_country(previous_kernel)
+            # The kernel country is not always the saved one, for example before the saved one is applied at start
+            self._country_manager.settings.code = previous_saved
+            self._country_manager.save()
+            raise CountryLinkError(
+                f"The wifi link dropped with the country {code}, so {previous_kernel} was restored. The link can need some seconds to come back."
+            )
+
+    async def _link_up(self) -> bool:
+        try:
+            return (await self.status()).wpa_state == "COMPLETED"
+        except Exception:
+            return False
+
+    async def _apply_country(self, code: str, unblock: bool = True) -> None:
+        # Choosing a country implies the user wants the radio on, as raspi-config does
+        if unblock:
+            await self.rfkill_unblock()
+        await radio.set_country(code)
+        previous_country = self._country_manager.settings.code
+        if previous_country == code:
+            return
+        self._country_manager.settings.code = code
+        try:
+            self._country_manager.save()
+        except Exception:
+            # Or a later unrelated save would persist a country the request failed to apply
+            self._country_manager.settings.code = previous_country
+            raise
+
+    async def apply_saved_country(self) -> None:
+        # Never forcing a default: the country can already have been set by the user outside of BlueOS
+        saved_country = self._country_manager.settings.code
+        # Skipping when it is already active also avoids rewriting wpa_supplicant.conf on every boot
+        if saved_country is not None and await radio.current_country() != saved_country:
+            # No link check: the start of the service must not wait for it, and the user already got it accepted
+            await self.set_country(saved_country, check_link=False, unblock=False)
+
+    async def unblock_while_country_is_unset(self) -> None:
+        # Raspberry Pi OS blocks the radio until a country is set, so a block with a country set is the user's
+        if self._country_manager.settings.code is None and await radio.current_country() == radio.WORLD_CODE:
+            await self.rfkill_unblock()
+
+    async def rfkill_status(self) -> RfkillStatus:
+        return await radio.rfkill_status()
+
+    async def rfkill_unblock(self) -> None:
+        await radio.rfkill_unblock()
 
     @abc.abstractmethod
     async def start(self) -> None:

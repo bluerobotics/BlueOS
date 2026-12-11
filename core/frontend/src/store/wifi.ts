@@ -1,11 +1,12 @@
 import {
-  getModule, Mutation, VuexModule,
+  Action, getModule, Mutation, VuexModule,
 } from 'vuex-module-decorators'
 
 import store from '@/store'
 import {
-  Network, NetworkCredentials, SavedNetwork, WifiStatus, HotspotStatus
+  Network, NetworkCredentials, RfkillStatus, SavedNetwork, WifiStatus, HotspotStatus
 } from '@/types/wifi'
+import back_axios from '@/utils/api'
 import { DynamicModule as Module } from '@/utils/vuex'
 import { sorted_networks } from '@/utils/wifi'
 
@@ -31,6 +32,8 @@ class WifiStore extends VuexModule {
   smart_hotspot_status: boolean | null = null
 
   hotspot_credentials: NetworkCredentials | null = null
+
+  rfkill_status: RfkillStatus | null = null
 
   is_loading: boolean = true
 
@@ -87,6 +90,18 @@ class WifiStore extends VuexModule {
   @Mutation
   setHotspotCredentials(credentials: NetworkCredentials | null): void {
     this.hotspot_credentials = credentials
+  }
+
+  @Mutation
+  setRfkillStatus(status: RfkillStatus | null): void {
+    this.rfkill_status = status
+  }
+
+  @Action
+  async fetchRfkillStatus(): Promise<RfkillStatus> {
+    const response = await back_axios({ method: 'get', url: `${this.API_URL}/rfkill`, timeout: 10000 })
+    this.setRfkillStatus(response.data)
+    return response.data
   }
 
   @Mutation
