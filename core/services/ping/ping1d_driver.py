@@ -48,7 +48,7 @@ class Ping1DDriver(PingDriver):
                 assert self.bridge is not None
                 await asyncio.to_thread(self.bridge.stop)
                 await asyncio.sleep(5)
-                self.bridge = await asyncio.to_thread(self.open_bridge, config)
+                self.bridge = await self.create_bridge(config)
 
     def save_settings(self) -> None:
         self.manager.load()  # re-load as other sensors could have changed it
