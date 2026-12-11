@@ -22,6 +22,17 @@ DNS_FAILURE_MESSAGE = (
     "Cannot resolve Docker Hub. The vehicle can still reach the internet by IP. "
     "Check DNS nameservers under Network, or use Manual Upload."
 )
+IPV6_NO_ROUTE_MESSAGE = (
+    "Docker Hub has no IPv6 route from this vehicle, and the pull did not connect over IPv4. "
+    "DNS may have given no IPv4 address, or the network may have no IPv4 internet access. "
+    "Check the DNS nameservers under Network, or use Manual Upload."
+)
+IPV6_DISABLED_MESSAGE = (
+    "IPv6 is disabled on this vehicle, and the pull did not connect over IPv4. "
+    "DNS may have given no IPv4 address, or the network may have no IPv4 internet access. "
+    "Check the DNS nameservers under Network, or use Manual Upload."
+)
+IPV6_DIAL_FAILED_MESSAGE = "The pull failed over IPv6 and did not connect over IPv4. Reason: {reason}"
 
 # Unreachable DockerHub used to hang on aiohttp's 5-minute default timeout.
 DOCKERHUB_TIMEOUT = aiohttp.ClientTimeout(total=60, connect=10)
@@ -53,6 +64,19 @@ def is_name_resolution_error(error: BaseException) -> bool:
     # e.g. lookup auth.docker.io on 192.168.31.1:53: i/o timeout
     message = str(error).lower()
     return "lookup " in message and ":53" in message
+
+
+def ipv6_dial_error_message(error: BaseException) -> Optional[str]:
+    # dockerd falls back to IPv4 when it can, so an IPv6 dial error means IPv4 failed too or DNS gave no A record
+    # e.g. dial tcp [2600:1f18::1]:443: connect: network is unreachable
+    message = str(error)
+    if "dial tcp [" not in message:
+        return None
+    if "cannot assign requested address" in message:
+        return IPV6_DISABLED_MESSAGE
+    if "network is unreachable" in message:
+        return IPV6_NO_ROUTE_MESSAGE
+    return IPV6_DIAL_FAILED_MESSAGE.format(reason=message)
 
 
 def remote_tags_error_message(error: BaseException) -> str:

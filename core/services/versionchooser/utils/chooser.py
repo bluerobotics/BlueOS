@@ -16,6 +16,7 @@ from utils.dockerhub import (
     DNS_FAILURE_MESSAGE,
     TagFetcher,
     get_current_arch,
+    ipv6_dial_error_message,
     is_name_resolution_error,
     remote_tags_error_message,
 )
@@ -168,6 +169,8 @@ class VersionChooser:
             error = f"error while pulling image: {e}"
             if is_name_resolution_error(e):
                 error = DNS_FAILURE_MESSAGE
+            elif ipv6_message := ipv6_dial_error_message(e):
+                error = ipv6_message
             await response.write(json.dumps({"error": error}).encode("utf-8"))
         await response.write_eof()
         # TODO: restore pruning

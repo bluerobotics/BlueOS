@@ -10,6 +10,9 @@ from aiohttp import web
 from utils.chooser import VersionChooser
 from utils.dockerhub import (
     DNS_FAILURE_MESSAGE,
+    IPV6_DIAL_FAILED_MESSAGE,
+    IPV6_DISABLED_MESSAGE,
+    IPV6_NO_ROUTE_MESSAGE,
     TagFetcher,
     TagMetadata,
     get_current_arch,
@@ -401,13 +404,40 @@ def test_is_name_resolution_error_docker_lookup() -> None:
     assert is_name_resolution_error(error)
 
 
-async def test_pull_version_dns_error() -> None:
+PULL_HEAD = 'Head "https://registry-1.docker.io/v2/bluerobotics/blueos-core/manifests/master": '
+
+
+@pytest.mark.parametrize(
+    "message, expected",
+    [
+        ("lookup auth.docker.io on 192.168.31.1:53: i/o timeout", DNS_FAILURE_MESSAGE),
+        # DNS over TCP to an IPv6 nameserver: the DNS message wins
+        (
+            "lookup registry-1.docker.io on [fd00::1]:53: dial tcp [fd00::1]:53: connect: network is unreachable",
+            DNS_FAILURE_MESSAGE,
+        ),
+        (PULL_HEAD + "dial tcp [2001:db8:2::1]:443: connect: network is unreachable", IPV6_NO_ROUTE_MESSAGE),
+        (
+            PULL_HEAD + "dial tcp [2001:db8:2::1]:443: connect: cannot assign requested address",
+            IPV6_DISABLED_MESSAGE,
+        ),
+        (
+            PULL_HEAD + "dial tcp 10.99.0.99:443: connect: network is unreachable",
+            "error while pulling image: " + PULL_HEAD + "dial tcp 10.99.0.99:443: connect: network is unreachable",
+        ),
+        (
+            PULL_HEAD + "dial tcp [2001:db8:99::1]:443: i/o timeout",
+            IPV6_DIAL_FAILED_MESSAGE.format(reason=PULL_HEAD + "dial tcp [2001:db8:99::1]:443: i/o timeout"),
+        ),
+    ],
+)
+async def test_pull_version_error_hint(message: str, expected: str) -> None:
     class _FailingPull:
         def __aiter__(self) -> "_FailingPull":
             return self
 
         async def __anext__(self) -> Any:
-            raise RuntimeError("lookup auth.docker.io on 192.168.31.1:53: i/o timeout")
+            raise RuntimeError(message)
 
     client = mock.AsyncMock()
     client.images.pull = lambda *_args, **_kwargs: _FailingPull()
@@ -424,7 +454,7 @@ async def test_pull_version_dns_error() -> None:
         await chooser.pull_version(mock.Mock(), "bluerobotics/blueos-core", "master")
     assert chunks
     payload = json.loads(chunks[0])
-    assert payload["error"] == DNS_FAILURE_MESSAGE
+    assert payload["error"] == expected
 
 
 async def test_fetch_remote_tags_sha_dns_error() -> None:

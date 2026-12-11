@@ -174,9 +174,19 @@ export async function restoreBoard(page: Page, original: OriginalBoard): Promise
     return
   }
   const firmwares = await openFirmwares(page, vehicle)
-  await firmwares.getByRole('option', { name: `STABLE-${version}`, exact: true }).click()
+  // The SITL starts on the latest BETA, which has no STABLE entry until ArduPilot releases it
+  const stable = firmwares.getByRole('option', { name: `STABLE-${version}`, exact: true })
+  const beta = firmwares.getByRole('option', { name: 'BETA', exact: true })
+  // The list only renders more items as it scrolls, and BETA comes after every STABLE item
+  await expect(async () => {
+    await firmwares.evaluate((menu) => menu.scrollTo(0, menu.scrollHeight))
+    await expect(stable.or(beta).first()).toBeAttached({ timeout: 1000 })
+  }, `the STABLE-${version} or BETA firmware should be listed`).toPass({ timeout: BACKEND_TIMEOUT })
+  await (await stable.count() ? stable : beta).click()
   await installFirmware(page)
   await expectVehicle(page, vehicle)
+  await expect(page.getByTestId('autopilot-firmware-version'), `the firmware should be back to ${version}`)
+    .toContainText(version, { timeout: BACKEND_TIMEOUT })
 }
 
 // Reads the vehicle state like a ground station, without the frontend
