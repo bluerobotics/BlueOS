@@ -33,6 +33,7 @@ def pi4_endpoints() -> list[str]:
         ("5.15.84-v8+", KERNEL_5_ENDPOINTS),
         ("6.1.21-v8+", KERNEL_6_ENDPOINTS),
         ("6.12.47+rpt-rpi-v8", KERNEL_6_ENDPOINTS),
+        ("7.0.3+rpt-rpi-v8", KERNEL_6_ENDPOINTS),
     ],
 )
 def test_navigator_pi4_serials_follow_the_kernel(
