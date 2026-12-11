@@ -1,0 +1,32 @@
+name: GitHub Actions Security Analysis
+
+on:
+  push:
+    branches: ["master"]
+  pull_request:
+    branches: ["**"]
+
+permissions: {}
+
+env:
+  ZIZMOR_VERSION: 1.33.1
+
+jobs:
+  zizmor:
+    name: zizmor via PyPI
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # Needed for the checkout
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install the latest version of uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Run zizmor 🌈
+        run: uvx "zizmor@${ZIZMOR_VERSION}" --strict-collection --format=github .
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
