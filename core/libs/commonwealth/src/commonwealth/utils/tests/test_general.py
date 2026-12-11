@@ -3,14 +3,20 @@ import subprocess
 import uuid
 from pathlib import Path
 from typing import Any
-from unittest.mock import mock_open, patch
+from unittest.mock import AsyncMock, mock_open, patch
 
 import pytest
 from pyfakefs.fake_filesystem import FakeFilesystem
 
 from .. import general
 from ..commands import HostFileError
-from ..general import CpuType, HostOs, get_cpu_type
+from ..general import (
+    ContainerEngine,
+    CpuType,
+    HostOs,
+    get_container_engine,
+    get_cpu_type,
+)
 
 CPUINFO_TEMPLATE = """processor	: 0
 BogoMIPS	: 108.00
@@ -461,3 +467,34 @@ def test_available_disk_space_mb() -> None:
     space = general.available_disk_space_mb()
     assert isinstance(space, float)
     assert space > 0
+
+
+@pytest.mark.parametrize(
+    "version, expected_engine",
+    [
+        ({"Components": [{"Name": "Podman Engine"}, {"Name": "Conmon"}]}, ContainerEngine.Podman),
+        ({"Components": [{"Name": "Podman"}]}, ContainerEngine.Podman),
+        ({"Components": [{"Name": "Engine"}, {"Name": "containerd"}]}, ContainerEngine.Docker),
+        ({"Components": [{"Name": None}, {"Name": "Engine"}]}, ContainerEngine.Docker),
+        ({"Components": [{}]}, ContainerEngine.Other),
+        ({"Components": [{"Name": "Something else"}]}, ContainerEngine.Other),
+        ({"Components": []}, ContainerEngine.Other),
+        ({"Components": None}, ContainerEngine.Other),
+        ({}, ContainerEngine.Other),
+    ],
+)
+@pytest.mark.asyncio
+async def test_get_container_engine(version: dict[str, Any], expected_engine: ContainerEngine) -> None:
+    client = AsyncMock()
+    client.version.return_value = version
+
+    assert await get_container_engine(client) == expected_engine
+
+
+@pytest.mark.asyncio
+async def test_get_container_engine_does_not_hide_request_errors() -> None:
+    client = AsyncMock()
+    client.version.side_effect = RuntimeError("engine unreachable")
+
+    with pytest.raises(RuntimeError):
+        await get_container_engine(client)

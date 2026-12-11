@@ -10,6 +10,7 @@ import aiodocker
 import aiohttp
 import appdirs
 import docker
+from commonwealth.utils.general import ContainerEngine, get_container_engine
 from fastapi import Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from loguru import logger
@@ -282,6 +283,20 @@ class VersionChooser:
 
         container = await self.client.containers.create(bootstrap_config, name=self.bootstrap_name)  # type: ignore
         await container.start()
+        if bootstrap:
+            # Podman only: unlike docker, it starts the stopped containers of the unless-stopped policy again on boot,
+            # which would run the replaced bootstrap next to the new one. Docker keeps a killed container stopped. It
+            # runs only after the new bootstrap started, so a failed create or start leaves the backup as the one that
+            # comes back on boot. A failure here must not fail the update. On Podman the backup keeps the policy
+            # `no`: a manual rename back to `bootstrap` must set `unless-stopped` again.
+            # aiodocker 0.24.0 has no public container update API: check this call again when aiodocker changes.
+            try:
+                if await get_container_engine(self.client) == ContainerEngine.Podman:
+                    await self.client._query_json(
+                        f"containers/{bootstrap.id}/update", method="POST", data={"RestartPolicy": {"Name": "no"}}
+                    )
+            except Exception as error:
+                logger.warning(f"Failed to disable the restart policy of {backup_name}: {error}")
         logger.info(f"Bootstrap updated to {bootstrap_config['Image']}")
         return JSONResponse(status_code=200, content={"message": f"Bootstrap update to {tag}"})
 
