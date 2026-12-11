@@ -15,6 +15,8 @@
     "lint": "eslint --max-warnings=0 --ext .js,.vue --ignore-path .gitignore --ignore-pattern src/components/vue-tour src",
     "test:unit": "bun test src/components/kraken",
     "i18n:extract": "bun scripts/extract-i18n.ts",
+    "location-search:build": "bun scripts/location-search/build-static-model.ts",
+    "location-search:eval": "bun scripts/location-search/eval.ts",
     "i18n:json": "for po in src/i18n/*_*.po; do [ -f \"$po\" ] || continue; ttag po2json \"$po\" > \"$po.json\"; done"
   },
   "dependencies": {
@@ -46,6 +48,7 @@
     "jsoneditor": "^9.10.0",
     "lodash": "^4.17.21",
     "marked": "^4.1.1",
+    "minisearch": "^7.2.0",
     "numeral": "^2.0.6",
     "register-service-worker": "^1.7.1",
     "roboto-fontface": "*",
