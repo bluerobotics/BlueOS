@@ -8,14 +8,13 @@ from unittest import mock
 from unittest.mock import AsyncMock
 
 import pytest
+from commonwealth.dockerhub.http import get_json_with_retry, is_name_resolution_error
 from utils.chooser import VersionChooser
 from utils.dockerhub import (
     DNS_FAILURE_MESSAGE,
     TagFetcher,
     TagMetadata,
     get_current_arch,
-    get_json_with_retry,
-    is_name_resolution_error,
     remote_tags_error_message,
 )
 
@@ -411,7 +410,7 @@ async def test_get_json_with_retry_succeeds_after_dns_failure() -> None:
             _FakeResponse({"token": "t"}),
         ]
     )
-    with mock.patch("utils.dockerhub.asyncio.sleep", new=mock.AsyncMock()):
+    with mock.patch("commonwealth.dockerhub.http.asyncio.sleep", new=mock.AsyncMock()):
         status, _, data = await get_json_with_retry(session, "https://auth.docker.io/token")  # type: ignore[arg-type]
     assert session.calls == 2
     assert status == 200
@@ -426,7 +425,7 @@ async def test_get_json_with_retry_gives_up_after_persistent_dns_failure() -> No
             socket.gaierror(-3, "Temporary failure in name resolution"),
         ]
     )
-    with mock.patch("utils.dockerhub.asyncio.sleep", new=mock.AsyncMock()):
+    with mock.patch("commonwealth.dockerhub.http.asyncio.sleep", new=mock.AsyncMock()):
         with pytest.raises(socket.gaierror):
             await get_json_with_retry(session, "https://auth.docker.io/token")  # type: ignore[arg-type]
     assert session.calls == 3
@@ -507,7 +506,6 @@ async def test_fetch_remote_tags_sha_dns_error() -> None:
         return 200, "", tags_payload
 
     with (
-        mock.patch.object(TagFetcher, "_get_token", new_callable=AsyncMock, return_value="tok"),
         mock.patch("utils.dockerhub.get_json_with_retry", side_effect=fake_get_json),
         mock.patch("utils.dockerhub.get_current_arch", return_value="amd64"),
         mock.patch.object(
@@ -523,6 +521,95 @@ async def test_fetch_remote_tags_sha_dns_error() -> None:
     assert fetch_sha.await_count == 1
     assert {tag.tag for tag in tags} == {"master", "latest"}
     assert all(tag.sha is None for tag in tags)
+
+
+class _ManifestClient:
+    def __init__(self, manifests: list[tuple[str | None, dict[str, Any]]]) -> None:
+        self.image = ""
+        self._manifests = manifests
+
+    async def linux_manifests(self, image: str) -> list[tuple[str | None, dict[str, Any]]]:
+        self.image = image
+        return self._manifests
+
+
+def _sha_metadata() -> TagMetadata:
+    return TagMetadata(
+        repository="bluerobotics/blueos-core",
+        image="blueos-core",
+        tag="master",
+        last_modified="2020-01-01",
+        sha=None,
+        digest="sha256:manifest",
+    )
+
+
+async def test_fetch_sha_returns_the_manifest_config_digest() -> None:
+    client = _ManifestClient([(None, {"config": {"digest": "sha256:image-id"}})])
+    sha = await TagFetcher.fetch_sha(_sha_metadata(), client)  # type: ignore[arg-type]
+
+    assert sha == "sha256:image-id"
+    assert client.image == "bluerobotics/blueos-core@sha256:manifest"
+
+
+async def test_fetch_sha_rejects_a_manifest_without_a_config_digest() -> None:
+    client = _ManifestClient([(None, {"schemaVersion": 2})])
+    with pytest.raises(RuntimeError, match="no image config"):
+        await TagFetcher.fetch_sha(_sha_metadata(), client)  # type: ignore[arg-type]
+
+    assert client.image == "bluerobotics/blueos-core@sha256:manifest"
+
+
+async def test_fetch_sha_rejects_an_empty_manifest_list() -> None:
+    client = _ManifestClient([])
+    with pytest.raises(RuntimeError, match="no image config"):
+        await TagFetcher.fetch_sha(_sha_metadata(), client)  # type: ignore[arg-type]
+
+    assert client.image == "bluerobotics/blueos-core@sha256:manifest"
+
+
+async def test_fetch_remote_tags_reuses_one_registry_client() -> None:
+    fetcher = TagFetcher()
+    tags_payload = {
+        "results": [
+            {
+                "name": "master",
+                "last_updated": "2020-01-01",
+                "images": [{"architecture": "amd64", "last_pushed": "2020-01-01", "digest": "sha256:abc"}],
+            },
+            {
+                "name": "latest",
+                "last_updated": "2020-01-02",
+                "images": [{"architecture": "amd64", "last_pushed": "2020-01-02", "digest": "sha256:def"}],
+            },
+        ]
+    }
+    clients: list[Any] = []
+
+    class _RegistryClient:
+        async def __aenter__(self) -> "_RegistryClient":
+            clients.append(self)
+            return self
+
+        async def __aexit__(self, *_args: object) -> None:
+            return None
+
+    async def fake_get_json(_session: Any, _url: str, **_kwargs: Any) -> tuple[int, str, dict[str, Any]]:
+        return 200, "", tags_payload
+
+    with (
+        mock.patch("utils.dockerhub.get_json_with_retry", side_effect=fake_get_json),
+        mock.patch("utils.dockerhub.get_current_arch", return_value="amd64"),
+        mock.patch("utils.dockerhub.DockerHubRegistryClient", _RegistryClient),
+        mock.patch.object(TagFetcher, "fetch_sha", new_callable=AsyncMock, return_value="sha256:id") as fetch_sha,
+    ):
+        errors, tags = await fetcher.fetch_remote_tags("bluerobotics/blueos-core", ["master", "latest"])
+
+    assert errors == ""
+    assert len(clients) == 1
+    assert fetch_sha.await_count == 2
+    assert [call.args[1] for call in fetch_sha.await_args_list] == [clients[0], clients[0]]
+    assert [tag.sha for tag in tags] == ["sha256:id", "sha256:id"]
 
 
 async def test_set_local_versions_strips_docker_io_prefix() -> None:
