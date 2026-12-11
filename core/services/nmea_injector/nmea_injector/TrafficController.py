@@ -2,7 +2,7 @@
 
 import asyncio
 from enum import Enum
-from typing import Annotated, Dict, List, Tuple, Union
+from typing import Annotated, Dict, List, Optional, Tuple, Union
 
 import pynmea2
 from commonwealth.mavlink_comm.MavlinkComm import MavlinkMessenger
@@ -51,12 +51,39 @@ class NMEASocket(BaseModel):
         )
 
 
-class TcpNmeaProtocol(asyncio.Protocol):
-    """Protocol class used to interface with Python's TCP Transport API."""
+MAX_NMEA_BUFFER_SIZE = 1024
+
+
+class _BaseNmeaProtocol(asyncio.BaseProtocol):
+    """Shared protocol logic for decoding, parsing, and forwarding NMEA sentences."""
 
     def __init__(self, component_id: int) -> None:
         self.mavlink2rest = MavlinkMessenger()
         self.mavlink2rest.set_component_id(component_id)
+        self.transport: Optional[asyncio.BaseTransport] = None
+
+    def _feed_reader(self, reader: pynmea2.NMEAStreamReader, text: str) -> None:
+        for sentence in reader.next(text):
+            if isinstance(sentence, Exception):
+                logger.debug(f"Dropping NMEA sentence for component {self.mavlink2rest.component_id}: {sentence}")
+                continue
+            try:
+                logger.debug(f"Message received for component {self.mavlink2rest.component_id}: {sentence}")
+                mavlink_package = parse_mavlink_from_sentence(sentence)
+            except Exception as error:
+                logger.debug(f"Dropping NMEA sentence for component {self.mavlink2rest.component_id}: {error}")
+                continue
+
+            asyncio.create_task(TrafficController.forward_message(mavlink_package, self.mavlink2rest))
+            logger.info("Successfully forwarded mavlink coordinates package.")
+
+
+class TcpNmeaProtocol(_BaseNmeaProtocol, asyncio.Protocol):
+    """Protocol class used to interface with Python's TCP Transport API."""
+
+    def __init__(self, component_id: int) -> None:
+        super().__init__(component_id)
+        self._stream_reader = pynmea2.NMEAStreamReader(errors="yield")
 
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
         """Behavior when a new connection is stablished."""
@@ -65,18 +92,27 @@ class TcpNmeaProtocol(asyncio.Protocol):
 
     def data_received(self, data: bytes) -> None:
         """What happens when data is received from a client socket."""
-        message = data.decode()
-        logger.info(f"Message received for component {self.mavlink2rest.component_id}: {message}")
-        mavlink_package = TrafficController.parse_mavlink_package(message)
-        asyncio.create_task(TrafficController.forward_message(mavlink_package, self.mavlink2rest))
-        logger.info("Successfully forwarded mavlink coordinates package.")
+        if not data:
+            return
+
+        self._feed_reader(self._stream_reader, data.decode("ascii", errors="replace"))
+
+        if len(self._stream_reader.buffer) > MAX_NMEA_BUFFER_SIZE:
+            logger.debug(
+                f"Discarding oversized incomplete NMEA buffer ({len(self._stream_reader.buffer)} bytes) "
+                f"for component {self.mavlink2rest.component_id}."
+            )
+            self._stream_reader.buffer = ""
+
+    def eof_received(self) -> Optional[bool]:
+        """Flush any buffered sentence before closing the connection."""
+        if self._stream_reader.buffer:
+            self._feed_reader(self._stream_reader, "\n")
+            self._stream_reader.buffer = ""
+        return False
 
 
-class UdpNmeaProtocol(asyncio.DatagramProtocol):
-    def __init__(self, component_id: int) -> None:
-        self.mavlink2rest = MavlinkMessenger()
-        self.mavlink2rest.set_component_id(component_id)
-
+class UdpNmeaProtocol(_BaseNmeaProtocol, asyncio.DatagramProtocol):
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
         """Behavior when a new connection is stablished."""
         logger.debug(f"New UDP connection with {transport.get_extra_info('peername')}.")
@@ -84,11 +120,12 @@ class UdpNmeaProtocol(asyncio.DatagramProtocol):
 
     def datagram_received(self, data: bytes, addr: Tuple[str, int]) -> None:
         """What happens when data is received from a client socket."""
-        message = data.decode()
-        logger.info(f"Message received for component {self.mavlink2rest.component_id}: {message}")
-        mavlink_package = TrafficController.parse_mavlink_package(message)
-        asyncio.create_task(TrafficController.forward_message(mavlink_package, self.mavlink2rest))
-        logger.info("Successfully forwarded mavlink coordinates package.")
+        text = data.decode("ascii", errors="replace")
+        if not text:
+            return
+        if not text.endswith("\n"):
+            text += "\n"
+        self._feed_reader(pynmea2.NMEAStreamReader(errors="yield"), text)
 
 
 class TrafficController:
