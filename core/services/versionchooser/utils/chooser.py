@@ -96,7 +96,17 @@ class VersionChooser:
         response = {}
         try:
             # import_image only returns a single line
-            response_list = await self.client.images.import_image(data)
+            # import_image takes no timeout argument, so the session of a new client carries the unlimited one
+            async with aiodocker.Docker(session=True) as client:  # type: ignore[arg-type]
+                client.api_version = VersionChooser.api_version
+                client.session = aiohttp.ClientSession(
+                    connector=client.connector, timeout=aiohttp.ClientTimeout(total=None)
+                )
+                try:
+                    response_list = await client.images.import_image(data)
+                finally:
+                    if client.api_version != "auto":
+                        VersionChooser.api_version = client.api_version
             response = response_list[0]
         except Exception as error:
             logger.critical(f"Error: {type(error)}: {error}")

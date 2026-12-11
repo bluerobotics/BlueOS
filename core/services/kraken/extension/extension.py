@@ -559,7 +559,8 @@ class Extension:
         Args:
             tar_content: The binary content of the tar file
         """
-        async with DockerCtx() as client:
+        # import_image takes no timeout argument, so the client carries the unlimited one
+        async with DockerCtx(timeout=0) as client:
             response = client.images.import_image(tar_content, stream=True)
             async for line in response:
                 if isinstance(line, dict) and "stream" in line:
