@@ -68,6 +68,50 @@ test('strips dangerous link and image protocols', () => {
   expect(html).not.toContain('href=')
 })
 
+test('strips forbidden form, style, and interactive attributes', () => {
+  const markdown = [
+    '<form action="https://evil.example"><input type="text" value="x"><button popovertarget="p">Click</button></form>',
+    '<select><optgroup label="g"><option>1</option></optgroup></select>',
+    '<textarea>secret</textarea><datalist><option value="a"></datalist>',
+    '<fieldset><legend>L</legend><label>lbl</label><output>out</output></fieldset>',
+    '<dialog open>modal</dialog>',
+    '<style>body { display: none; }</style>',
+    '<div id="p" popover style="color: red" command="show" commandfor="d" popovertargetaction="toggle">safe text</div>',
+  ].join('\n\n')
+
+  const html = renderReadmeMarkdown(markdown, domWindow)
+
+  for (const tag of [
+    'form',
+    'input',
+    'button',
+    'select',
+    'optgroup',
+    'option',
+    'textarea',
+    'datalist',
+    'fieldset',
+    'legend',
+    'label',
+    'output',
+    'dialog',
+    'style',
+  ]) {
+    expect(html).not.toMatch(new RegExp(`<${tag}\\b`, 'i'))
+  }
+  for (const attr of [
+    'style=',
+    'popover',
+    'popovertarget',
+    'popovertargetaction',
+    'command',
+    'commandfor',
+  ]) {
+    expect(html).not.toContain(attr)
+  }
+  expect(html).toContain('safe text')
+})
+
 test('fails closed when DOMPurify has no DOM window', () => {
   expect(renderReadmeMarkdown('<script>alert(1)</script>')).toBe('')
 })
