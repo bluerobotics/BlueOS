@@ -2,10 +2,10 @@ name: Claude PR Review
 
 on:
   # pull_request_target is blocked by default on public repositories, and pull_request gets no secrets on forks.
-  workflow_run:
+  workflow_run: # zizmor: ignore[dangerous-triggers] There are checks to only run for trusted users
     workflows: [Claude PR Review Trigger]
     types: [completed]
-  issue_comment:
+  issue_comment: # zizmor: ignore[dangerous-triggers] There are checks to only run for trusted users
     types: [created]
 
 jobs:
@@ -101,9 +101,10 @@ jobs:
       # checkout the PR head ref, since the Anthropic API key is available to
       # this job and we do not want fork code to execute with access to it.
       - name: Checkout base ref (trusted)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 1
+          persist-credentials: false
 
       # Move to the PR base SHA (still trusted) so 1.4-dev PRs review against 1.4-dev.
       - name: Checkout PR base (trusted)
@@ -150,7 +151,7 @@ jobs:
 
       - name: Run Claude PR review
         if: steps.gate.outputs.run == 'true'
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
