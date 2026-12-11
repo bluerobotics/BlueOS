@@ -661,6 +661,10 @@ msgid "Camera Gimbal Configuration"
 msgstr ""
 
 #: src/components/vehiclesetup/configuration/camera.vue
+msgid "Camera Zoom and Focus"
+msgstr ""
+
+#: src/components/vehiclesetup/configuration/camera.vue
 msgid ""
 "Camera mount setup is not supported on this firmware (MNT1_TYPE param not "
 "found). Please update to a newer autopilot firmware version."
@@ -1980,6 +1984,12 @@ msgstr ""
 msgid "Memory usage"
 msgstr ""
 
+#: src/components/vehiclesetup/configuration/camera.vue
+msgid ""
+"Min Angle must be lower than Max Angle. Otherwise ArduPilot does not move "
+"the servo."
+msgstr ""
+
 #: src/components/parameter-editor/ParameterEditorDialog.vue
 #, javascript-format
 msgid "Min: ${ 0 } Max: ${ 1 } Increment: ${ 2 }"
@@ -3125,6 +3135,12 @@ msgstr ""
 msgid "Speed Mb/s"
 msgstr ""
 
+#: src/components/vehiclesetup/configuration/camera.vue
+msgid ""
+"Speed of the zoom and focus outputs for continuous zoom and focus commands. "
+"The default of 5%/s moves across the full range in 20 seconds."
+msgstr ""
+
 #: src/components/vehiclesetup/configuration/compass/FullCompassCalibrator.vue
 msgid "Spin your vehicle around all of its axes until the progress bar completes."
 msgstr ""
@@ -4006,6 +4022,12 @@ msgstr ""
 
 #: src/components/wizard/Wizard.vue
 msgid "Your vehicle is ready to use!"
+msgstr ""
+
+#: src/components/vehiclesetup/configuration/camera.vue
+msgid ""
+"Zoom and focus speeds apply only to servo cameras. Enable them by setting "
+"CAM1_TYPE to 1 (Servo)."
 msgstr ""
 
 #: src/components/cloud/CloudTrayMenu.vue
