@@ -16,6 +16,7 @@
     "test:unit": "bun test src/components/kraken",
     "i18n:extract": "bun scripts/extract-i18n.ts",
     "location-search:build": "bun scripts/location-search/build-static-model.ts",
+    "location-search:eval": "bun scripts/location-search/eval.ts",
     "i18n:json": "for po in src/i18n/*_*.po; do [ -f \"$po\" ] || continue; ttag po2json \"$po\" > \"$po.json\"; done"
   },
   "dependencies": {

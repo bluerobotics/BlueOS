@@ -1,0 +1,2158 @@
+[
+  {
+    "query": "FathomX tether consistently achieving below 30Mbits/s with all video streams disabled entirely",
+    "expected": [
+      "Network Test",
+      "Network Test › Local network test"
+    ],
+    "lang": "en",
+    "area": "Networking",
+    "frequency": 55,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/fathomx-tether-consistently-achieving-below-30mbits-s-with-all-video-streams-disabled-entirely/12891"
+    ],
+    "page": "Network Test (/tools/network-test)",
+    "reason": "Local Network Test measures the link to the surface computer",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#network-test"
+  },
+  {
+    "query": "Fathom-X Tether Interface - Link Slow",
+    "expected": [
+      "Network Test",
+      "Network Test › Local network test"
+    ],
+    "lang": "en",
+    "area": "Networking",
+    "frequency": 55,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/fathom-x-tether-interface-link-slow/15638"
+    ],
+    "page": "Network Test (/tools/network-test)",
+    "reason": "Local Network Test measures the link to the surface computer",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#network-test"
+  },
+  {
+    "query": "Change IP to different address",
+    "expected": [
+      "Ethernet Tray Menu"
+    ],
+    "lang": "en",
+    "area": "Networking",
+    "frequency": 38,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/change-ip-to-different-address/12479"
+    ],
+    "page": "Network › Ethernet tray menu (top bar) › interface card: static IP / dynamic IP, gateway",
+    "reason": "static IP is set in the wired network tray menu",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/ (Wired network management)"
+  },
+  {
+    "query": "BlueOS not connecting to Internet through phone hotspot",
+    "expected": [
+      "Wifi Tray Menu",
+      "Internet Tray Menu",
+      "Internet Tray Menu › Network Interface Priority"
+    ],
+    "lang": "en",
+    "area": "Networking",
+    "frequency": 38,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/blueos-not-connecting-to-internet-through-phone-hotspot/17923"
+    ],
+    "page": "Internet tray menu (top bar) + Wifi tray menu; Network interface priority menu",
+    "reason": "join a wifi network for internet; interface priority",
+    "evidence": "https://blueos.cloud/docs/stable/usage/getting-started/#connect-wifi"
+  },
+  {
+    "query": "Heartbeat lost infrequently ~ every 10 minutes randomly",
+    "expected": [
+      "MAVLink Endpoints"
+    ],
+    "lang": "en",
+    "area": "Networking",
+    "frequency": 33,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/heartbeat-lost-infrequently-every-10-minutes-randomly/23308"
+    ],
+    "page": "unknown",
+    "reason": "docs recommend MAVP2P on MAVLink Endpoints for frequent GCS Heartbeat Lost",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#mavlink-endpoints"
+  },
+  {
+    "query": "Fresh BlueOS Flash Not Launching hotspot on RaspberryPi4B",
+    "expected": [
+      "Wifi Tray Menu"
+    ],
+    "lang": "en",
+    "area": "Networking",
+    "frequency": 30,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/fresh-blueos-flash-not-launching-hotspot-on-raspberrypi4b/19698"
+    ],
+    "page": "Network › Wifi tray menu › Wifi settings: Hotspot SSID / Hotspot password / Enable smart-hotspot",
+    "reason": "hotspot starts after 5 min without wifi, toggled in the wifi tray menu",
+    "evidence": "https://blueos.cloud/docs/stable/usage/getting-started/#interface-access; core/frontend/src/components/wifi/WifiManager.vue"
+  },
+  {
+    "query": "Using multiple BlueROVs at once -- manual IP addressing",
+    "expected": [
+      "Ethernet Tray Menu",
+      "Vehicle Setup › Configure › Vehicle ID",
+      "MAVLink Endpoints"
+    ],
+    "lang": "en",
+    "area": "Networking",
+    "frequency": 9,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/using-multiple-bluerovs-at-once-manual-ip-addressing/20346"
+    ],
+    "page": "Network › Ethernet tray menu (unique static IP per vehicle) + Vehicle Setup › Configure › Vehicle ID + MAVLink Endpoints",
+    "reason": "unique static IP per vehicle on Ethernet, MAVLink system id on Vehicle ID, ports on Endpoints",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/ (Wired network management); core/frontend/src/components/vehiclesetup/overview/SystemId.vue"
+  },
+  {
+    "query": "Multiple ROVs on the Same Network",
+    "expected": [
+      "Ethernet Tray Menu",
+      "Vehicle Setup › Configure › Vehicle ID",
+      "MAVLink Endpoints"
+    ],
+    "lang": "en",
+    "area": "Networking",
+    "frequency": 9,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/multiple-rovs-on-the-same-network/17465"
+    ],
+    "page": "Network › Ethernet tray menu (unique static IP per vehicle) + Vehicle Setup › Configure › Vehicle ID + MAVLink Endpoints",
+    "reason": "unique static IP per vehicle on Ethernet, MAVLink system id on Vehicle ID, ports on Endpoints",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/ (Wired network management); core/frontend/src/components/vehiclesetup/overview/SystemId.vue"
+  },
+  {
+    "query": "Can not test the upload speed",
+    "expected": [
+      "Network Test",
+      "Network Test › Local network test",
+      "Network Test › Internet speed test"
+    ],
+    "lang": "en",
+    "area": "Networking",
+    "frequency": 5,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/can-not-test-the-upload-speed/12900"
+    ],
+    "page": "Network Test (/tools/network-test)",
+    "reason": "speed tests are on Network Test",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#network-test"
+  },
+  {
+    "query": "Strange network test results",
+    "expected": [
+      "Network Test",
+      "Network Test › Local network test",
+      "Network Test › Internet speed test"
+    ],
+    "lang": "en",
+    "area": "Networking",
+    "frequency": 5,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/strange-network-test-results/15631"
+    ],
+    "page": "Network Test (/tools/network-test)",
+    "reason": "speed tests are on Network Test",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#network-test"
+  },
+  {
+    "query": "Cannot get video",
+    "expected": [
+      "Video Streams"
+    ],
+    "lang": "en",
+    "area": "Video",
+    "frequency": 68,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/cannot-get-video/15950"
+    ],
+    "page": "Video Streams (/vehicle/video-manager)",
+    "reason": "camera detection and stream endpoints are configured on Video Streams",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#video-streams"
+  },
+  {
+    "query": "Waiting For Video Connection",
+    "expected": [
+      "Video Streams"
+    ],
+    "lang": "en",
+    "area": "Video",
+    "frequency": 68,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/waiting-for-video-connection/19966"
+    ],
+    "page": "Video Streams (/vehicle/video-manager)",
+    "reason": "stream type/endpoint for Cockpit (WebRTC, H264) and QGC (MAVLink) is set on Video Streams",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#video-streams"
+  },
+  {
+    "query": "The Video Stream issue \"It looks like there's no video stream accessible from your device's detected IP address (192.168.2.1),\"",
+    "expected": [
+      "Video Streams"
+    ],
+    "lang": "en",
+    "area": "Video",
+    "frequency": 68,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/the-video-stream-issue-it-looks-like-theres-no-video-stream-accessible-from-your-devices-detected-ip-address-192-168-2-1/15471"
+    ],
+    "page": "Video Streams (/vehicle/video-manager)",
+    "reason": "stream type/endpoint for Cockpit (WebRTC, H264) and QGC (MAVLink) is set on Video Streams",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#video-streams"
+  },
+  {
+    "query": "USB Camera Setup - Observable in BlueOS but not in Cockpit",
+    "expected": [
+      "Video Streams"
+    ],
+    "lang": "en",
+    "area": "Video",
+    "frequency": 48,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/usb-camera-setup-observable-in-blueos-but-not-in-cockpit/20739"
+    ],
+    "page": "Video Streams (/vehicle/video-manager)",
+    "reason": "stream type/endpoint for Cockpit (WebRTC, H264) and QGC (MAVLink) is set on Video Streams",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#video-streams"
+  },
+  {
+    "query": "Video stream not detected in Cockpit",
+    "expected": [
+      "Video Streams"
+    ],
+    "lang": "en",
+    "area": "Video",
+    "frequency": 48,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/video-stream-not-detected-in-cockpit/22919"
+    ],
+    "page": "Video Streams (/vehicle/video-manager)",
+    "reason": "stream type/endpoint for Cockpit (WebRTC, H264) and QGC (MAVLink) is set on Video Streams",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#video-streams"
+  },
+  {
+    "query": "Video Feed Not Displaying in Cockpit",
+    "expected": [
+      "Video Streams"
+    ],
+    "lang": "en",
+    "area": "Video",
+    "frequency": 48,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/video-feed-not-displaying-in-cockpit/15438"
+    ],
+    "page": "Video Streams (/vehicle/video-manager)",
+    "reason": "stream type/endpoint for Cockpit (WebRTC, H264) and QGC (MAVLink) is set on Video Streams",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#video-streams"
+  },
+  {
+    "query": "BlueOS doesn't recognize my 4K Camera",
+    "expected": [
+      "Video Streams"
+    ],
+    "lang": "en",
+    "area": "Video",
+    "frequency": 46,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/blueos-doesnt-recognize-my-4k-camera/13495"
+    ],
+    "page": "Video Streams (/vehicle/video-manager)",
+    "reason": "camera detection and stream endpoints are configured on Video Streams",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#video-streams"
+  },
+  {
+    "query": "DWE camera not found",
+    "expected": [
+      "Video Streams"
+    ],
+    "lang": "en",
+    "area": "Video",
+    "frequency": 46,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/dwe-camera-not-found/23254"
+    ],
+    "page": "Video Streams (/vehicle/video-manager)",
+    "reason": "camera detection and stream endpoints are configured on Video Streams",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#video-streams"
+  },
+  {
+    "query": "How to toggle cameras in BlueOS?",
+    "expected": [
+      "Video Streams"
+    ],
+    "lang": "en",
+    "area": "Video",
+    "frequency": 22,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/how-to-toggle-cameras-in-blueos/12227"
+    ],
+    "page": "Video Streams (/vehicle/video-manager)",
+    "reason": "streams presented via MAVLink so QGC can toggle between them",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#video-streams"
+  },
+  {
+    "query": "Using two cameras simultaneously on Raspberry Pi (Blue Robotics Low-Light + USB camera)",
+    "expected": [
+      "Video Streams"
+    ],
+    "lang": "en",
+    "area": "Video",
+    "frequency": 22,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/using-two-cameras-simultaneously-on-raspberry-pi-blue-robotics-low-light-usb-camera/22070"
+    ],
+    "page": "Video Streams (/vehicle/video-manager)",
+    "reason": "multiple cameras streamed simultaneously",
+    "evidence": "https://blueos.cloud/docs/stable/usage/getting-started/#camera-streams"
+  },
+  {
+    "query": "Raspberry Pi 4, two HD Cameras connected to it, only one showing up",
+    "expected": [
+      "Video Streams"
+    ],
+    "lang": "en",
+    "area": "Video",
+    "frequency": 22,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/raspberry-pi-4-two-hd-cameras-connected-to-it-only-one-showing-up/11987"
+    ],
+    "page": "Video Streams (/vehicle/video-manager)",
+    "reason": "multiple cameras streamed simultaneously",
+    "evidence": "https://blueos.cloud/docs/stable/usage/getting-started/#camera-streams"
+  },
+  {
+    "query": "BlueOS camera manager RTSP feed from IP camera",
+    "expected": [
+      "Video Streams"
+    ],
+    "lang": "en",
+    "area": "Video",
+    "frequency": 16,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/blueos-camera-manager-rtsp-feed-from-ip-camera/15623"
+    ],
+    "page": "Video Streams (/vehicle/video-manager)",
+    "reason": "Redirect source makes an IP camera available",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#video-streams"
+  },
+  {
+    "query": "RTSP in VLC but not showing in Cockpit",
+    "expected": [
+      "Video Streams"
+    ],
+    "lang": "en",
+    "area": "Video",
+    "frequency": 16,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/rtsp-in-vlc-but-not-showing-in-cockpit/19392"
+    ],
+    "page": "Video Streams (/vehicle/video-manager)",
+    "reason": "Redirect source makes an IP camera available",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#video-streams"
+  },
+  {
+    "query": "bug: Video Streams's Redirect source not working in 1.5.0-beta8?",
+    "expected": [
+      "Video Streams"
+    ],
+    "lang": "en",
+    "area": "Video",
+    "frequency": 16,
+    "sources": [
+      "https://github.com/bluerobotics/BlueOS/issues/3415"
+    ],
+    "page": "Video Streams (/vehicle/video-manager)",
+    "reason": "Redirect source is a Video Streams feature",
+    "evidence": "core/frontend/src/components/video-manager/VideoStreamCreationDialog.vue"
+  },
+  {
+    "query": "Enable Legacy Camera",
+    "expected": [
+      "Video Streams"
+    ],
+    "lang": "en",
+    "area": "Video",
+    "frequency": 14,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/enable-legacy-camera/16840"
+    ],
+    "page": "Video Streams (/vehicle/video-manager)",
+    "reason": "legacy camera support toggle in Video Streams settings",
+    "evidence": "core/frontend/src/components/video-manager/VideoManager.vue (Raspberry legacy camera support)"
+  },
+  {
+    "query": "Enviar video a una direccion web para vision artificial",
+    "expected": [
+      "Video Streams"
+    ],
+    "lang": "es",
+    "area": "Video",
+    "frequency": 13,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/enviar-video-a-una-direccion-web-para-vision-artificial/15622"
+    ],
+    "page": "Video Streams (/vehicle/video-manager)",
+    "reason": "UDP/RTSP stream endpoints for other consumers",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#video-streams"
+  },
+  {
+    "query": "Unable to change stream rate",
+    "expected": [
+      "Video Streams"
+    ],
+    "lang": "en",
+    "area": "Video",
+    "frequency": 11,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/unable-to-change-stream-rate/15724"
+    ],
+    "page": "Video Streams (/vehicle/video-manager)",
+    "reason": "frame rate chosen when creating a stream",
+    "evidence": "core/frontend/src/components/video-manager/VideoStreamCreationDialog.vue (framerate)"
+  },
+  {
+    "query": "BlueOS Mavlink-Camera-Manager CPU Overload",
+    "expected": [
+      "System Information › Processes",
+      "System Information"
+    ],
+    "lang": "en",
+    "area": "Video",
+    "frequency": 10,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/blueos-mavlink-camera-manager-cpu-overload/20190"
+    ],
+    "page": "System Information › Processes / System Monitor",
+    "reason": "System Information shows processes using excessive resources",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#system-information"
+  },
+  {
+    "query": "Custom Thruster setup",
+    "expected": [
+      "Vehicle Setup › Configure › Vehicle Body",
+      "Vehicle Setup › PWM Outputs"
+    ],
+    "lang": "en",
+    "area": "Vehicle setup",
+    "frequency": 46,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/custom-thruster-setup/15202"
+    ],
+    "page": "Vehicle Setup › Configure › Vehicle Body (frame and orientation)",
+    "reason": "frame selection on Vehicle Body, thruster mapping on PWM Outputs",
+    "evidence": "core/frontend/src/components/vehiclesetup/configuration/FrameSelector.vue; https://blueos.cloud/docs/stable/usage/advanced/#pwm-outputs"
+  },
+  {
+    "query": "Custom frames for ROV",
+    "expected": [
+      "Vehicle Setup › Configure › Vehicle Body",
+      "Vehicle Setup › PWM Outputs"
+    ],
+    "lang": "en",
+    "area": "Vehicle setup",
+    "frequency": 46,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/custom-frames-for-rov/22876"
+    ],
+    "page": "Vehicle Setup › Configure › Vehicle Body (frame and orientation)",
+    "reason": "frame selection on Vehicle Body, thruster mapping on PWM Outputs",
+    "evidence": "core/frontend/src/components/vehiclesetup/configuration/FrameSelector.vue; https://blueos.cloud/docs/stable/usage/advanced/#pwm-outputs"
+  },
+  {
+    "query": "Bluerov2 heavy issue with yaw 270 navigator mounting",
+    "expected": [
+      "Vehicle Setup › Configure › Vehicle Body"
+    ],
+    "lang": "en",
+    "area": "Vehicle setup",
+    "frequency": 46,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/bluerov2-heavy-issue-with-yaw-270-navigator-mounting/15830"
+    ],
+    "page": "Vehicle Setup › Configure › Vehicle Body (frame and orientation)",
+    "reason": "board orientation picker on Vehicle Body",
+    "evidence": "core/frontend/src/components/vehiclesetup/configuration/ArdupilotVehicleBodySetup.vue; OrientationPicker.vue"
+  },
+  {
+    "query": "Blueboat PreArm check failed. Check Mag field and other minor issues",
+    "expected": [
+      "Vehicle Setup › Configure › Compass"
+    ],
+    "lang": "en",
+    "area": "Vehicle setup",
+    "frequency": 33,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/blueboat-prearm-check-failed-check-mag-field-and-other-minor-issues/18249"
+    ],
+    "page": "Vehicle Setup › Configure › Compass",
+    "reason": "compass calibration, Compass Learn, ordering",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-configuration (Compass)"
+  },
+  {
+    "query": "Unable to calibrate compass",
+    "expected": [
+      "Vehicle Setup › Configure › Compass"
+    ],
+    "lang": "en",
+    "area": "Vehicle setup",
+    "frequency": 31,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/unable-to-calibrate-compass/18201"
+    ],
+    "page": "Vehicle Setup › Configure › Compass",
+    "reason": "compass calibration, Compass Learn, ordering",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-configuration (Compass)"
+  },
+  {
+    "query": "Compass \"drift\" and roll alignment",
+    "expected": [
+      "Vehicle Setup › Configure › Compass"
+    ],
+    "lang": "en",
+    "area": "Vehicle setup",
+    "frequency": 31,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/compass-drift-and-roll-alignment/20862"
+    ],
+    "page": "Vehicle Setup › Configure › Compass",
+    "reason": "compass calibration, Compass Learn, ordering",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-configuration (Compass)"
+  },
+  {
+    "query": "Compass Type and Compass Learn Issue",
+    "expected": [
+      "Vehicle Setup › Configure › Compass"
+    ],
+    "lang": "en",
+    "area": "Vehicle setup",
+    "frequency": 31,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/compass-type-and-compass-learn-issue/22284"
+    ],
+    "page": "Vehicle Setup › Configure › Compass",
+    "reason": "compass calibration, Compass Learn, ordering",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-configuration (Compass)"
+  },
+  {
+    "query": "Incorrect voltage reading in either BlueOS or Cockpit?",
+    "expected": [
+      "Vehicle Setup › Configure › Power"
+    ],
+    "lang": "en",
+    "area": "Vehicle setup",
+    "frequency": 28,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/incorrect-voltage-reading-in-either-blueos-or-cockpit/18006"
+    ],
+    "page": "Vehicle Setup › Configure › Power",
+    "reason": "battery monitor / power sense setup",
+    "evidence": "core/frontend/src/components/vehiclesetup/configuration/power/PowerConfiguration.vue"
+  },
+  {
+    "query": "Power Sense Module Wrong Current value",
+    "expected": [
+      "Vehicle Setup › Configure › Power"
+    ],
+    "lang": "en",
+    "area": "Vehicle setup",
+    "frequency": 28,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/power-sense-module-wrong-current-value/20801"
+    ],
+    "page": "Vehicle Setup › Configure › Power",
+    "reason": "battery monitor / power sense setup",
+    "evidence": "core/frontend/src/components/vehiclesetup/configuration/power/PowerConfiguration.vue"
+  },
+  {
+    "query": "Selecting Correct Variable for Voltage Sensing on Two Batteries",
+    "expected": [
+      "Vehicle Setup › Configure › Power"
+    ],
+    "lang": "en",
+    "area": "Vehicle setup",
+    "frequency": 28,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/selecting-correct-variable-for-voltage-sensing-on-two-batteries/22898"
+    ],
+    "page": "Vehicle Setup › Configure › Power",
+    "reason": "battery monitor / power sense setup",
+    "evidence": "core/frontend/src/components/vehiclesetup/configuration/power/PowerConfiguration.vue"
+  },
+  {
+    "query": "Unable to Load Parameters for Heavy Retrofit",
+    "expected": [
+      "Vehicle Setup › Configure › Parameters",
+      "Autopilot Parameters"
+    ],
+    "lang": "en",
+    "area": "Vehicle setup",
+    "frequency": 27,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/unable-to-load-parameters-for-heavy-retrofit/13260"
+    ],
+    "page": "Vehicle Setup › Configure › Parameters (default parameter sets) / Autopilot Parameters",
+    "reason": "recommended parameter sets on Configure › Parameters, files on Autopilot Parameters",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-configuration (Parameters); #autopilot-parameters"
+  },
+  {
+    "query": "Motors not appearing in motor test page",
+    "expected": [
+      "Vehicle Setup › PWM Outputs"
+    ],
+    "lang": "en",
+    "area": "Vehicle setup",
+    "frequency": 10,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/motors-not-appearing-in-motor-test-page/20329"
+    ],
+    "page": "Vehicle Setup › PWM Outputs (Motor Test, Reversed, output functions)",
+    "reason": "servo function mapping, motor test, reversing and trim on PWM Outputs",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#pwm-outputs"
+  },
+  {
+    "query": "Thruster spins when armed",
+    "expected": [
+      "Vehicle Setup › PWM Outputs"
+    ],
+    "lang": "en",
+    "area": "Vehicle setup",
+    "frequency": 7,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/thruster-spins-when-armed/11512"
+    ],
+    "page": "Vehicle Setup › PWM Outputs (Motor Test, Reversed, output functions)",
+    "reason": "servo function mapping, motor test, reversing and trim on PWM Outputs",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#pwm-outputs"
+  },
+  {
+    "query": "T200 acting out when arming",
+    "expected": [
+      "Vehicle Setup › PWM Outputs"
+    ],
+    "lang": "en",
+    "area": "Vehicle setup",
+    "frequency": 7,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/t200-acting-out-when-arming/22878"
+    ],
+    "page": "Vehicle Setup › PWM Outputs (Motor Test, Reversed, output functions)",
+    "reason": "servo function mapping, motor test, reversing and trim on PWM Outputs",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#pwm-outputs"
+  },
+  {
+    "query": "Level horizon issue.& Qground control disconnecting",
+    "expected": [
+      "Vehicle Setup › Configure › Accelerometer"
+    ],
+    "lang": "en",
+    "area": "Vehicle setup",
+    "frequency": 6,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/level-horizon-issue-qground-control-disconnecting/18553"
+    ],
+    "page": "Vehicle Setup › Configure › Accelerometer (level horizon) / Gyroscope",
+    "reason": "level calibration is the accelerometer quick calibration",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-configuration (Accelerometer)"
+  },
+  {
+    "query": "core: MAVLink SYSID should match vehicle",
+    "expected": [
+      "Vehicle Setup › Configure › Vehicle ID"
+    ],
+    "lang": "en",
+    "area": "Vehicle setup",
+    "frequency": 4,
+    "sources": [
+      "https://github.com/bluerobotics/BlueOS/issues/3591"
+    ],
+    "page": "Vehicle Setup › Configure › Vehicle ID",
+    "reason": "MAVLink system id on Configure › Vehicle ID",
+    "evidence": "core/frontend/src/components/vehiclesetup/overview/SystemId.vue; Configure.vue (Vehicle ID)"
+  },
+  {
+    "query": "PSM Power Sense Module voltage alarm?",
+    "expected": [
+      "Vehicle Setup › Configure › Failsafes"
+    ],
+    "lang": "en",
+    "area": "Vehicle setup",
+    "frequency": 3,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/psm-power-sense-module-voltage-alarm/20486"
+    ],
+    "page": "Vehicle Setup › Configure › Failsafes",
+    "reason": "battery low voltage failsafe (BATT_LOW_VOLT) lives on Failsafes",
+    "evidence": "core/frontend/src/components/vehiclesetup/configuration/failsafes/Failsafes.vue"
+  },
+  {
+    "query": "Creating a low voltage alert",
+    "expected": [
+      "Vehicle Setup › Configure › Failsafes"
+    ],
+    "lang": "en",
+    "area": "Vehicle setup",
+    "frequency": 3,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/creating-a-low-voltage-alert/14436"
+    ],
+    "page": "Vehicle Setup › Configure › Failsafes",
+    "reason": "battery low voltage failsafe (BATT_LOW_VOLT) lives on Failsafes",
+    "evidence": "core/frontend/src/components/vehiclesetup/configuration/failsafes/Failsafes.vue"
+  },
+  {
+    "query": "Servo can't be control with navigator on BlueOS with Cockpit",
+    "expected": [
+      "Vehicle Setup › PWM Outputs"
+    ],
+    "lang": "en",
+    "area": "Lights, servos, gripper, relays",
+    "frequency": 73,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/servo-cant-be-control-with-navigator-on-blueos-with-cockpit/21545"
+    ],
+    "page": "Vehicle Setup › PWM Outputs (Motor Test, Reversed, output functions)",
+    "reason": "servo function mapping, motor test, reversing and trim on PWM Outputs",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#pwm-outputs"
+  },
+  {
+    "query": "How to control servos with the navigator board",
+    "expected": [
+      "Vehicle Setup › PWM Outputs"
+    ],
+    "lang": "en",
+    "area": "Lights, servos, gripper, relays",
+    "frequency": 73,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/how-to-control-servos-with-the-navigator-board/20207"
+    ],
+    "page": "Vehicle Setup › PWM Outputs (Motor Test, Reversed, output functions)",
+    "reason": "servo function mapping, motor test, reversing and trim on PWM Outputs",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#pwm-outputs"
+  },
+  {
+    "query": "Adding another PWM/Servo output to a Blue Boat",
+    "expected": [
+      "Vehicle Setup › PWM Outputs"
+    ],
+    "lang": "en",
+    "area": "Lights, servos, gripper, relays",
+    "frequency": 73,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/adding-another-pwm-servo-output-to-a-blue-boat/16537"
+    ],
+    "page": "Vehicle Setup › PWM Outputs (Motor Test, Reversed, output functions)",
+    "reason": "servo function mapping, motor test, reversing and trim on PWM Outputs",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#pwm-outputs"
+  },
+  {
+    "query": "PWM not working BlueOS Arduplane firmware",
+    "expected": [
+      "Vehicle Setup › PWM Outputs"
+    ],
+    "lang": "en",
+    "area": "Lights, servos, gripper, relays",
+    "frequency": 73,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/pwm-not-working-blueos-arduplane-firmware/17883"
+    ],
+    "page": "Vehicle Setup › PWM Outputs (Motor Test, Reversed, output functions)",
+    "reason": "servo function mapping, motor test, reversing and trim on PWM Outputs",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#pwm-outputs"
+  },
+  {
+    "query": "Lights on BlueRov2 not coming on",
+    "expected": [
+      "Vehicle Setup › Configure › Lights",
+      "Vehicle Setup › PWM Outputs"
+    ],
+    "lang": "en",
+    "area": "Lights, servos, gripper, relays",
+    "frequency": 50,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/lights-on-bluerov2-not-coming-on/13279"
+    ],
+    "page": "Vehicle Setup › Configure › Lights",
+    "reason": "lights pins on Configure › Lights, light function on PWM Outputs",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-configuration (Lights); https://blueos.cloud/docs/stable/usage/advanced/#pwm-outputs"
+  },
+  {
+    "query": "Lumen lights not working on Navigator",
+    "expected": [
+      "Vehicle Setup › Configure › Lights",
+      "Vehicle Setup › PWM Outputs"
+    ],
+    "lang": "en",
+    "area": "Lights, servos, gripper, relays",
+    "frequency": 50,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/lumen-lights-not-working-on-navigator/19187"
+    ],
+    "page": "Vehicle Setup › Configure › Lights",
+    "reason": "lights pins on Configure › Lights, light function on PWM Outputs",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-configuration (Lights); https://blueos.cloud/docs/stable/usage/advanced/#pwm-outputs"
+  },
+  {
+    "query": "Turning Lumen lights on / off on a BlueBoat",
+    "expected": [
+      "Vehicle Setup › Configure › Lights",
+      "Vehicle Setup › PWM Outputs"
+    ],
+    "lang": "en",
+    "area": "Lights, servos, gripper, relays",
+    "frequency": 50,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/turning-lumen-lights-on-off-on-a-blueboat/22730"
+    ],
+    "page": "Vehicle Setup › Configure › Lights",
+    "reason": "lights pins on Configure › Lights, light function on PWM Outputs",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-configuration (Lights); https://blueos.cloud/docs/stable/usage/advanced/#pwm-outputs"
+  },
+  {
+    "query": "Light setup Bluerov2, struggling",
+    "expected": [
+      "Vehicle Setup › Configure › Lights",
+      "Vehicle Setup › PWM Outputs"
+    ],
+    "lang": "en",
+    "area": "Lights, servos, gripper, relays",
+    "frequency": 50,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/light-setup-bluerov2-struggling/23206"
+    ],
+    "page": "Vehicle Setup › Configure › Lights",
+    "reason": "lights pins on Configure › Lights, light function on PWM Outputs",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-configuration (Lights); https://blueos.cloud/docs/stable/usage/advanced/#pwm-outputs"
+  },
+  {
+    "query": "Camera will not tilt since 'upgrading' to BlueOS",
+    "expected": [
+      "Vehicle Setup › Configure › Camera Gimbal"
+    ],
+    "lang": "en",
+    "area": "Lights, servos, gripper, relays",
+    "frequency": 24,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/camera-will-not-tilt-since-upgrading-to-blueos/18374"
+    ],
+    "page": "Vehicle Setup › Configure › Camera Gimbal",
+    "reason": "gimbal servo PWM limits and tilt",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-configuration (Camera Gimbal)"
+  },
+  {
+    "query": "Camera Servo moves randomly",
+    "expected": [
+      "Vehicle Setup › Configure › Camera Gimbal"
+    ],
+    "lang": "en",
+    "area": "Lights, servos, gripper, relays",
+    "frequency": 24,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/camera-servo-moves-randomly/22103"
+    ],
+    "page": "Vehicle Setup › Configure › Camera Gimbal",
+    "reason": "gimbal servo PWM limits and tilt",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-configuration (Camera Gimbal)"
+  },
+  {
+    "query": "Problems with Tilt servo",
+    "expected": [
+      "Vehicle Setup › Configure › Camera Gimbal"
+    ],
+    "lang": "en",
+    "area": "Lights, servos, gripper, relays",
+    "frequency": 24,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/problems-with-tilt-servo/18927"
+    ],
+    "page": "Vehicle Setup › Configure › Camera Gimbal",
+    "reason": "gimbal servo PWM limits and tilt",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-configuration (Camera Gimbal)"
+  },
+  {
+    "query": "Relay on navigator and blueboat",
+    "expected": [
+      "Vehicle Setup › PWM Outputs",
+      "Autopilot Parameters"
+    ],
+    "lang": "en",
+    "area": "Lights, servos, gripper, relays",
+    "frequency": 17,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/relay-on-navigator-and-blueboat/16950"
+    ],
+    "page": "Autopilot Parameters (/vehicle/parameters)",
+    "reason": "relays are set in the PWM Outputs GPIO editor (RelaySetup), raw RELAY params in Autopilot Parameters",
+    "evidence": "core/frontend/src/components/parameter-editor/RelaySetup.vue via ServoFunctionEditorDialog in components/vehiclesetup/PwmSetup.vue"
+  },
+  {
+    "query": "Relay Control with BlueOS",
+    "expected": [
+      "Vehicle Setup › PWM Outputs",
+      "Autopilot Parameters"
+    ],
+    "lang": "en",
+    "area": "Lights, servos, gripper, relays",
+    "frequency": 17,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/relay-control-with-blueos/20288"
+    ],
+    "page": "Autopilot Parameters (/vehicle/parameters)",
+    "reason": "relays are set in the PWM Outputs GPIO editor (RelaySetup), raw RELAY params in Autopilot Parameters",
+    "evidence": "core/frontend/src/components/parameter-editor/RelaySetup.vue via ServoFunctionEditorDialog in components/vehiclesetup/PwmSetup.vue"
+  },
+  {
+    "query": "Relays on Navigator",
+    "expected": [
+      "Vehicle Setup › PWM Outputs",
+      "Autopilot Parameters"
+    ],
+    "lang": "en",
+    "area": "Lights, servos, gripper, relays",
+    "frequency": 17,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/relays-on-navigator/15823"
+    ],
+    "page": "Autopilot Parameters (/vehicle/parameters)",
+    "reason": "relays are set in the PWM Outputs GPIO editor (RelaySetup), raw RELAY params in Autopilot Parameters",
+    "evidence": "core/frontend/src/components/parameter-editor/RelaySetup.vue via ServoFunctionEditorDialog in components/vehiclesetup/PwmSetup.vue"
+  },
+  {
+    "query": "BlueROV2 Heavy - Gripper not working - no PWM output for Gripper",
+    "expected": [
+      "Vehicle Setup › PWM Outputs",
+      "Vehicle Setup › Overview"
+    ],
+    "lang": "en",
+    "area": "Lights, servos, gripper, relays",
+    "frequency": 13,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/bluerov2-heavy-gripper-not-working-no-pwm-output-for-gripper/21523"
+    ],
+    "page": "Vehicle Setup › PWM Outputs (Motor Test, Reversed, output functions)",
+    "reason": "gripper output function on PWM Outputs, status card on Overview",
+    "evidence": "core/frontend/src/components/vehiclesetup/PwmSetup.vue; components/vehiclesetup/overview/gripper.vue"
+  },
+  {
+    "query": "Gripper problems",
+    "expected": [
+      "Vehicle Setup › PWM Outputs",
+      "Vehicle Setup › Overview"
+    ],
+    "lang": "en",
+    "area": "Lights, servos, gripper, relays",
+    "frequency": 13,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/gripper-problems/22995"
+    ],
+    "page": "Vehicle Setup › PWM Outputs (Motor Test, Reversed, output functions)",
+    "reason": "gripper output function on PWM Outputs, status card on Overview",
+    "evidence": "core/frontend/src/components/vehiclesetup/PwmSetup.vue; components/vehiclesetup/overview/gripper.vue"
+  },
+  {
+    "query": "Connecting BlueROV to Micron mk3 Sonar",
+    "expected": [
+      "Serial Bridges"
+    ],
+    "lang": "en",
+    "area": "Sensors",
+    "frequency": 81,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/connecting-bluerov-to-micron-mk3-sonar/13012"
+    ],
+    "page": "Serial Bridges (/tools/bridges, advanced)",
+    "reason": "serial device to UDP links, replaces Companion Routing",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#serial-bridges"
+  },
+  {
+    "query": "Bar30 detect by BlueOS but does not appear data",
+    "expected": [
+      "Vehicle Setup › Overview",
+      "Vehicle Setup › Configure › Baro"
+    ],
+    "lang": "en",
+    "area": "Sensors",
+    "frequency": 70,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/bar30-detect-by-blueos-but-does-not-appear-data/16131"
+    ],
+    "page": "Vehicle Setup › Overview (onboard sensors) + Configure › Baro",
+    "reason": "onboard sensor list on Overview, barometer calibration on Configure › Baro",
+    "evidence": "core/frontend/src/components/vehiclesetup/overview/OnboardSensors.vue; https://blueos.cloud/docs/stable/usage/advanced/#autopilot-configuration (Barometer)"
+  },
+  {
+    "query": "Pressure Sensor BAR30 \"Depth Sensor Not Connected\" (Navigator+RaspiberryPi4)",
+    "expected": [
+      "Vehicle Setup › Overview",
+      "Vehicle Setup › Configure › Baro"
+    ],
+    "lang": "en",
+    "area": "Sensors",
+    "frequency": 70,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/pressure-sensor-bar30-depth-sensor-not-connected-navigator-raspiberrypi4/12776"
+    ],
+    "page": "Vehicle Setup › Overview (onboard sensors) + Configure › Baro",
+    "reason": "onboard sensor list on Overview, barometer calibration on Configure › Baro",
+    "evidence": "core/frontend/src/components/vehiclesetup/overview/OnboardSensors.vue; https://blueos.cloud/docs/stable/usage/advanced/#autopilot-configuration (Barometer)"
+  },
+  {
+    "query": "Bar30 fail– depth 0 in QGC and -2900 hPa value in autopilot sensors",
+    "expected": [
+      "Vehicle Setup › Overview",
+      "Vehicle Setup › Configure › Baro"
+    ],
+    "lang": "en",
+    "area": "Sensors",
+    "frequency": 70,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/bar30-fail-depth-0-in-qgc-and-2900-hpa-value-in-autopilot-sensors/17685"
+    ],
+    "page": "Vehicle Setup › Overview (onboard sensors) + Configure › Baro",
+    "reason": "onboard sensor list on Overview, barometer calibration on Configure › Baro",
+    "evidence": "core/frontend/src/components/vehiclesetup/overview/OnboardSensors.vue; https://blueos.cloud/docs/stable/usage/advanced/#autopilot-configuration (Barometer)"
+  },
+  {
+    "query": "GPS issues with BlueBoat?",
+    "expected": [
+      "Gps Tray Menu"
+    ],
+    "lang": "en",
+    "area": "Sensors",
+    "frequency": 63,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/gps-issues-with-blueboat/16134"
+    ],
+    "page": "unknown",
+    "reason": "GPS fix and satellites shown in the GPS tray menu",
+    "evidence": "core/frontend/src/components/health/GpsTrayMenu.vue"
+  },
+  {
+    "query": "GPS Not Working with Navigator FC – No Fix, 0 Satellites",
+    "expected": [
+      "Gps Tray Menu"
+    ],
+    "lang": "en",
+    "area": "Sensors",
+    "frequency": 63,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/gps-not-working-with-navigator-fc-no-fix-0-satellites/20532"
+    ],
+    "page": "unknown",
+    "reason": "GPS fix and satellites shown in the GPS tray menu",
+    "evidence": "core/frontend/src/components/health/GpsTrayMenu.vue"
+  },
+  {
+    "query": "Forwarding locally connected GPS",
+    "expected": [
+      "Serial Bridges",
+      "NMEA Injector"
+    ],
+    "lang": "en",
+    "area": "Sensors",
+    "frequency": 63,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/forwarding-locally-connected-gps/17776"
+    ],
+    "page": "Serial Bridges (/tools/bridges, advanced)",
+    "reason": "serial GPS forwarded by Serial Bridges or NMEA Injector",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#serial-bridges; #nmea-injector"
+  },
+  {
+    "query": "BlueOS won't detect Ping1D",
+    "expected": [
+      "Ping Sonar Devices"
+    ],
+    "lang": "en",
+    "area": "Sensors",
+    "frequency": 60,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/blueos-wont-detect-ping1d/14765"
+    ],
+    "page": "Ping Sonar Devices (/vehicle/pings)",
+    "reason": "Ping devices are listed and configured on Ping Sonar Devices",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#ping-sonar-devices"
+  },
+  {
+    "query": "Blue OS Ping 360 Bug",
+    "expected": [
+      "Ping Sonar Devices"
+    ],
+    "lang": "en",
+    "area": "Sensors",
+    "frequency": 60,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/blue-os-ping-360-bug/15032"
+    ],
+    "page": "Ping Sonar Devices (/vehicle/pings)",
+    "reason": "Ping devices are listed and configured on Ping Sonar Devices",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#ping-sonar-devices"
+  },
+  {
+    "query": "Changing PING (Altimeter) offset",
+    "expected": [
+      "Autopilot Parameters",
+      "Ping Sonar Devices"
+    ],
+    "lang": "en",
+    "area": "Sensors",
+    "frequency": 60,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/changing-ping-altimeter-offset/21931"
+    ],
+    "page": "Autopilot Parameters (/vehicle/parameters)",
+    "reason": "rangefinder offset is an autopilot parameter; Ping page sends distance to the autopilot",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-parameters; #ping-sonar-devices"
+  },
+  {
+    "query": "Navigator/BlueOS NMEA GPS not working",
+    "expected": [
+      "NMEA Injector"
+    ],
+    "lang": "en",
+    "area": "Sensors",
+    "frequency": 17,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/navigator-blueos-nmea-gps-not-working/12566"
+    ],
+    "page": "NMEA Injector (/tools/nmea-injector, advanced)",
+    "reason": "NMEA GPS to MAVLink on NMEA Injector",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#nmea-injector"
+  },
+  {
+    "query": "I cannot connect NMEA input to the QGC with the new Blue OS version",
+    "expected": [
+      "NMEA Injector"
+    ],
+    "lang": "en",
+    "area": "Sensors",
+    "frequency": 17,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/i-cannot-connect-nmea-input-to-the-qgc-with-the-new-blue-os-version/15598"
+    ],
+    "page": "NMEA Injector (/tools/nmea-injector, advanced)",
+    "reason": "NMEA GPS to MAVLink on NMEA Injector",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#nmea-injector"
+  },
+  {
+    "query": "NMEA Injector Blueos 1.3.1",
+    "expected": [
+      "NMEA Injector"
+    ],
+    "lang": "en",
+    "area": "Sensors",
+    "frequency": 17,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/nmea-injector-blueos-1-3-1/18829"
+    ],
+    "page": "NMEA Injector (/tools/nmea-injector, advanced)",
+    "reason": "NMEA GPS to MAVLink on NMEA Injector",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#nmea-injector"
+  },
+  {
+    "query": "Leak sensor not triggering in software",
+    "expected": [
+      "Vehicle Setup › Configure › Failsafes",
+      "Vehicle Setup › Overview",
+      "Vehicle Setup › PWM Outputs"
+    ],
+    "lang": "en",
+    "area": "Sensors",
+    "frequency": 16,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/leak-sensor-not-triggering-in-software/22072"
+    ],
+    "page": "Vehicle Setup › Configure › Failsafes (Leak) + Vehicle Setup › Overview (leak info)",
+    "reason": "leak failsafe on Failsafes, leak status on Overview, leak pin in PWM Outputs GPIO editor",
+    "evidence": "core/frontend/src/components/vehiclesetup/configuration/failsafes/Failsafes.vue; overview/LeakInfo.vue; parameter-editor/LeakSetup.vue"
+  },
+  {
+    "query": "\"Leak sensor 2\"",
+    "expected": [
+      "Vehicle Setup › Configure › Failsafes",
+      "Vehicle Setup › Overview",
+      "Vehicle Setup › PWM Outputs"
+    ],
+    "lang": "en",
+    "area": "Sensors",
+    "frequency": 16,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/leak-sensor-2/18121"
+    ],
+    "page": "Vehicle Setup › Configure › Failsafes (Leak) + Vehicle Setup › Overview (leak info)",
+    "reason": "leak failsafe on Failsafes, leak status on Overview, leak pin in PWM Outputs GPIO editor",
+    "evidence": "core/frontend/src/components/vehiclesetup/configuration/failsafes/Failsafes.vue; overview/LeakInfo.vue; parameter-editor/LeakSetup.vue"
+  },
+  {
+    "query": "Leak detection with ArduRover on BlueBoat",
+    "expected": [
+      "Vehicle Setup › Configure › Failsafes",
+      "Vehicle Setup › Overview",
+      "Vehicle Setup › PWM Outputs"
+    ],
+    "lang": "en",
+    "area": "Sensors",
+    "frequency": 16,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/leak-detection-with-ardurover-on-blueboat/16540"
+    ],
+    "page": "Vehicle Setup › Configure › Failsafes (Leak) + Vehicle Setup › Overview (leak info)",
+    "reason": "leak failsafe on Failsafes, leak status on Overview, leak pin in PWM Outputs GPIO editor",
+    "evidence": "core/frontend/src/components/vehiclesetup/configuration/failsafes/Failsafes.vue; overview/LeakInfo.vue; parameter-editor/LeakSetup.vue"
+  },
+  {
+    "query": "BlueOS firmware upload does not complete",
+    "expected": [
+      "Autopilot Firmware"
+    ],
+    "lang": "en",
+    "area": "Autopilot firmware",
+    "frequency": 51,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/blueos-firmware-upload-does-not-complete/17993"
+    ],
+    "page": "Autopilot Firmware (/vehicle/autopilot): Firmware update, Start/Stop/Restart autopilot",
+    "reason": "firmware install, update and upload live on Autopilot Firmware",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-firmware"
+  },
+  {
+    "query": "Firmware validation error for board",
+    "expected": [
+      "Autopilot Firmware"
+    ],
+    "lang": "en",
+    "area": "Autopilot firmware",
+    "frequency": 51,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/firmware-validation-error-for-board/20293"
+    ],
+    "page": "Autopilot Firmware (/vehicle/autopilot): Firmware update, Start/Stop/Restart autopilot",
+    "reason": "firmware install, update and upload live on Autopilot Firmware",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-firmware"
+  },
+  {
+    "query": "Process to load custom Ardupilot build into Blue OS on Navigator Setup",
+    "expected": [
+      "Autopilot Firmware"
+    ],
+    "lang": "en",
+    "area": "Autopilot firmware",
+    "frequency": 51,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/process-to-load-custom-ardupilot-build-into-blue-os-on-navigator-setup/20366"
+    ],
+    "page": "Autopilot Firmware (/vehicle/autopilot): Firmware update, Start/Stop/Restart autopilot",
+    "reason": "firmware install, update and upload live on Autopilot Firmware",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-firmware"
+  },
+  {
+    "query": "Firmware Update: USB doesn't work",
+    "expected": [
+      "Autopilot Firmware"
+    ],
+    "lang": "en",
+    "area": "Autopilot firmware",
+    "frequency": 51,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/firmware-update-usb-doesnt-work/21709"
+    ],
+    "page": "Autopilot Firmware (/vehicle/autopilot): Firmware update, Start/Stop/Restart autopilot",
+    "reason": "firmware install, update and upload live on Autopilot Firmware",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-firmware"
+  },
+  {
+    "query": "BlueOS Navigator Board Detection",
+    "expected": [
+      "Autopilot Firmware"
+    ],
+    "lang": "en",
+    "area": "Autopilot firmware",
+    "frequency": 40,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/blueos-navigator-board-detection/12880"
+    ],
+    "page": "Autopilot Firmware › Change board",
+    "reason": "Change board selects the connected flight controller",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-firmware"
+  },
+  {
+    "query": "Pixhawk not detected",
+    "expected": [
+      "Autopilot Firmware"
+    ],
+    "lang": "en",
+    "area": "Autopilot firmware",
+    "frequency": 40,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/pixhawk-not-detected/20138"
+    ],
+    "page": "Autopilot Firmware › Change board",
+    "reason": "Change board selects the connected flight controller",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-firmware"
+  },
+  {
+    "query": "BlueOS SITL board",
+    "expected": [
+      "Autopilot Firmware"
+    ],
+    "lang": "en",
+    "area": "Autopilot firmware",
+    "frequency": 23,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/blueos-sitl-board/20425"
+    ],
+    "page": "Autopilot Firmware › Change board (SITL) / SITL configuration",
+    "reason": "SITL board for testing without hardware",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#sitl-simulation"
+  },
+  {
+    "query": "Running SITL with Boat Firmware",
+    "expected": [
+      "Autopilot Firmware"
+    ],
+    "lang": "en",
+    "area": "Autopilot firmware",
+    "frequency": 23,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/running-sitl-with-boat-firmware/22240"
+    ],
+    "page": "Autopilot Firmware › Change board (SITL) / SITL configuration",
+    "reason": "SITL board for testing without hardware",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#sitl-simulation"
+  },
+  {
+    "query": "ArduSub Firmware Update \"No data available\"",
+    "expected": [
+      "Autopilot Firmware"
+    ],
+    "lang": "en",
+    "area": "Autopilot firmware",
+    "frequency": 11,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/ardusub-firmware-update-no-data-available/12589"
+    ],
+    "page": "Autopilot Firmware (/vehicle/autopilot): Firmware update, Start/Stop/Restart autopilot",
+    "reason": "firmware install, update and upload live on Autopilot Firmware",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-firmware"
+  },
+  {
+    "query": "\"Failed to fetch available firmware\" error in BlueOS",
+    "expected": [
+      "Autopilot Firmware"
+    ],
+    "lang": "en",
+    "area": "Autopilot firmware",
+    "frequency": 11,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/failed-to-fetch-available-firmware-error-in-blueos/19892"
+    ],
+    "page": "Autopilot Firmware (/vehicle/autopilot): Firmware update, Start/Stop/Restart autopilot",
+    "reason": "firmware install, update and upload live on Autopilot Firmware",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-firmware"
+  },
+  {
+    "query": "BlueOS feedback - Build firmware with waf for the navigator flight controller",
+    "expected": [
+      "Autopilot Firmware"
+    ],
+    "lang": "en",
+    "area": "Autopilot firmware",
+    "frequency": 7,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/blueos-feedback-build-firmware-with-waf-for-the-navigator-flight-controller/13081"
+    ],
+    "page": "Autopilot Firmware (/vehicle/autopilot): Firmware update, Start/Stop/Restart autopilot",
+    "reason": "upload a custom firmware file",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-firmware"
+  },
+  {
+    "query": "\"No board running\" - fixing broken ArduSub install",
+    "expected": [
+      "Autopilot Firmware"
+    ],
+    "lang": "en",
+    "area": "Autopilot firmware",
+    "frequency": 2,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/no-board-running-fixing-broken-ardusub-install/12183"
+    ],
+    "page": "Autopilot Firmware (/vehicle/autopilot): Firmware update, Start/Stop/Restart autopilot",
+    "reason": "firmware install, update and upload live on Autopilot Firmware",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-firmware"
+  },
+  {
+    "query": "Navigator Installed -- No Board Running (Help!)",
+    "expected": [
+      "Autopilot Firmware"
+    ],
+    "lang": "en",
+    "area": "Autopilot firmware",
+    "frequency": 2,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/navigator-installed-no-board-running-help/22122"
+    ],
+    "page": "Autopilot Firmware (/vehicle/autopilot): Firmware update, Start/Stop/Restart autopilot",
+    "reason": "firmware install, update and upload live on Autopilot Firmware",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-firmware"
+  },
+  {
+    "query": "BlueOS faulty upgrade, reinstall Blueboat",
+    "expected": [
+      "BlueOS Version"
+    ],
+    "lang": "en",
+    "area": "BlueOS updates & versions",
+    "frequency": 17,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/blueos-faulty-upgrade-reinstall-blueboat/15860"
+    ],
+    "page": "BlueOS Version (/tools/version-chooser)",
+    "reason": "roll back to a working version",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#blueos-version"
+  },
+  {
+    "query": "Docker image updates failing",
+    "expected": [
+      "BlueOS Version"
+    ],
+    "lang": "en",
+    "area": "BlueOS updates & versions",
+    "frequency": 17,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/docker-image-updates-failing/18040"
+    ],
+    "page": "BlueOS Version (/tools/version-chooser)",
+    "reason": "docker registry login and rate limiting on BlueOS Version",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#blueos-version"
+  },
+  {
+    "query": "BlueOS starting in factory version",
+    "expected": [
+      "BlueOS Version"
+    ],
+    "lang": "en",
+    "area": "BlueOS updates & versions",
+    "frequency": 11,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/blueos-starting-in-factory-version/14186"
+    ],
+    "page": "BlueOS Version (/tools/version-chooser)",
+    "reason": "updates, rollback, factory and bootstrap are on BlueOS Version",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#blueos-version"
+  },
+  {
+    "query": "BlueOS always reverts to factory on manual install",
+    "expected": [
+      "BlueOS Version"
+    ],
+    "lang": "en",
+    "area": "BlueOS updates & versions",
+    "frequency": 11,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/blueos-always-reverts-to-factory-on-manual-install/18524"
+    ],
+    "page": "BlueOS Version (/tools/version-chooser)",
+    "reason": "manual upload of docker images on BlueOS Version",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#blueos-version; core/frontend/src/components/version-chooser/VersionChooser.vue (Manual Upload)"
+  },
+  {
+    "query": "BlueOS manual upload failed",
+    "expected": [
+      "BlueOS Version"
+    ],
+    "lang": "en",
+    "area": "BlueOS updates & versions",
+    "frequency": 6,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/blueos-manual-upload-failed/22234"
+    ],
+    "page": "BlueOS Version › manual upload (offline image)",
+    "reason": "manual upload of docker images on BlueOS Version",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#blueos-version; core/frontend/src/components/version-chooser/VersionChooser.vue (Manual Upload)"
+  },
+  {
+    "query": "How to download BlueOS core for offline update",
+    "expected": [
+      "BlueOS Version"
+    ],
+    "lang": "en",
+    "area": "BlueOS updates & versions",
+    "frequency": 6,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/how-to-download-blueos-core-for-offline-update/17011"
+    ],
+    "page": "BlueOS Version › manual upload (offline image)",
+    "reason": "manual upload of docker images on BlueOS Version",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#blueos-version; core/frontend/src/components/version-chooser/VersionChooser.vue (Manual Upload)"
+  },
+  {
+    "query": "Bootstrap Update after core update",
+    "expected": [
+      "BlueOS Version"
+    ],
+    "lang": "en",
+    "area": "BlueOS updates & versions",
+    "frequency": 5,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/bootstrap-update-after-core-update/16594"
+    ],
+    "page": "BlueOS Version (/tools/version-chooser)",
+    "reason": "updates, rollback, factory and bootstrap are on BlueOS Version",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#blueos-version"
+  },
+  {
+    "query": "bug: Bootstrap update failled",
+    "expected": [
+      "BlueOS Version"
+    ],
+    "lang": "en",
+    "area": "BlueOS updates & versions",
+    "frequency": 5,
+    "sources": [
+      "https://github.com/bluerobotics/BlueOS/issues/1993"
+    ],
+    "page": "BlueOS Version (/tools/version-chooser)",
+    "reason": "updates, rollback, factory and bootstrap are on BlueOS Version",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#blueos-version"
+  },
+  {
+    "query": "BLUEOS, Same version on both the stable and beta versions",
+    "expected": [
+      "BlueOS Version"
+    ],
+    "lang": "en",
+    "area": "BlueOS updates & versions",
+    "frequency": 3,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/blueos-same-version-on-both-the-stable-and-beta-versions/23787"
+    ],
+    "page": "BlueOS Version (/tools/version-chooser)",
+    "reason": "updates, rollback, factory and bootstrap are on BlueOS Version",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#blueos-version"
+  },
+  {
+    "query": "bug: Version displayed isn't the current running version",
+    "expected": [
+      "BlueOS Version"
+    ],
+    "lang": "en",
+    "area": "BlueOS updates & versions",
+    "frequency": 3,
+    "sources": [
+      "https://github.com/bluerobotics/BlueOS/issues/1994"
+    ],
+    "page": "BlueOS Version (/tools/version-chooser)",
+    "reason": "updates, rollback, factory and bootstrap are on BlueOS Version",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#blueos-version"
+  },
+  {
+    "query": "Pi4 Login for BlueOS v1.0.1",
+    "expected": [
+      "Terminal"
+    ],
+    "lang": "en",
+    "area": "Installation & SD card",
+    "frequency": 18,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/pi4-login-for-blueos-v1-0-1/13965"
+    ],
+    "page": "Terminal (/tools/web-terminal, advanced) or SSH; default credentials in BlueOS docs",
+    "reason": "Terminal gives shell access to the core container and the host (red-pill)",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#terminal"
+  },
+  {
+    "query": "Login to BlueOS on the RPI4",
+    "expected": [
+      "Terminal"
+    ],
+    "lang": "en",
+    "area": "Installation & SD card",
+    "frequency": 18,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/login-to-blueos-on-the-rpi4/12334"
+    ],
+    "page": "Terminal (/tools/web-terminal, advanced) or SSH; default credentials in BlueOS docs",
+    "reason": "Terminal gives shell access to the core container and the host (red-pill)",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#terminal"
+  },
+  {
+    "query": "How to access new blueOS via ssh?",
+    "expected": [
+      "Terminal"
+    ],
+    "lang": "en",
+    "area": "Installation & SD card",
+    "frequency": 18,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/how-to-access-new-blueos-via-ssh/12113"
+    ],
+    "page": "Terminal (/tools/web-terminal, advanced) or SSH; default credentials in BlueOS docs",
+    "reason": "Terminal gives shell access to the core container and the host (red-pill)",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#terminal"
+  },
+  {
+    "query": "I'm new and don't know almost anything",
+    "expected": [
+      "Wizard",
+      "Settings"
+    ],
+    "lang": "en",
+    "area": "Installation & SD card",
+    "frequency": 8,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/im-new-and-dont-know-almost-anything/17435"
+    ],
+    "page": "Settings › Configuration Wizard (Run Wizard) / BlueOS docs Getting Started",
+    "reason": "configuration wizard, re-enabled from Settings",
+    "evidence": "https://blueos.cloud/docs/stable/usage/getting-started/#wizard; core/frontend/src/views/SettingsView.vue (Configuration Wizard)"
+  },
+  {
+    "query": "Link to test BlueOS, in off-line mode, i.e. without linking to an ROV",
+    "expected": [
+      "Autopilot Firmware"
+    ],
+    "lang": "en",
+    "area": "Installation & SD card",
+    "frequency": 8,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/link-to-test-blueos-in-off-line-mode-i-e-without-linking-to-an-rov/18804"
+    ],
+    "page": "Autopilot Firmware › Change board (SITL) / SITL configuration",
+    "reason": "SITL board for testing without hardware (doubtful mapping settled)",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#sitl-simulation"
+  },
+  {
+    "query": "Help to enable and configure Rpi5 uart pin for blueOS - telem1 - mavlink communication",
+    "expected": [
+      "Autopilot Firmware"
+    ],
+    "lang": "en",
+    "area": "Hardware boards",
+    "frequency": 35,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/help-to-enable-and-configure-rpi5-uart-pin-for-blueos-telem1-mavlink-communication/22413"
+    ],
+    "page": "Autopilot Firmware › Serial Port Configuration",
+    "reason": "Navigator systems configure onboard computer serial ports for the autopilot on Autopilot Firmware",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-firmware"
+  },
+  {
+    "query": "Overheating issue BlueOS",
+    "expected": [
+      "System Information"
+    ],
+    "lang": "en",
+    "area": "Hardware boards",
+    "frequency": 18,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/overheating-issue-blueos/16804"
+    ],
+    "page": "System Information › System Monitor (CPU temperature)",
+    "reason": "CPU temperature is on the System Monitor tab (default System Information tab)",
+    "evidence": "core/frontend/src/components/system-information/SystemCondition.vue; views/SystemInformationView.vue"
+  },
+  {
+    "query": "bug: High CPU Temperature observed on Heavy-config BlueROV2 with BlueOS installed on Navigator Flight Controller",
+    "expected": [
+      "System Information"
+    ],
+    "lang": "en",
+    "area": "Hardware boards",
+    "frequency": 18,
+    "sources": [
+      "https://github.com/bluerobotics/BlueOS/issues/2025"
+    ],
+    "page": "System Information › System Monitor (CPU temperature)",
+    "reason": "CPU temperature is on the System Monitor tab (default System Information tab)",
+    "evidence": "core/frontend/src/components/system-information/SystemCondition.vue; views/SystemInformationView.vue"
+  },
+  {
+    "query": "No Pi Firmware Or Bootloader Version Displayed in System Info",
+    "expected": [
+      "System Information › Firmware",
+      "System Information"
+    ],
+    "lang": "en",
+    "area": "Hardware boards",
+    "frequency": 18,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/no-pi-firmware-or-bootloader-version-displayed-in-system-info/17792"
+    ],
+    "page": "System Information › Firmware",
+    "reason": "Pi firmware version and update button on System Information",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#system-information; core/frontend/src/components/system-information/Firmware.vue"
+  },
+  {
+    "query": "Storing local versions of extensions",
+    "expected": [
+      "Extensions"
+    ],
+    "lang": "en",
+    "area": "Extensions",
+    "frequency": 26,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/storing-local-versions-of-extensions/13111"
+    ],
+    "page": "Extensions (/tools/extensions-manager, Kraken)",
+    "reason": "custom extensions installed with the + button / docker tag",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#extensions-manager"
+  },
+  {
+    "query": "How to add extensions",
+    "expected": [
+      "Extensions"
+    ],
+    "lang": "en",
+    "area": "Extensions",
+    "frequency": 17,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/how-to-add-extensions/15790"
+    ],
+    "page": "Extensions (/tools/extensions-manager, Kraken)",
+    "reason": "installing and managing extensions is on the Extensions Manager",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#extensions-manager"
+  },
+  {
+    "query": "Problem with instaling Extensions",
+    "expected": [
+      "Extensions"
+    ],
+    "lang": "en",
+    "area": "Extensions",
+    "frequency": 17,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/problem-with-instaling-extensions/16788"
+    ],
+    "page": "Extensions (/tools/extensions-manager, Kraken)",
+    "reason": "installing and managing extensions is on the Extensions Manager",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#extensions-manager"
+  },
+  {
+    "query": "bug: No Extensions available.",
+    "expected": [
+      "Extensions"
+    ],
+    "lang": "en",
+    "area": "Extensions",
+    "frequency": 17,
+    "sources": [
+      "https://github.com/bluerobotics/BlueOS/issues/1695"
+    ],
+    "page": "Extensions (/tools/extensions-manager, Kraken)",
+    "reason": "store tab lists extensions from the repository",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#extensions-manager"
+  },
+  {
+    "query": "Extension Development: \"This extension is enabled but the container is not running\"",
+    "expected": [
+      "Extensions"
+    ],
+    "lang": "en",
+    "area": "Extensions",
+    "frequency": 7,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/extension-development-this-extension-is-enabled-but-the-container-is-not-running/20853"
+    ],
+    "page": "Extensions (/tools/extensions-manager, Kraken)",
+    "reason": "Installed tab shows logs and allows restarting or disabling an extension",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#extensions-manager"
+  },
+  {
+    "query": "This extension is enabled but the container is not running",
+    "expected": [
+      "Extensions"
+    ],
+    "lang": "en",
+    "area": "Extensions",
+    "frequency": 7,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/this-extension-is-enabled-but-the-container-is-not-running/21451"
+    ],
+    "page": "Extensions (/tools/extensions-manager, Kraken)",
+    "reason": "Installed tab shows logs and allows restarting or disabling an extension",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#extensions-manager"
+  },
+  {
+    "query": "How can i connect blueOs to qground control",
+    "expected": [
+      "MAVLink Endpoints"
+    ],
+    "lang": "en",
+    "area": "MAVLink, endpoints, QGC/Cockpit connection",
+    "frequency": 38,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/how-can-i-connect-blueos-to-qground-control/17527"
+    ],
+    "page": "Topside computer IP 192.168.2.1 (outside BlueOS) + MAVLink Endpoints (Pirate Mode) for custom targets",
+    "reason": "UDP client endpoint to the control station (192.168.2.1) on MAVLink Endpoints",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#mavlink-endpoints"
+  },
+  {
+    "query": "BlueOS does not connect to QGC",
+    "expected": [
+      "MAVLink Endpoints"
+    ],
+    "lang": "en",
+    "area": "MAVLink, endpoints, QGC/Cockpit connection",
+    "frequency": 38,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/blueos-does-not-connect-to-qgc/22781"
+    ],
+    "page": "MAVLink Endpoints (/vehicle/endpoints, advanced/Pirate Mode)",
+    "reason": "UDP client endpoint to the control station (192.168.2.1) on MAVLink Endpoints",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#mavlink-endpoints"
+  },
+  {
+    "query": "Qground Control does not detect BLUEROV",
+    "expected": [
+      "MAVLink Endpoints"
+    ],
+    "lang": "en",
+    "area": "MAVLink, endpoints, QGC/Cockpit connection",
+    "frequency": 38,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/qground-control-does-not-detect-bluerov/17186"
+    ],
+    "page": "MAVLink Endpoints (/vehicle/endpoints, advanced/Pirate Mode)",
+    "reason": "UDP client endpoint to the control station (192.168.2.1) on MAVLink Endpoints",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#mavlink-endpoints"
+  },
+  {
+    "query": "BlueOS equivalent of adding Serial to mavlink?",
+    "expected": [
+      "MAVLink Endpoints"
+    ],
+    "lang": "en",
+    "area": "MAVLink, endpoints, QGC/Cockpit connection",
+    "frequency": 18,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/blueos-equivalent-of-adding-serial-to-mavlink/16758"
+    ],
+    "page": "MAVLink Endpoints (/vehicle/endpoints, advanced/Pirate Mode)",
+    "reason": "serial endpoints on MAVLink Endpoints",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#mavlink-endpoints"
+  },
+  {
+    "query": "Problems with MAVlink from Onboard Computer",
+    "expected": [
+      "MAVLink Endpoints"
+    ],
+    "lang": "en",
+    "area": "MAVLink, endpoints, QGC/Cockpit connection",
+    "frequency": 18,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/problems-with-mavlink-from-onboard-computer/11496"
+    ],
+    "page": "MAVLink Endpoints (/vehicle/endpoints, advanced/Pirate Mode)",
+    "reason": "UDP endpoint for pymavlink from the onboard computer",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#mavlink-endpoints"
+  },
+  {
+    "query": "How do I use MAVLink Endpoints to get gamepad data?",
+    "expected": [
+      "MAVLink Endpoints"
+    ],
+    "lang": "en",
+    "area": "MAVLink, endpoints, QGC/Cockpit connection",
+    "frequency": 18,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/how-do-i-use-mavlink-endpoints-to-get-gamepad-data/16671"
+    ],
+    "page": "MAVLink Endpoints (/vehicle/endpoints, advanced/Pirate Mode)",
+    "reason": "new endpoints for programs reading MAVLink",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#mavlink-endpoints"
+  },
+  {
+    "query": "BlueOS equivalent of Companion \"Routing\"",
+    "expected": [
+      "Serial Bridges"
+    ],
+    "lang": "en",
+    "area": "MAVLink, endpoints, QGC/Cockpit connection",
+    "frequency": 13,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/blueos-equivalent-of-companion-routing/13662"
+    ],
+    "page": "Serial Bridges (/tools/bridges, advanced)",
+    "reason": "serial device to UDP links, replaces Companion Routing",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#serial-bridges"
+  },
+  {
+    "query": "BlueOS Bridges not Persisting",
+    "expected": [
+      "Serial Bridges"
+    ],
+    "lang": "en",
+    "area": "MAVLink, endpoints, QGC/Cockpit connection",
+    "frequency": 13,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/blueos-bridges-not-persisting/12463"
+    ],
+    "page": "Serial Bridges (/tools/bridges, advanced)",
+    "reason": "serial device to UDP links, replaces Companion Routing",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#serial-bridges"
+  },
+  {
+    "query": "Blueos Mavlink Server or Mavlink Router",
+    "expected": [
+      "MAVLink Endpoints"
+    ],
+    "lang": "en",
+    "area": "MAVLink, endpoints, QGC/Cockpit connection",
+    "frequency": 7,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/blueos-mavlink-server-or-mavlink-router/20837"
+    ],
+    "page": "MAVLink Endpoints (/vehicle/endpoints, advanced/Pirate Mode)",
+    "reason": "router choice (MAVLinkRouter / MAVP2P / MAVLinkServer) on MAVLink Endpoints",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#mavlink-endpoints"
+  },
+  {
+    "query": "MAVLinkRouter vs MAVP2P vs MAVLink-Server",
+    "expected": [
+      "MAVLink Endpoints"
+    ],
+    "lang": "en",
+    "area": "MAVLink, endpoints, QGC/Cockpit connection",
+    "frequency": 7,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/mavlinkrouter-vs-mavp2p-vs-mavlink-server/23065"
+    ],
+    "page": "MAVLink Endpoints (/vehicle/endpoints, advanced/Pirate Mode)",
+    "reason": "router choice (MAVLinkRouter / MAVP2P / MAVLinkServer) on MAVLink Endpoints",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#mavlink-endpoints"
+  },
+  {
+    "query": "Increase MAVLink IMU data stream rate",
+    "expected": [
+      "Autopilot Parameters"
+    ],
+    "lang": "en",
+    "area": "MAVLink, endpoints, QGC/Cockpit connection",
+    "frequency": 6,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/increase-mavlink-imu-data-stream-rate/13536"
+    ],
+    "page": "Autopilot Parameters (/vehicle/parameters)",
+    "reason": "stream rate parameters are changed on Autopilot Parameters",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#autopilot-parameters"
+  },
+  {
+    "query": "BLUEROV data streams",
+    "expected": [
+      "MAVLink Inspector"
+    ],
+    "lang": "en",
+    "area": "MAVLink, endpoints, QGC/Cockpit connection",
+    "frequency": 6,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/bluerov-data-streams/18781"
+    ],
+    "page": "MAVLink Inspector (/tools/mavlink-inspector)",
+    "reason": "live MAVLink messages on MAVLink Inspector",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#mavlink-inspector"
+  },
+  {
+    "query": "Using REST to Send Mavlink Messages on BlueROV2",
+    "expected": [
+      "Available Services"
+    ],
+    "lang": "en",
+    "area": "MAVLink, endpoints, QGC/Cockpit connection",
+    "frequency": 4,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/using-rest-to-send-mavlink-messages-on-bluerov2/13006"
+    ],
+    "page": "Available Services (/tools/available-services, API docs for mavlink2rest)",
+    "reason": "MAVLink2REST API docs via Available Services",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#available-services; #mavlink-inspector"
+  },
+  {
+    "query": "Controlling PWM outputs with Python/Mavlink2Rest",
+    "expected": [
+      "Available Services"
+    ],
+    "lang": "en",
+    "area": "MAVLink, endpoints, QGC/Cockpit connection",
+    "frequency": 4,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/controlling-pwm-outputs-with-python-mavlink2rest/19154"
+    ],
+    "page": "Available Services (/tools/available-services, API docs for mavlink2rest)",
+    "reason": "MAVLink2REST API docs via Available Services",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#available-services; #mavlink-inspector"
+  },
+  {
+    "query": "Unable to View or Save Log Files in Log Browser",
+    "expected": [
+      "Log Browser"
+    ],
+    "lang": "en",
+    "area": "Logs, disk & system",
+    "frequency": 25,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/unable-to-view-or-save-log-files-in-log-browser/17958"
+    ],
+    "page": "Log Browser (/vehicle/logs)",
+    "reason": "telemetry .bin logs are on Log Browser",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#log-browser"
+  },
+  {
+    "query": "bug: empty files in files/ardupilot_logs/logs",
+    "expected": [
+      "Log Browser"
+    ],
+    "lang": "en",
+    "area": "Logs, disk & system",
+    "frequency": 25,
+    "sources": [
+      "https://github.com/bluerobotics/BlueOS/issues/2041"
+    ],
+    "page": "Log Browser (/vehicle/logs)",
+    "reason": "telemetry .bin logs are on Log Browser",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#log-browser"
+  },
+  {
+    "query": ".bin logs: GPS raw data and EKF3 outputs",
+    "expected": [
+      "Log Browser"
+    ],
+    "lang": "en",
+    "area": "Logs, disk & system",
+    "frequency": 25,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/bin-logs-gps-raw-data-and-ekf3-outputs/22320"
+    ],
+    "page": "Log Browser (/vehicle/logs)",
+    "reason": "built in log viewer on Log Browser",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#log-browser"
+  },
+  {
+    "query": "bug: CPU full of lsof",
+    "expected": [
+      "System Information › Processes",
+      "System Information"
+    ],
+    "lang": "en",
+    "area": "Logs, disk & system",
+    "frequency": 10,
+    "sources": [
+      "https://github.com/bluerobotics/BlueOS/issues/3559"
+    ],
+    "page": "System Information › Processes / System Monitor",
+    "reason": "System Information shows processes using excessive resources",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#system-information"
+  },
+  {
+    "query": "Disc space clean-up",
+    "expected": [
+      "Settings",
+      "Log Browser",
+      "Disk"
+    ],
+    "lang": "en",
+    "area": "Logs, disk & system",
+    "frequency": 5,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/disc-space-clean-up/19895"
+    ],
+    "page": "Log Browser (delete old logs) + Settings › Data Management (Clear logs) / Disk",
+    "reason": "Settings removes service logs; Disk shows usage; Log Browser holds telemetry logs",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#sidebar (BlueOS Settings); core/frontend/src/views/Disk.vue"
+  },
+  {
+    "query": "Delete SVLOG files from BlueBoat's BlueOS",
+    "expected": [
+      "File Browser"
+    ],
+    "lang": "en",
+    "area": "Logs, disk & system",
+    "frequency": 5,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/delete-svlog-files-from-blueboats-blueos/17659"
+    ],
+    "page": "File Browser (/tools/file-browser)",
+    "reason": "files are viewed and edited on File Browser",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#file-browser"
+  },
+  {
+    "query": "Communicating between Pi + Navigator and Arduino UART",
+    "expected": [
+      "Serial Bridges"
+    ],
+    "lang": "en",
+    "area": "Development, terminal & scripting",
+    "frequency": 16,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/communicating-between-pi-navigator-and-arduino-uart/21997"
+    ],
+    "page": "Serial Bridges (/tools/bridges, advanced)",
+    "reason": "serial device (Arduino UART) to UDP link",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#serial-bridges"
+  },
+  {
+    "query": "Can not open terminal",
+    "expected": [
+      "Terminal"
+    ],
+    "lang": "en",
+    "area": "Development, terminal & scripting",
+    "frequency": 6,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/can-not-open-terminal/12902"
+    ],
+    "page": "Terminal (/tools/web-terminal, advanced) or SSH; default credentials in BlueOS docs",
+    "reason": "Terminal gives shell access to the core container and the host (red-pill)",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#terminal"
+  },
+  {
+    "query": "bug: [Terminal] : User can't use terminal anymore if execute \"exit\"",
+    "expected": [
+      "Terminal"
+    ],
+    "lang": "en",
+    "area": "Development, terminal & scripting",
+    "frequency": 6,
+    "sources": [
+      "https://github.com/bluerobotics/BlueOS/issues/2035"
+    ],
+    "page": "Terminal (/tools/web-terminal, advanced) or SSH; default credentials in BlueOS docs",
+    "reason": "Terminal exit/red-pill behaviour",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#terminal"
+  },
+  {
+    "query": "BlueOS File Browser NFS Files not showing",
+    "expected": [
+      "File Browser"
+    ],
+    "lang": "en",
+    "area": "Development, terminal & scripting",
+    "frequency": 4,
+    "sources": [
+      "https://discuss.bluerobotics.com/t/blueos-file-browser-nfs-files-not-showing/18786"
+    ],
+    "page": "File Browser (/tools/file-browser)",
+    "reason": "files are viewed and edited on File Browser",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#file-browser"
+  },
+  {
+    "query": "bug: [File-Manager] : User can't see new directory made from an extension",
+    "expected": [
+      "File Browser"
+    ],
+    "lang": "en",
+    "area": "Development, terminal & scripting",
+    "frequency": 4,
+    "sources": [
+      "https://github.com/bluerobotics/BlueOS/issues/2003"
+    ],
+    "page": "File Browser (/tools/file-browser)",
+    "reason": "files are viewed and edited on File Browser",
+    "evidence": "https://blueos.cloud/docs/stable/usage/advanced/#file-browser"
+  }
+]
