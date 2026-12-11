@@ -42,6 +42,7 @@
         #activator="{ on, attrs }"
       >
         <v-card
+          id="health-tray-menu-button"
           elevation="0"
           color="transparent"
           v-bind="attrs"
