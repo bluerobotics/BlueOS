@@ -16,17 +16,23 @@ jobs:
 
     steps:
     - name: Checkout
-      uses: actions/checkout@v6
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       with:
         token: ${{ secrets.GITHUB_TOKEN }}
+        persist-credentials: false
 
     - name: Git submodule update
       run: |
         git submodule update --init --recursive --remote
 
     - name: Commit update
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
         git config --global user.name 'Git bot'
         git config --global user.email 'bot@noreply.github.com'
-        git remote set-url origin https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}
-        git commit -am "submodules: Updated references" && git push || echo "No changes to commit"
+        # The token rides on the push itself, so it never lands in .git/config, and the explicit
+        # refspec keeps the push working if the checkout is detached
+        git commit -am "submodules: Updated references" &&
+          git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}" "HEAD:${GITHUB_REF_NAME}" ||
+          echo "No changes to commit"

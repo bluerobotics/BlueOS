@@ -36,18 +36,18 @@ jobs:
           CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
         run: test -n "$CROWDIN_PERSONAL_TOKEN" || { echo "::error::CROWDIN_PERSONAL_TOKEN is not set"; exit 1; }
 
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: 1.4-dev
           path: 1.4-dev
           persist-credentials: false
 
       - name: Translate
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1
         with:
           show_full_output: "false"
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -137,7 +137,7 @@ jobs:
         if: always() && hashFiles('crowdin-report-*.md') != ''
         run: cat crowdin-report-*.md >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: crowdin-report-${{ matrix.language }}
