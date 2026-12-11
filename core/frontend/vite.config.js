@@ -187,10 +187,11 @@ export default defineConfig(({ command, mode }) => {
         name: 'draco-dev-fix',
         apply: 'serve',
         configureServer(server) {
+          const dracoPath = '/node_modules/three/examples/jsm/libs/draco/'
           server.middlewares.use((req, res, next) => {
-            if (req.url?.includes('/node_modules/three/examples/jsm/libs/draco/')) {
+            if (req.url?.includes(dracoPath)) {
               const fs = require('fs')
-              const filePath = path.join(__dirname, req.url)
+              const filePath = path.join(__dirname, dracoPath, path.basename(req.url))
               if (fs.existsSync(filePath)) {
                 const ext = path.extname(req.url)
                 if (ext === '.wasm') res.setHeader('Content-Type', 'application/wasm')
