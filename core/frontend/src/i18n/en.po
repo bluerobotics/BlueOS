@@ -794,6 +794,10 @@ msgid "Camera Gimbal Configuration"
 msgstr ""
 
 #: src/components/vehiclesetup/configuration/camera.vue
+msgid "Camera Zoom and Focus"
+msgstr ""
+
+#: src/components/vehiclesetup/configuration/camera.vue
 msgid ""
 "Camera mount setup is not supported on this firmware (MNT1_TYPE param not "
 "found). Please update to a newer autopilot firmware version."
@@ -1820,6 +1824,10 @@ msgstr ""
 msgid "Flight Controller"
 msgstr ""
 
+#: src/components/vehiclesetup/configuration/camera.vue
+msgid "Focus Speed"
+msgstr ""
+
 #: src/components/kraken/modals/ExtensionLogsModal.vue
 #: src/components/notifications/EventLogModal.vue
 msgid "Follow Logs"
@@ -2574,6 +2582,12 @@ msgstr ""
 
 #: src/components/vehiclesetup/configuration/camera.vue
 msgid "Min Angle"
+msgstr ""
+
+#: src/components/vehiclesetup/configuration/camera.vue
+msgid ""
+"Min Angle must be lower than Max Angle. Otherwise ArduPilot does not move "
+"the servo."
 msgstr ""
 
 #: src/components/vehiclesetup/configuration/power/BatteryCard.vue
@@ -4032,6 +4046,12 @@ msgstr ""
 msgid "Speed Test"
 msgstr ""
 
+#: src/components/vehiclesetup/configuration/camera.vue
+msgid ""
+"Speed of the zoom and focus outputs for continuous zoom and focus commands. "
+"The default of 5%/s moves across the full range in 20 seconds."
+msgstr ""
+
 #: src/components/vehiclesetup/configuration/compass/FullCompassCalibrator.vue
 msgid "Spin your vehicle around all of its axes until the progress bar completes."
 msgstr ""
@@ -5143,6 +5163,16 @@ msgstr ""
 
 #: src/components/zenoh-inspector/ZenohNetwork.vue
 msgid "Zenoh Network"
+msgstr ""
+
+#: src/components/vehiclesetup/configuration/camera.vue
+msgid "Zoom Speed"
+msgstr ""
+
+#: src/components/vehiclesetup/configuration/camera.vue
+msgid ""
+"Zoom and focus speeds apply only to servo cameras. Enable them by setting "
+"CAM1_TYPE to 1 (Servo)."
 msgstr ""
 
 #: src/components/cloud/CloudSettingsTab.vue
