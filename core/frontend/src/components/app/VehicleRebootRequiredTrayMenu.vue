@@ -10,7 +10,7 @@
       #activator="{ on, attrs }"
     >
       <v-card
-        id="pirate-mode-tray-menu-button"
+        id="vehicle-reboot-required-tray-menu-button"
         class="px-1"
         elevation="0"
         color="transparent"
