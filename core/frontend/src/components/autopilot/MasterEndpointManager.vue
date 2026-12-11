@@ -69,7 +69,7 @@
 <script lang="ts">
 import Vue from 'vue'
 
-import { fetchAutopilotDefaultSerials } from '@/components/autopilot/AutopilotManagerUpdater'
+import { defaultSerialPlace } from '@/components/autopilot/AutopilotManagerUpdater'
 import Notifier from '@/libs/notifier'
 import autopilot from '@/store/autopilot_manager'
 import beacon from '@/store/beacon'
@@ -164,11 +164,12 @@ export default Vue.extend({
         case EndpointType.tcpout:
           this.endpoint.place = this.user_ip_address
           break
-        default:
-          await fetchAutopilotDefaultSerials()
+        default: {
+          const place = await defaultSerialPlace(this.endpoint.place)
           if (this.endpoint.connection_type === connection_type) {
-            this.endpoint.place = autopilot.default_serial3_endpoint
+            this.endpoint.place = place
           }
+        }
       }
     },
     async fetchCurrentEndpoint(): Promise<void> {

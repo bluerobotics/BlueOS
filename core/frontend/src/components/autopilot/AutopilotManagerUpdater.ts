@@ -8,6 +8,7 @@ import { Firmware, SITLFrame, Vehicle } from '@/types/autopilot'
 import { Dictionary } from '@/types/common'
 import { autopilot_service } from '@/types/frontend_services'
 import back_axios from '@/utils/api'
+import { isFilepath } from '@/utils/pattern_validators'
 
 const notifier = new Notifier(autopilot_service)
 
@@ -51,6 +52,11 @@ export function fetchAutopilotDefaultSerials(): Promise<void> {
       })
   }
   return default_serials_request
+}
+
+export async function defaultSerialPlace(current_place: string): Promise<string> {
+  await fetchAutopilotDefaultSerials()
+  return autopilot.default_serial3_endpoint || (isFilepath(current_place) ? current_place : '')
 }
 
 export async function fetchAvailableEndpoints(): Promise<void> {
