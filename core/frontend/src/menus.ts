@@ -33,6 +33,7 @@ const menus = [
     icon: 'mdi-cellphone-arrow-down',
     route: '/tools/version-chooser',
     advanced: false,
+    requires: 'images',
     text: t`Manage BlueOS versions and update to the latest available.`,
   },
   {
@@ -113,6 +114,14 @@ const menus = [
     text: t`Detailed system status information, CPU, memory, disk, and ethernet status.`,
   },
   {
+    title: t`System Updates`,
+    icon: 'mdi-nix',
+    route: '/tools/system-updates',
+    advanced: false,
+    requires: 'generations',
+    text: t`Manage the NixOS generations this vehicle boots, and update the system that BlueOS runs on.`,
+  },
+  {
     title: t`Terminal`,
     icon: 'mdi-console',
     route: '/tools/web-terminal',
@@ -150,6 +159,7 @@ export interface menuItem {
   advanced?: boolean, // The option will only be enable in pirate mode
   beta?: boolean, // Used on menus that are in development
   extension?: boolean, // True if is an extension
+  requires?: 'images' | 'generations', // Which update backend the entry needs
   new_page?: string, // The address will open in a new page
   route?: string, // The option routes to a different address
   submenus?: menuItem[], // Menus that the main option provide

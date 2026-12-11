@@ -22,6 +22,7 @@ import i18n, { initI18n } from './i18n'
 import vuetify from './plugins/vuetify'
 import router from './router'
 import store from './store'
+import { resolveUpdatesBackend } from './utils/updates_backend'
 
 Vue.use(VueTooltipDirective, {
   component: DefaultTooltip,
@@ -69,6 +70,12 @@ consoleLogger.initialize().catch((error) => {
 
 initI18n()
   .then(async () => {
+    // Before the app renders, because which backend to use is a property of the
+    // host and the views read it as they mount. The router is imported above,
+    // so the views themselves are already evaluated by now; they read this at
+    // render time rather than at import time for exactly that reason.
+    await resolveUpdatesBackend()
+
     const { default: App } = await import('./App.vue')
     new Vue({
       router,
