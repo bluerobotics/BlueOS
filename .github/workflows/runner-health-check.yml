@@ -3,6 +3,8 @@ name: Self-Hosted Runner Health Check
 on:
   workflow_dispatch:
 
+permissions: {}
+
 jobs:
   health-check:
     if: github.repository_owner == 'bluerobotics'
