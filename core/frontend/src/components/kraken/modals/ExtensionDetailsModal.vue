@@ -170,18 +170,18 @@
       </v-expansion-panel>
     </v-expansion-panels>
     <v-card-text class="mt-5">
-      <!-- This is a compiled markdown we compile ourselves. it should be safe -->
-      <!-- eslint-disable -->
       <v-progress-linear
         v-if="readme_loading"
         indeterminate
       />
+      <!-- Sanitized with DOMPurify in renderReadmeMarkdown -->
+      <!-- eslint-disable vue/no-v-html -->
       <div
         v-else
         class="readme"
         v-html="compiled_markdown"
       />
-      <!-- eslint-enable -->
+      <!-- eslint-enable vue/no-v-html -->
       <v-btn
         v-if="readme_error && !readme_loading"
         class="mt-2"
@@ -196,7 +196,6 @@
 </template>
 
 <script lang="ts">
-import { marked } from 'marked'
 import { compare } from 'semver'
 import { t } from 'ttag'
 import Vue, { PropType } from 'vue'
@@ -204,6 +203,7 @@ import Vue, { PropType } from 'vue'
 import JsonEditor from '@/components/common/JsonEditor.vue'
 import kraken from '@/components/kraken/KrakenManager'
 import ReadmeLoader from '@/components/kraken/readmeLoader'
+import renderReadmeMarkdown from '@/components/kraken/readmeMarkdown'
 import { JSONValue } from '@/types/common'
 import { ExtensionData, InstalledExtensionData, Version } from '@/types/kraken'
 
@@ -249,10 +249,9 @@ export default Vue.extend({
     compiled_markdown(): string {
       const readme = this.readmes[this.readme_key]
       if (!readme) {
-        return this.readme_error ? t`Failed to load readme` : t`No readme available`
+        return this.escapeHtml(this.readme_error ? t`Failed to load readme` : t`No readme available`)
       }
-      // TODO: make sure we sanitize this
-      return marked(readme)
+      return renderReadmeMarkdown(readme)
     },
     available_tags(): {text: string, value: string, active: boolean}[] {
       const tags = this.getSortedTags().map((tag) => ({
