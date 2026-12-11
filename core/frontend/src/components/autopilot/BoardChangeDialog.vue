@@ -95,7 +95,8 @@ export default Vue.extend({
         method: 'post',
         url: `${autopilot.API_URL}/board`,
         data: this.selected_board,
-        timeout: 10000,
+        // Switching to a serial board waits for it to re-enumerate on USB, which took over 10 s on a Pi 4
+        timeout: 60000,
       })
         .then(() => {
           this.form.reset()
