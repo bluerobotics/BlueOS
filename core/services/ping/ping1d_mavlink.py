@@ -36,6 +36,7 @@ class Ping1DMavlinkDriver:
         self.ping1d_io.setblocking(False)
         ## Parser to decode incoming PingMessage
         self.parser = PingParser()
+        self.last_data_time = 0.0
 
     def set_should_run(self, should_run: bool) -> None:
         self.should_run = should_run
@@ -86,6 +87,34 @@ class Ping1DMavlinkDriver:
         interval_message.pack_msg_data()
         return interval_message
 
+    @staticmethod
+    def starts_with_frame(data: bytes) -> bool:
+        if not data.startswith(b"BR"):
+            return False
+        # A payload can also contain the sync bytes. Require a complete, valid frame.
+        end = PingMessage.headerLength + int.from_bytes(data[2:4], "little")
+        return len(data) >= end + 2 and sum(data[:end]) % 65536 == int.from_bytes(data[end : end + 2], "little")
+
+    def read_data(self, now: float, last_measurement: float) -> bytes:
+        data = b""
+        while select([self.ping1d_io], [], [], 0)[0]:
+            data += self.ping1d_io.recv(4096)
+
+        if not data:
+            # A late read can still contain a queued fragment. Only expire on an empty poll.
+            if now - self.last_data_time >= PING_INTERVAL_S * 0.5:
+                self.parser.state = self.parser.WAIT_START
+            return b""
+
+        if self.parser.state != PingParser.WAIT_START and self.starts_with_frame(data):
+            self.parser.state = self.parser.WAIT_START
+        self.last_data_time = now
+        if now - last_measurement < PING_INTERVAL_S * 0.5:
+            # Skip decoding to save CPU if data arrives too fast. Skipped bytes invalidate any incomplete frame.
+            self.parser.state = self.parser.WAIT_START
+            return b""
+        return data
+
     async def drive(self, port: int) -> None:
 
         ## Messages that have the current distance measurement in the payload
@@ -122,14 +151,8 @@ class Ping1DMavlinkDriver:
                     self.ping1d_io.connect(pingserver)
                     last_distance_measurement_time = time.perf_counter()
 
-            # read data in from ping device
-            data = b""
-            while select([self.ping1d_io], [], [], 0)[0]:
-                data += self.ping1d_io.recv(4096)
-
-            if not data or now - last_distance_measurement_time < PING_INTERVAL_S * 0.5:
-                # skip decoding data to save cpu if it is arriving too fast
-                self.parser.state = self.parser.WAIT_START
+            data = self.read_data(now, last_distance_measurement_time)
+            if not data:
                 continue
             # decode data from ping device, forward to autopilot
             new_data_available = False
