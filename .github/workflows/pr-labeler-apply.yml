@@ -10,6 +10,9 @@ permissions:
   pull-requests: write
   issues: write
 
+concurrency:
+  group: pr-labeler-apply-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+
 jobs:
   apply:
     if: github.event.workflow_run.conclusion == 'success'
