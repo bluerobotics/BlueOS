@@ -15,7 +15,7 @@ import autopilot_data from './autopilot'
 // avoid parameterRegex full-table scans on every sensors getter eval.
 const ACCEL_ID_PARAMS = ['INS_ACC_ID', 'INS_ACC2_ID', 'INS_ACC3_ID']
 const COMPASS_ID_PARAMS = ['COMPASS_DEV_ID', 'COMPASS_DEV_ID2', 'COMPASS_DEV_ID3']
-const BARO_ID_PARAMS = ['BARO_DEVID', 'BARO2_DEVID', 'BARO3_DEVID']
+const BARO_ID_PARAMS = ['BARO1_DEVID', 'BARO2_DEVID', 'BARO3_DEVID']
 
 function params_by_names(names: string[]): Parameter[] {
   return names
