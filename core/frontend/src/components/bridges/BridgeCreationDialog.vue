@@ -12,6 +12,7 @@
       <v-card-text class="d-flex flex-column">
         <v-form
           ref="form"
+          :key="form_key"
           lazy-validation
         >
           <v-select
@@ -169,7 +170,25 @@ import {
   isSocketPort,
 } from '@/utils/pattern_validators'
 
+interface Bridge {
+  serial_path: string
+  baud: number | null
+  ip: string
+  udp_target_port: number
+  udp_listen_port: number
+}
+
 const notifier = new Notifier(bridget_service)
+
+function defaultBridge(): Bridge {
+  return {
+    serial_path: '',
+    baud: null,
+    ip: '0.0.0.0',
+    udp_target_port: 15000,
+    udp_listen_port: 15000,
+  }
+}
 
 export default Vue.extend({
   name: 'BridgeCreationDialog',
@@ -190,19 +209,11 @@ export default Vue.extend({
   data() {
     return {
       tab: 0,
-      bridge: {
-        serial_path: '',
-        baud: null as (number | null),
-        ip: '0.0.0.0',
-        udp_target_port: 15000,
-        udp_listen_port: 15000,
-      },
+      bridge: defaultBridge(),
+      form_key: 0,
     }
   },
   computed: {
-    form(): VForm {
-      return this.$refs.form as VForm
-    },
     available_baudrates(): {value: number, text: string}[] {
       return Object.entries(Baudrate).map(
         (baud) => ({ value: parseInt(baud[1], 10), text: baud[1] }),
@@ -253,6 +264,16 @@ export default Vue.extend({
       return this.updating_serial_ports ? 'Fetching available serial ports...' : 'Serial port'
     },
   },
+  watch: {
+    show(shown: boolean) {
+      // Reset on open, not on close, so the content does not change while the dialog fades out
+      if (shown) {
+        this.bridge = defaultBridge()
+        this.tab = 0
+        this.form_key += 1
+      }
+    },
+  },
   async mounted() {
     await AutopilotManager.fetchAutopilotSerialConfiguration()
   },
@@ -289,7 +310,7 @@ export default Vue.extend({
     },
     async createBridge(): Promise<boolean> {
       // Validate form before proceeding with API request
-      if (!this.form.validate()) {
+      if (!(this.$refs.form as VForm).validate()) {
         return false
       }
 
@@ -304,9 +325,6 @@ export default Vue.extend({
         timeout: 10000,
         data: this.bridge,
       })
-        .then(() => {
-          this.form.reset()
-        })
         .catch((error) => {
           notifier.pushBackError('BRIDGE_CREATE_FAIL', error)
         })
