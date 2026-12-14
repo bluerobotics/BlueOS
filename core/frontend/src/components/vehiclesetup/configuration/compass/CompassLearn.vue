@@ -99,6 +99,14 @@ export default {
       return { result: true }
     },
   },
+  watch: {
+    dialog(open: boolean) {
+      if (open) {
+        this.status_text = ''
+        this.status_type = ''
+      }
+    },
+  },
   methods: {
     onStatusMessage(message: string) {
       if (message.includes('CompassLearn: finished')) {
