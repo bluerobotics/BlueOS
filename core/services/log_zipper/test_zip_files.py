@@ -1,10 +1,8 @@
 import gzip
 import importlib.util
-import sys
 from pathlib import Path
 
 _SERVICE_DIR = Path(__file__).resolve().parent
-sys.path.insert(0, str(_SERVICE_DIR.parents[1] / "libs" / "commonwealth"))
 
 _SPEC = importlib.util.spec_from_file_location("log_zipper_main", _SERVICE_DIR / "main.py")
 assert _SPEC is not None and _SPEC.loader is not None
