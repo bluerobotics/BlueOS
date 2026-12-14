@@ -123,10 +123,10 @@ export default Vue.extend({
     dialog(open: boolean) {
       if (open) {
         this.subscribeAttitude()
-      } else {
-        this.unsubscribeAttitude()
         this.status_text = undefined
         this.status_type = undefined
+      } else {
+        this.unsubscribeAttitude()
       }
     },
   },
