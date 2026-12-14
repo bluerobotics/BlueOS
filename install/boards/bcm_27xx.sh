@@ -131,9 +131,9 @@ grep -q dwc2 $CMDLINE_FILE || (
 # kernels/firmware from bookworm and higher do not require this
 if grep -q ID=raspbian < /etc/os-release && grep -q VERSION_CODENAME=bullseye < /etc/os-release; then
     RPI_FIRMWARE_VERSION=1340be4
-    if sudo JUST_CHECK=1 rpi-update $RPI_FIRMWARE_VERSION | grep "Firmware update required"; then
+    if sudo GITHUB_API_TOKEN="$GITHUB_API_TOKEN" JUST_CHECK=1 rpi-update $RPI_FIRMWARE_VERSION | grep "Firmware update required"; then
         echo "- Run rpi update."
-        sudo SKIP_WARNING=1 rpi-update $RPI_FIRMWARE_VERSION
+        sudo GITHUB_API_TOKEN="$GITHUB_API_TOKEN" SKIP_WARNING=1 rpi-update $RPI_FIRMWARE_VERSION
     else
         echo "- Firmware is up to date."
     fi
