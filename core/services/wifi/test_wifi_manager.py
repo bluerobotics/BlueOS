@@ -1,6 +1,7 @@
 import sys
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -40,6 +41,18 @@ async def test_reports_available_after_connecting(monkeypatch: pytest.MonkeyPatc
     await manager.connect(("127.0.0.1", 6664))
 
     assert manager.wpa_path is not None
+
+
+async def test_failed_hotspot_stop_keeps_hotspot_enabled() -> None:
+    manager = WifiManager.__new__(WifiManager)
+    manager._settings_manager = MagicMock()
+    manager._hotspot = MagicMock()
+    manager._hotspot.stop.side_effect = RuntimeError("Could not delete virtual interface. Timeout exceeded.")
+
+    with pytest.raises(RuntimeError):
+        await manager.disable_hotspot()
+
+    manager._settings_manager.save.assert_not_called()
 
 
 async def _no_networks(_self: Any) -> list[Any]:

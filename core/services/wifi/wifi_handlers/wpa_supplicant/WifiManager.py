@@ -510,11 +510,11 @@ class WifiManager(AbstractWifiManager):
         return True
 
     async def disable_hotspot(self, save_settings: bool = True) -> None:
+        self.hotspot.stop()
+
         if save_settings:
             self._settings_manager.settings.hotspot_enabled = False
             self._settings_manager.save()
-
-        self.hotspot.stop()
 
     def enable_smart_hotspot(self) -> None:
         self._settings_manager.settings.smart_hotspot_enabled = True
