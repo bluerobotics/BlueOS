@@ -1,6 +1,8 @@
 import os
 import re
 import socket
+import subprocess
+from pathlib import Path
 from typing import Any, List
 
 import sdbus
@@ -31,6 +33,12 @@ class AbstractNetworkHandler:
         raise NotImplementedError("NetworkManager does not support setting interface priority")
 
     def enable_dhcp_client(self, interface_name: str) -> None:
+        pass
+
+    def _dhclient_command(self, interface_name: str) -> str:
+        return f"timeout 5 dhclient -d -v {interface_name}"
+
+    def stop_dynamic_ip_acquisition(self, interface_name: str) -> None:
         pass
 
     def add_static_ip(self, interface_name: str, ip: str) -> None:
@@ -120,8 +128,9 @@ class AbstractNetworkHandler:
             The IP address acquired from DHCP, or None if failed
         """
         try:
+            self.stop_dynamic_ip_acquisition(interface_name)
             # Just run dhclient without releasing existing IPs
-            command = f"timeout 5 dhclient -d -v {interface_name} 2>&1 || echo 'timeout'"
+            command = f"{self._dhclient_command(interface_name)} 2>&1 || echo 'timeout'"
             logger.info(f"Running: {command}")
             dhclient_output = os.popen(command).read()
 
@@ -177,6 +186,22 @@ class NetworkManagerHandler(AbstractNetworkHandler):
     Instead it uses the NetworkManagerSettings API to remove the connections.
     It then relies on IPRoute, dhclient, and dnsmasq to manage the interfaces.
     """
+
+    @staticmethod
+    def _dhclient_args(interface_name: str) -> str:
+        script = Path(__file__).with_name("dhclient-script")
+        return f"dhclient -1 -v -sf {script} -lf /var/lib/dhcp/dhclient-{interface_name}.leases {interface_name}"
+
+    def _dhclient_command(self, interface_name: str) -> str:
+        # NetworkManager leaves eth0 unmanaged, so nothing else renews the lease. Without -d, dhclient goes to
+        # the background once bound and keeps renewing.
+        return f"timeout 5 {self._dhclient_args(interface_name)}"
+
+    def stop_dynamic_ip_acquisition(self, interface_name: str) -> None:
+        # SIGKILL runs no script. The exact command line limits the kill to the client of this interface, also one
+        # that did not bind yet.
+        args = re.escape(self._dhclient_args(interface_name))
+        subprocess.run(["pkill", "-KILL", "-f", "-x", args], check=False, capture_output=True)
 
     async def cleanup_interface_connections(self, interface_name: str) -> None:
         network_manager_settings = NetworkManagerSettings()
