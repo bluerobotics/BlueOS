@@ -52,7 +52,14 @@ jobs:
             const toAdd = wanted.filter(label => !current.includes(label))
 
             for (const name of toRemove) {
-              await github.rest.issues.removeLabel({ ...context.repo, issue_number: pr.number, name })
+              try {
+                await github.rest.issues.removeLabel({ ...context.repo, issue_number: pr.number, name })
+              } catch (error) {
+                // A racing run may have removed it already
+                if (error.status !== 404) {
+                  throw error
+                }
+              }
             }
             if (toAdd.length > 0) {
               await github.rest.issues.addLabels({ ...context.repo, issue_number: pr.number, labels: toAdd })
