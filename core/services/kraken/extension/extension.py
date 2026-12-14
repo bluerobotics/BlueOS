@@ -33,7 +33,7 @@ from extension.exceptions import (
     IncompatibleExtension,
 )
 from extension.models import ExtensionSource
-from harbor import ContainerManager, DockerCtx
+from harbor import ContainerManager, DockerCtx, docker_timeout
 from harbor.exceptions import ContainerNotFound
 from manifest import ManifestManager
 from manifest.models import ExtensionVersion
@@ -200,7 +200,7 @@ class Extension:
             )
             cls.lock(container_name)
 
-            async with DockerCtx() as client:
+            async with docker_timeout(), DockerCtx() as client:
                 container = await ContainerManager.get_raw_container_by_name(client, container_name)
 
                 image = container["Image"]
@@ -276,7 +276,7 @@ class Extension:
         if not running_ext or running_ext.unique_entry == self.unique_entry:
             return None
         try:
-            async with DockerCtx() as client:
+            async with docker_timeout(), DockerCtx() as client:
                 image = await self._inspect_or_none(client, f"{running_ext.source.docker}:{running_ext.tag}")
         except Exception as error:
             logger.warning(f"Could not inspect running image of {running_ext.identifier}: {error}")
@@ -285,7 +285,7 @@ class Extension:
 
     async def _can_use_local_image(self, running_ext: Optional["Extension"], sibling_image_id: Optional[str]) -> bool:
         try:
-            async with DockerCtx() as client:
+            async with docker_timeout(), DockerCtx() as client:
                 local_id = await self._local_image_id(client, exact=True)
         except Exception as error:
             logger.warning(f"Could not verify image of {self.identifier}:{self.tag}: {error}")
@@ -332,7 +332,9 @@ class Extension:
                 if error := line.get("error") or (line.get("errorDetail", {}) or {}).get("message"):
                     raise RuntimeError(str(error))
             # Podman sends no final status line, so check the result. This also retags a digest pull
-            if await self._local_image_id(client, exact=True) is None:
+            async with docker_timeout():
+                image_id = await self._local_image_id(client, exact=True)
+            if image_id is None:
                 raise RuntimeError("image missing after pull")
 
     async def _clear_remaining_tags(self) -> None:
@@ -346,7 +348,7 @@ class Extension:
         logger.info(f"Installing extension {self.identifier}:{self.tag}")
 
         if not pull:
-            async with DockerCtx() as client:
+            async with docker_timeout(), DockerCtx() as client:
                 if await self._local_image_id(client, exact=True) is None:
                     raise ExtensionPullFailed(f"Image {self.source.docker}:{self.tag} is not available locally")
 
@@ -363,7 +365,7 @@ class Extension:
         try:
             self.lock(self.unique_entry)
 
-            async with DockerCtx() as client:
+            async with docker_timeout(), DockerCtx() as client:
                 # A local digest image is the exact content, so only a tag-only install needs the registry
                 is_local = not pull or bool(self.digest) and await self._local_image_id(client, exact=True) is not None
             if not is_local:
@@ -401,7 +403,7 @@ class Extension:
         except ContainerNotFound:
             # If container was not found we must try to remove the image since it will be lost
             try:
-                async with DockerCtx() as client:
+                async with docker_timeout(), DockerCtx() as client:
                     await client.images.delete(old_settings.fullname(), force=True, noprune=False)
             except Exception:
                 pass
@@ -760,9 +762,12 @@ class Extension:
         if old_settings.docker != source.docker or old_settings.tag != source.tag:
             async with DockerCtx() as client:
                 temp_reference = f"{old_settings.docker}:{old_settings.tag}"
-                await client.images.tag(temp_reference, f"{source.docker}:{source.tag}")
+                async with docker_timeout():
+                    await client.images.tag(temp_reference, f"{source.docker}:{source.tag}")
                 try:
-                    await client.images.delete(temp_reference, force=True, noprune=False)
+                    # Own limit: a failed delete only warns, so a hung delete must not fail the finalize
+                    async with docker_timeout():
+                        await client.images.delete(temp_reference, force=True, noprune=False)
                 except Exception as error:
                     logger.warning(f"Failed to remove temporary image tag {temp_reference}: {error}")
 
