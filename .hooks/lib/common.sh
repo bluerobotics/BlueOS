@@ -62,6 +62,10 @@ check_no_fixup_commits() {
             echo "::error::PR head ${HEAD_SHA} is not in the checkout, the PR probably conflicts with its base: rebase it"
             exit 1
         fi
+        if ! git merge-base --is-ancestor "${HEAD_SHA}" HEAD; then
+            echo "::error::Checkout does not contain PR head ${HEAD_SHA}, the PR probably conflicts with its base: rebase it"
+            exit 1
+        fi
         range="${BASE_SHA}..${HEAD_SHA}"
     elif git rev-parse --verify --quiet origin/master >/dev/null; then
         range="origin/master..HEAD"
