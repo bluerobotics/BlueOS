@@ -63,6 +63,7 @@ addopts = "--cov-report html --cov-report term"
 markers = [
     "timeout",
 ]
+pythonpath = ["core/libs/commonwealth"]
 
 [tool.coverage.run]
 branch = true
