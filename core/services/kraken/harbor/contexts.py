@@ -1,7 +1,20 @@
-from typing import Any, Optional
+from contextlib import asynccontextmanager
+from typing import Any, AsyncIterator, Optional
 
 import aiohttp
 from aiodocker import Docker
+from commonwealth.utils import general
+
+# Bounds one block of Docker calls that stream nothing: container stop and delete, image inspect, tag and delete.
+# Above the slowest healthy block (image delete on slow storage), so a timeout means the engine does not answer.
+DOCKER_TIMEOUT_SECONDS = 300
+
+
+@asynccontextmanager
+async def docker_timeout() -> AsyncIterator[None]:
+    # aiodocker sends each request with no time limit, so a stuck engine would block the caller forever.
+    async with general.timeout(DOCKER_TIMEOUT_SECONDS, "Docker"):
+        yield
 
 
 class DockerCtx:
