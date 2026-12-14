@@ -58,6 +58,10 @@ verify_tag_if_needed() {
 check_no_fixup_commits() {
     local range=""
     if [ -n "${BASE_SHA:-}" ] && [ -n "${HEAD_SHA:-}" ]; then
+        if ! git cat-file -e "${HEAD_SHA}^{commit}" 2>/dev/null; then
+            echo "::error::PR head ${HEAD_SHA} is not in the checkout, the PR probably conflicts with its base: rebase it"
+            exit 1
+        fi
         range="${BASE_SHA}..${HEAD_SHA}"
     elif git rev-parse --verify --quiet origin/master >/dev/null; then
         range="origin/master..HEAD"
