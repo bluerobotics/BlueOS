@@ -155,6 +155,13 @@ export default {
       return 'info'
     },
   },
+  watch: {
+    dialog(open: boolean) {
+      if (open) {
+        this.state = CalState.IDLE
+      }
+    },
+  },
   methods: {
     nextStep() {
       // param needs to match the current step
@@ -217,8 +224,6 @@ export default {
     },
     cleanup() {
       this.dialog = false
-      // delay resetting the state to wait for the close animation to finish
-      setTimeout(() => { this.state = CalState.IDLE }, 500)
     },
     async startCalibration() {
       const ack_listener = mavlink2rest.startListening('COMMAND_LONG').setCallback((message) => {
