@@ -44,6 +44,7 @@ class AbstractNetworkHandler:
         interface_index = self.ipr.link_lookup(ifname=interface_name)[0]
 
         # Check if IP already exists on the interface
+        # pylint: disable-next=unexpected-keyword-arg
         existing_addrs = self.ipr.get_addr(index=interface_index)
         for addr in existing_addrs:
             if str(addr.get_attr("IFA_ADDRESS")) == str(ip):
@@ -157,6 +158,7 @@ class AbstractNetworkHandler:
                 interface_index = self.ipr.link_lookup(ifname=interface.name)[0]
 
                 # Get all routes for this interface
+                # pylint: disable-next=unexpected-keyword-arg
                 routes = self.ipr.get_routes(oif=interface_index, family=socket.AF_INET)
 
                 # Update existing routes
@@ -231,6 +233,7 @@ class BookwormHandler(AbstractNetworkHandler):
         """
         try:
             interface_index = self.ipr.link_lookup(ifname=interface_name)[0]
+            # pylint: disable-next=unexpected-keyword-arg
             addresses = self.ipr.get_addr(index=interface_index)
             for addr in addresses:
                 for key, value in addr["attrs"]:

@@ -604,6 +604,7 @@ class EthernetManager:
         # If that is the case, you'll need to figure out a way to handle
         # priorities between interfaces, between IP categories.
         # GLHF
+        # pylint: disable-next=unexpected-keyword-arg
         routes = self.ipr.get_routes(family=AddressFamily.AF_INET)
 
         # First find interfaces with default routes
