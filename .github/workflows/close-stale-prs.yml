@@ -1,0 +1,28 @@
+name: Close stale PRs
+
+on:
+  schedule:
+    - cron: "0 10 * * 1" # Monday 07:00 BRT
+  workflow_dispatch:
+
+permissions:
+  pull-requests: write
+
+jobs:
+  close:
+    runs-on: ubuntu-latest
+    if: github.repository == 'bluerobotics/BlueOS'
+    timeout-minutes: 10
+    steps:
+      - name: Close PRs with no recent activity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          STALE_AFTER: "1 year"
+        run: |
+          cutoff=$(date -u -d "$STALE_AFTER ago" +%Y-%m-%d)
+          gh pr list --state open --search "updated:<$cutoff" --limit 100 --json number --jq '.[].number' |
+            while read -r pr; do
+              gh pr close "$pr" --comment "Closing due to no activity in over $STALE_AFTER. Feel free to reopen if this is still relevant." ||
+                echo "::warning::Failed to close #$pr"
+            done
