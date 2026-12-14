@@ -44,7 +44,7 @@ jobs:
               pull_number: data.pr,
             })
             if (pr.head.sha !== run.head_sha) {
-              core.setFailed(`PR #${data.pr} head moved, skipping`)
+              core.notice(`PR #${data.pr} head moved, skipping`)
               return
             }
 
