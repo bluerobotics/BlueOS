@@ -5,7 +5,7 @@ import io
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, MutableMapping, Tuple, Type
+from typing import Any, Dict, Iterator, List, MutableMapping, Tuple
 from unittest import mock
 
 import pytest
@@ -24,25 +24,8 @@ from commonwealth.utils.apis import GenericErrorHandlingRoute  # noqa: E402
 from commonwealth.utils.logs import exception_to_text  # noqa: E402
 from fastapi import APIRouter, FastAPI  # noqa: E402
 from fastapi.dependencies import utils as fastapi_dependencies_utils  # noqa: E402
-from fastapi.routing import APIRoute  # noqa: E402
 from loguru import logger  # noqa: E402
 from starlette.datastructures import UploadFile  # noqa: E402
-
-# Without the real fastapi_versioning, test_router_keeps_its_api_version checks this local stub, so it catches only a
-# wrong major or minor in the router.
-try:
-    import fastapi_versioning  # noqa: F401  # pylint: disable=unused-import
-except ImportError:  # the root test environment does not carry the kraken service dependencies
-
-    def _versioned_api_route(major: int = 1, minor: int = 0, route_class: Type[APIRoute] = APIRoute) -> Type[APIRoute]:
-        class VersionedAPIRoute(route_class):  # type: ignore[valid-type, misc]
-            def __init__(self, *args: Any, **kwargs: Any) -> None:
-                super().__init__(*args, **kwargs)
-                self.endpoint._api_version = (major, minor)  # type: ignore[attr-defined]
-
-        return VersionedAPIRoute
-
-    sys.modules["fastapi_versioning"] = mock.Mock(versioned_api_route=_versioned_api_route)
 
 
 def _load_router(version: str, name: str) -> Any:
