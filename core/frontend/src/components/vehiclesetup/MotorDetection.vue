@@ -4,7 +4,6 @@
     v-model="dialog"
     max-width="1000px"
     :persistent="status == statuses.RUNNING"
-    @input="status = statuses.IDLE"
   >
     <template #activator="{ on, attrs }">
       <v-btn
@@ -193,6 +192,11 @@ export default Vue.extend({
     },
   },
   watch: {
+    dialog(open: boolean) {
+      if (open) {
+        this.status = status.IDLE
+      }
+    },
     running(new_state: boolean) {
       if (new_state) {
         this.status = status.RUNNING
