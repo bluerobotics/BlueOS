@@ -34,7 +34,6 @@
       mdi-lightning-bolt
     </v-icon>
     <v-menu
-      v-model="menu_open"
       :close-on-content-click="false"
       nudge-left="150"
       nudge-bottom="25"
@@ -139,7 +138,6 @@ export default Vue.extend({
   data() {
     return {
       time_limit_heartbeat: 3000,
-      menu_open: false,
       heartbeat_now: Date.now(),
       heartbeat_timer: undefined as ReturnType<typeof setInterval> | undefined,
       heartbeat_listener: undefined as Listener | undefined,
@@ -190,9 +188,8 @@ export default Vue.extend({
     all_sensors_calibrated(): boolean {
       return ardupilot_sensors.all_sensors_calibrated
     },
-    // Avoid evaluating the full sensors tree while the menu is closed.
     sensor_status(): Dictionary<boolean> {
-      return this.menu_open ? ardupilot_sensors.sensors : {}
+      return ardupilot_sensors.sensors
     },
     heartbeat_message(): string {
       if (this.all_sensors_calibrated) {
