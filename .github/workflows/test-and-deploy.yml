@@ -335,6 +335,8 @@ jobs:
 
       # We use our own pimod as upstream doesn't provide armv7 images
       - name: Pimod Build
+        env:
+          GITHUB_API_TOKEN: ${{ github.token }}
         run: |
           PIMOD_VERSION=v0.7.0
           BLUEOS_VERSION=$GITHUB_REF_NAME
@@ -360,6 +362,7 @@ jobs:
             -v $PWD:/files \
             -e PATH=/pimod:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
             -e GITHUB_REPOSITORY=$GITHUB_REPOSITORY \
+            -e GITHUB_API_TOKEN \
             -e VERSION=$BLUEOS_VERSION \
             -e REMOTE=$REMOTE \
             -e DOCKER_USER=$DOCKER_USER \
