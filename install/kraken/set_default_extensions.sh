@@ -2,18 +2,19 @@
 
 # Extensions data fetch, use for Extensions that are synced by some online source
 
-COCKPIT_RELEASE_URL="https://api.github.com/repos/bluerobotics/cockpit/releases/latest"
+COCKPIT_RELEASE_URL="https://github.com/bluerobotics/cockpit/releases/latest"
 MAJOR_TOM_RELEASE_URL="https://blueos.cloud/major_tom/install"
 
 curl() { command curl --retry 5 --retry-all-errors --retry-max-time 120 --connect-timeout 10 --max-time 60 "$@"; }
 
-response=$(curl -fsSL $COCKPIT_RELEASE_URL)
+# The release page redirects to the latest tag and, unlike the API, is not rate limited
+cockpit_release_url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' --retry 6 --retry-all-errors --retry-delay 20 $COCKPIT_RELEASE_URL)
+cockpit_tag_name=${cockpit_release_url##*/}
 
-if [[ $response =~ \"tag_name\":\ *\"([^\"]+)\" ]]; then
-  cockpit_tag_name="${BASH_REMATCH[1]}"
+if [[ $cockpit_tag_name == v* ]]; then
   echo "Using cockpit tag: $cockpit_tag_name"
 else
-  echo "Could not find the latest release tag of Cockpit."
+  echo "Could not find the latest release tag of Cockpit." >&2
   exit 1
 fi
 
