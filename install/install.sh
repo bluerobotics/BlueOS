@@ -2,6 +2,8 @@
 
 # Set desired version to be installed
 VERSION="${VERSION:-master}"
+# The checkout ref and the registry tag differ when the branch name is not a valid tag.
+IMAGE_VERSION="${IMAGE_VERSION:-$VERSION}"
 GITHUB_REPOSITORY=${GITHUB_REPOSITORY:-bluerobotics/BlueOS}
 DOCKER_USER=${DOCKER_USER:-$(echo $GITHUB_REPOSITORY | cut -d'/' -f1 | tr '[:upper:]' '[:lower:]')}
 REMOTE="${REMOTE:-https://raw.githubusercontent.com/${GITHUB_REPOSITORY}}"
@@ -252,8 +254,8 @@ else
 fi
 
 echo "Downloading bootstrap"
-BLUEOS_BOOTSTRAP="$DOCKER_USER/blueos-bootstrap:$VERSION" # Use current version
-BLUEOS_CORE="$DOCKER_USER/blueos-core:$VERSION" # We don't have a stable tag yet
+BLUEOS_BOOTSTRAP="$DOCKER_USER/blueos-bootstrap:$IMAGE_VERSION" # Use current version
+BLUEOS_CORE="$DOCKER_USER/blueos-core:$IMAGE_VERSION" # We don't have a stable tag yet
 BLUEOS_FACTORY="bluerobotics/blueos-core:factory" # used for "factory reset"
 
 if [ -n "$LOCAL_IMAGES_DIR" ]
@@ -280,8 +282,23 @@ then
         done
     done
 else
-    docker pull $BLUEOS_BOOTSTRAP
-    docker pull $BLUEOS_CORE
+    pull_args=()
+    if [ -n "${DOCKER_PLATFORM:-}" ]; then
+        pull_args=(--platform "$DOCKER_PLATFORM")
+    fi
+    # CI passes the digest of the platform image it pushed, because the tag can move to a newer build
+    for image in BOOTSTRAP CORE; do
+        digest_var="${image}_DIGEST"
+        target_var="BLUEOS_${image}"
+        pulled="${!target_var}"
+        if [ -n "${!digest_var:-}" ]; then
+            pulled="${pulled%:*}@sha256:${!digest_var}"
+        fi
+        docker pull "${pull_args[@]}" "$pulled"
+        if [ "$pulled" != "${!target_var}" ]; then
+            docker image tag "$pulled" "${!target_var}"
+        fi
+    done
 fi
 
 # Set up default extensions
