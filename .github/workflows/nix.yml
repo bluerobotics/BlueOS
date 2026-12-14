@@ -77,8 +77,8 @@ jobs:
         board:
           - pi4
           - pi5
-          - pi4-guest
-          - pi5-guest
+          - pi4-preview
+          - pi5-preview
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -219,7 +219,7 @@ jobs:
       - name: Build the system
         run: |
           nix build --no-link --print-out-paths \
-            ".#nixosConfigurations.blueos-${{ matrix.guest }}.config.system.build.toplevel" \
+            ".#nixosConfigurations.blueos-qemu-${{ matrix.guest }}.config.system.build.toplevel" \
             > "$RUNNER_TEMP/toplevel"
 
       - name: Push the system to the cache
@@ -235,11 +235,11 @@ jobs:
 
           niks3 push --auth-token-script "$AUTH_TOKEN_SCRIPT" "$(cat "$RUNNER_TEMP/toplevel")"
           niks3 pins create --auth-token-script "$AUTH_TOKEN_SCRIPT" \
-            "blueos-${{ matrix.guest }}-system" "$(cat "$RUNNER_TEMP/toplevel")"
+            "blueos-qemu-${{ matrix.guest }}-system" "$(cat "$RUNNER_TEMP/toplevel")"
 
       - name: Build the QEMU image
         run: |
-          nix build .#blueos-${{ matrix.guest }}-qemu --out-link result
+          nix build .#blueos-qemu-${{ matrix.guest }} --out-link result
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
