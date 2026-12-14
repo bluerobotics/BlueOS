@@ -12,6 +12,7 @@
       <v-card-text class="d-flex flex-column">
         <v-form
           ref="form"
+          :key="form_key"
           lazy-validation
         >
           <v-select
@@ -74,6 +75,14 @@ import {
   isIntegerString, isNotEmpty, isSocketPort,
 } from '@/utils/pattern_validators'
 
+function defaultSocket(): NMEASocket {
+  return {
+    kind: SocketKind.UDP,
+    port: 27000,
+    component_id: 220, // MAV_COMPONENT ID of 220 refers to MAV_COMP_ID_GPS #1, usually used for external GPSs
+  }
+}
+
 export default Vue.extend({
   name: 'NMEASocketCreationDialog',
   model: {
@@ -89,21 +98,24 @@ export default Vue.extend({
 
   data() {
     return {
-      nmea_socket: {
-        kind: SocketKind.UDP,
-        port: 27000,
-        component_id: 220, // MAV_COMPONENT ID of 220 refers to MAV_COMP_ID_GPS #1, usually used for external GPSs
-      } as NMEASocket,
+      nmea_socket: defaultSocket(),
+      form_key: 0,
     }
   },
   computed: {
-    form(): VForm {
-      return this.$refs.form as VForm
-    },
     available_socket_kinds(): {value: SocketKind, text: string}[] {
       return Object.entries(SocketKind).map(
         (kind) => ({ value: kind[1], text: kind[0] }),
       )
+    },
+  },
+  watch: {
+    show(shown: boolean) {
+      // Reset on open, not on close, so the content does not change while the dialog fades out
+      if (shown) {
+        this.nmea_socket = defaultSocket()
+        this.form_key += 1
+      }
     },
   },
   methods: {
@@ -131,15 +143,12 @@ export default Vue.extend({
     },
     async createNMEASocket(): Promise<boolean> {
       // Validate form before proceeding with API request
-      if (!this.form.validate()) {
+      if (!(this.$refs.form as VForm).validate()) {
         return false
       }
 
       this.showDialog(false)
       nmea_injector.createNMEASocket(this.nmea_socket)
-        .then(() => {
-          this.form.reset()
-        })
       return true
     },
     openMavlinkComponentIDInfo(): void {
