@@ -13,7 +13,7 @@ TOOLS=(
     wifi
 )
 
-parallel --halt now,fail=1 '/home/pi/tools/{}/bootstrap.sh' ::: "${TOOLS[@]}"
+parallel --halt now,fail=1 --retries 3 '/home/pi/tools/{}/bootstrap.sh' ::: "${TOOLS[@]}"
 
 # Tools that uses apt to do the installation
 # APT is terrible like pip and don't know how to handle parallel installation
