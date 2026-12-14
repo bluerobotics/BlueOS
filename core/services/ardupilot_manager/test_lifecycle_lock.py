@@ -1,13 +1,9 @@
 import asyncio
-import sys
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Iterator, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
-# commonwealth is not installed in the 1.4 test env, so it is loaded by path
-sys.path.append(str(Path(__file__).resolve().parents[2] / "libs" / "commonwealth"))
 
 from autopilot_manager import AutoPilotManager
 from mavlink_proxy.Manager import Manager
