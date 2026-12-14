@@ -127,7 +127,7 @@
       # published manifest. It has to move to a BlueRobotics-owned endpoint
       # before these images are distributed. Pass `null` to ship a device that
       # offers no remote releases.
-      mkImage =
+      mkNativeImage =
         {
           board,
           version ? null,
@@ -210,7 +210,7 @@
                 version = containerTag;
               };
 
-              image.baseName = "blueos-pi${board}-guest-${shortRev}";
+              image.baseName = "blueos-pi${board}-${shortRev}";
             }
           ]
           ++ lib.optional bakeImages {
@@ -238,10 +238,23 @@
             { image.baseName = lib.mkDefault "blueos-${name}-${shortRev}"; }
           ];
         };
+
+      mkPreviewImage =
+        { board }:
+        (mkNativeImage { inherit board; }).extendModules {
+          modules = [
+            (
+              { config, ... }:
+              {
+                image.baseName = "blueos-${config.services.blueos.board}-preview-${config.services.blueos.gitDescribe}";
+              }
+            )
+          ];
+        };
     in
     {
       lib = {
-        inherit mkImage mkGuestImage;
+        inherit mkGuestImage mkNativeImage;
       };
 
       packages = forAllSystems (
@@ -306,8 +319,8 @@
           uboot-rpi = pkgs.callPackage ./nix/packages/uboot-rpi { };
         }
         // lib.optionalAttrs (system == "x86_64-linux") {
-          blueos-guest-qemu = self.nixosConfigurations.blueos-guest.config.system.build.images.qemu;
-          blueos-native-qemu = self.nixosConfigurations.blueos-native.config.system.build.images.qemu;
+          blueos-qemu-guest = self.nixosConfigurations.blueos-qemu-guest.config.system.build.images.qemu;
+          blueos-qemu-native = self.nixosConfigurations.blueos-qemu-native.config.system.build.images.qemu;
         }
       );
 
@@ -334,18 +347,18 @@
       };
 
       nixosConfigurations = {
-        blueos-pi4 = mkImage { board = "4"; };
-        blueos-pi5 = mkImage { board = "5"; };
+        blueos-pi4 = mkGuestImage { board = "4"; };
+        blueos-pi5 = mkGuestImage { board = "5"; };
 
-        blueos-pi4-guest = mkGuestImage { board = "4"; };
-        blueos-pi5-guest = mkGuestImage { board = "5"; };
+        blueos-pi4-preview = mkPreviewImage { board = "4"; };
+        blueos-pi5-preview = mkPreviewImage { board = "5"; };
 
-        blueos-guest = mkQemuGuest {
-          name = "guest";
+        blueos-qemu-guest = mkQemuGuest {
+          name = "qemu-guest";
           module = ./nix/nixos/qemu/sil.nix;
         };
-        blueos-native = mkQemuGuest {
-          name = "native";
+        blueos-qemu-native = mkQemuGuest {
+          name = "qemu-native";
           module = ./nix/nixos/qemu/native.nix;
         };
       };
@@ -359,16 +372,12 @@
           default = pkgs.mkShell {
             packages = [
               pkgs.bun
-              pkgs.cargo
-              pkgs.clippy
               pkgs.lsof
               pkgs.nixfmt
               pkgs.nodejs_24
               pkgs.parallel
               pkgs.python311
               pkgs.pkg-config
-              pkgs.rustc
-              pkgs.rustfmt
               pkgs.shellcheck
               pkgs.uv
             ];
