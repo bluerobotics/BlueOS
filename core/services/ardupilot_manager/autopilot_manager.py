@@ -48,7 +48,6 @@ class AutoPilotManager(metaclass=Singleton):
         self._current_board: Optional[FlightController] = None
         self.should_be_running = False
         self._lifecycle_lock = asyncio.Lock()
-        self.mavlink_manager = MavlinkManager()
 
         # Kept out of setup() because that runs on every start attempt, which would reset the counter
         self._start_fail_count = 0
@@ -65,6 +64,21 @@ class AutoPilotManager(metaclass=Singleton):
             logger.debug(self.settings.content)
         else:
             self.settings.create_settings_file()
+
+        # Routes and the shutdown can run before the first start, so these cannot wait for setup()
+        self.configuration = deepcopy(self.settings.content)
+        self.current_sitl_frame = self.load_sitl_frame()
+        try:
+            # The saved endpoints must go to the router that saved them, or a save before the first start drops them
+            self.mavlink_manager = MavlinkManager(self.load_preferred_router())
+        except ValueError as error:
+            logger.warning(f"Failed to load the preferred router, using the default one. Error details: {error}")
+            self.mavlink_manager = MavlinkManager()
+        self._load_endpoints()
+        self.ardupilot_subprocess: Optional[Any] = None
+        self.vehicle_manager = VehicleManager()
+        self._heartbeat_fail_count = 0
+        self._max_heartbeat_failures = 10  # Threshold for restarting Ardupilot after consecutive heartbeat failures
 
         self.autopilot_default_endpoints = [
             Endpoint(
@@ -159,10 +173,9 @@ class AutoPilotManager(metaclass=Singleton):
         self.mavlink_manager.set_tlog_mode(self.load_tlog_mode())
 
         self._load_endpoints()
-        self.ardupilot_subprocess: Optional[Any] = None
+        self.ardupilot_subprocess = None
         self.vehicle_manager = VehicleManager()
         self._heartbeat_fail_count = 0  # Consecutive heartbeat failures
-        self._max_heartbeat_failures = 10  # Threshold for restarting Ardupilot after consecutive heartbeat failures
 
         self.should_be_running = False
         self.remove_old_logs()
@@ -471,14 +484,6 @@ class AutoPilotManager(metaclass=Singleton):
             return TLogMode.disabled
 
     def set_start_on_boot(self, enabled: bool) -> None:
-        # self.configuration is only created in setup(), fall back to building
-        # off self.settings.content when called pre-setup.
-        # e.g. /start right after a boot where auto-start was disabled
-        if not hasattr(self, "configuration"):
-            content = dict(self.settings.content)
-            content["start_on_boot"] = enabled
-            self.settings.save(content)
-            return
         self.configuration["start_on_boot"] = enabled
         self.settings.save(self.configuration)
 
