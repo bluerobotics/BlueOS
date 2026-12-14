@@ -54,29 +54,29 @@ jobs:
       matrix:
         include:
           - id: pi4
-            name: the RPi 4 native system closure
+            name: the RPi 4 Docker guest closure
             runner: ubuntu-24.04-arm
             installable: nixosConfigurations.blueos-pi4
           - id: pi5
-            name: the RPi 5 native system closure
-            runner: ubuntu-24.04-arm
-            installable: nixosConfigurations.blueos-pi5
-          - id: pi4-guest
-            name: the RPi 4 Docker guest closure
-            runner: ubuntu-24.04-arm
-            installable: nixosConfigurations.blueos-pi4-guest
-          - id: pi5-guest
             name: the RPi 5 Docker guest closure
             runner: ubuntu-24.04-arm
-            installable: nixosConfigurations.blueos-pi5-guest
-          - id: guest
+            installable: nixosConfigurations.blueos-pi5
+          - id: pi4-preview
+            name: the RPi 4 native system closure
+            runner: ubuntu-24.04-arm
+            installable: nixosConfigurations.blueos-pi4-preview
+          - id: pi5-preview
+            name: the RPi 5 native system closure
+            runner: ubuntu-24.04-arm
+            installable: nixosConfigurations.blueos-pi5-preview
+          - id: qemu-guest
             name: the guest QEMU system closure
             runner: ubuntu-24.04
-            installable: nixosConfigurations.blueos-guest
-          - id: native
+            installable: nixosConfigurations.blueos-qemu-guest
+          - id: qemu-native
             name: the native QEMU system closure
             runner: ubuntu-24.04
-            installable: nixosConfigurations.blueos-native
+            installable: nixosConfigurations.blueos-qemu-native
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
