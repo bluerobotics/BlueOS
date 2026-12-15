@@ -12,7 +12,7 @@ from commonwealth.utils.general import HostOs, get_host_os
 from fastapi import status
 from loguru import logger
 
-from exceptions import FetchError, ParseError
+from exceptions import BusyError, FetchError, ParseError
 from typedefs import (
     ConnectionStatus,
     SavedWifiNetwork,
@@ -214,6 +214,8 @@ class WifiManager(AbstractWifiManager):
                 if self._scan_task is not None:
                     self._scan_task.cancel()
                 self._updated_scan_results = None
+                if isinstance(error, BusyError):
+                    raise
                 raise FetchError("Failed to fetch wifi list.") from error
 
         # Performs a new scan only if more than 30 seconds passed since last scan
@@ -224,10 +226,13 @@ class WifiManager(AbstractWifiManager):
         if self._scan_task is None or self._scan_task.done():
             await perform_new_scan()
         else:
-            awaited_scan_task_name = self._scan_task.get_name()
+            awaited_scan_task = self._scan_task
+            awaited_scan_task_name = awaited_scan_task.get_name()
             while self._scan_task.get_name() == awaited_scan_task_name and not self._scan_task.done():
                 logger.info(f"Waiting for {awaited_scan_task_name} results.")
                 await asyncio.sleep(0.5)
+            if not awaited_scan_task.cancelled() and isinstance(awaited_scan_task.exception(), BusyError):
+                raise BusyError("Scan is busy.") from awaited_scan_task.exception()
 
         if self._updated_scan_results is None:
             raise FetchError("Failed to fetch wifi list.")
