@@ -32,6 +32,21 @@ class SilClientPcDriver(ClientPc):
             self._run("nmcli connection delete cable || true")
 
     @contextmanager
+    def connected_over_usb(self) -> Iterator[Lease]:
+        logger.info("plugging the client PC into the vehicle usb")
+        try:
+            # Bringing up the client PC's end of the cable from targets/sil/image/network/usb.nix plugs it
+            self._run("nmcli connection add type ethernet ifname client-usb con-name usb ipv6.method disabled")
+            # Returns once BlueOS' dhcp server on usb0 gave the client PC an address
+            self._run("nmcli --wait 120 connection up usb")
+            yield self._lease("client-usb")
+        finally:
+            logger.info("unplugging the client PC from the vehicle usb")
+            # Ignores errors because the connection is missing if "connection add" failed above
+            self._run("nmcli connection delete usb || true")
+            self._run("ip link set client-usb down")
+
+    @contextmanager
     def connected_to_wifi(self, ssid: str, passphrase: str) -> Iterator[Lease]:
         logger.info("connecting the client PC to %s", ssid)
         password = f"password {shlex.quote(passphrase)}" if passphrase else ""
