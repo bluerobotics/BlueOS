@@ -1149,6 +1149,7 @@ PATCHES_FOR_EVERY_HOST = [
     "dns",
     "ssh",
     "noIPV6",
+    "ignoreLinkdownRoutes",
     "swap",
     "cgroups",
     "dhcpcd_wait",
@@ -1171,3 +1172,49 @@ PATCHES_FOR_OS = {
 def test_select_patches_by_host(host_cpu: CpuType, host_os: HostOs) -> None:
     selected = [name for name, _ in blueos_startup_update.select_patches(host_cpu, host_os)]
     assert selected == PATCHES_FOR_EVERY_HOST + PATCHES_FOR_CPU[host_cpu] + PATCHES_FOR_OS[host_os]
+
+
+@pytest.mark.parametrize(
+    "sysctl_conf", ["", "#net.ipv4.conf.all.ignore_routes_with_linkdown=1\n", "kernel.sysrq=438\n"], ids=repr
+)
+def test_routes_with_linkdown_are_ignored_without_restart(sysctl_conf: str) -> None:
+    files = {"/etc/sysctl.conf": sysctl_conf}
+    backup_identifiers: List[str] = []
+    commands: List[str] = []
+
+    def fake_save_file(file_name: str, file_content: str, backup_identifier: str) -> None:
+        files[file_name] = file_content
+        backup_identifiers.append(backup_identifier)
+
+    def run_command(command: str, _check: bool = True) -> "subprocess.CompletedProcess[str]":
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    with patch.object(blueos_startup_update, "load_file", files.__getitem__), patch.object(
+        blueos_startup_update, "save_file", fake_save_file
+    ), patch.object(blueos_startup_update, "run_command", run_command):
+        assert not blueos_startup_update.ensure_routes_with_linkdown_ignored()
+        assert not blueos_startup_update.ensure_routes_with_linkdown_ignored()
+    lines = files["/etc/sysctl.conf"].splitlines()
+    assert lines.count("net.ipv4.conf.all.ignore_routes_with_linkdown=1") == 1, lines
+    assert backup_identifiers == ["before_ignore_routes_with_linkdown"]
+    assert commands == ["sudo sysctl -w net.ipv4.conf.all.ignore_routes_with_linkdown=1"]
+
+
+def test_ipv6_is_disabled_after_one_restart() -> None:
+    files = {"/etc/sysctl.conf": ""}
+    backup_identifiers: List[str] = []
+
+    def fake_save_file(file_name: str, file_content: str, backup_identifier: str) -> None:
+        files[file_name] = file_content
+        backup_identifiers.append(backup_identifier)
+
+    with patch.object(blueos_startup_update, "load_file", files.__getitem__), patch.object(
+        blueos_startup_update, "save_file", fake_save_file
+    ):
+        assert blueos_startup_update.ensure_ipv6_disabled()
+        assert not blueos_startup_update.ensure_ipv6_disabled()
+    lines = files["/etc/sysctl.conf"].splitlines()
+    for interface in ["all", "default", "lo"]:
+        assert lines.count(f"net.ipv6.conf.{interface}.disable_ipv6=1") == 1, lines
+    assert backup_identifiers == ["before_no_ipv6"]

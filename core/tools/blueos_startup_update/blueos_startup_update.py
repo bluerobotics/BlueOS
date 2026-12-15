@@ -670,22 +670,7 @@ def ensure_user_data_structure_is_in_place() -> bool:
     return False
 
 
-def ensure_ipv6_disabled() -> bool:
-    required_entries = [
-        (
-            "net.ipv6.conf.all.disable_ipv6=1",
-            re.compile(r"^\s*#?\s*net\.ipv6\.conf\.all\.disable_ipv6\s*=\s*1", re.MULTILINE),
-        ),
-        (
-            "net.ipv6.conf.default.disable_ipv6=1",
-            re.compile(r"^\s*#?\s*net\.ipv6\.conf\.default\.disable_ipv6\s*=\s*1", re.MULTILINE),
-        ),
-        (
-            "net.ipv6.conf.lo.disable_ipv6=1",
-            re.compile(r"^\s*#?\s*net\.ipv6\.conf\.lo\.disable_ipv6\s*=\s*1", re.MULTILINE),
-        ),
-    ]
-
+def ensure_sysctl_entries(required_entries: List[Tuple[str, re.Pattern[str]]], backup_identifier: str) -> bool:
     sysctl_config_path = "/etc/sysctl.conf"
     sysctl_config_file = load_file(sysctl_config_path)
 
@@ -703,10 +688,42 @@ def ensure_ipv6_disabled() -> bool:
             needs_update = True
 
     if needs_update:
-        backup_identifier = "before_no_ipv6"
         save_file(sysctl_config_path, sysctl_config_file, backup_identifier)
 
     return needs_update
+
+
+def ensure_ipv6_disabled() -> bool:
+    required_entries = [
+        (
+            "net.ipv6.conf.all.disable_ipv6=1",
+            re.compile(r"^\s*#?\s*net\.ipv6\.conf\.all\.disable_ipv6\s*=\s*1", re.MULTILINE),
+        ),
+        (
+            "net.ipv6.conf.default.disable_ipv6=1",
+            re.compile(r"^\s*#?\s*net\.ipv6\.conf\.default\.disable_ipv6\s*=\s*1", re.MULTILINE),
+        ),
+        (
+            "net.ipv6.conf.lo.disable_ipv6=1",
+            re.compile(r"^\s*#?\s*net\.ipv6\.conf\.lo\.disable_ipv6\s*=\s*1", re.MULTILINE),
+        ),
+    ]
+    return ensure_sysctl_entries(required_entries, "before_no_ipv6")
+
+
+def ensure_routes_with_linkdown_ignored() -> bool:
+    # Let the kernel ignore routes with link down
+    required_entries = [
+        (
+            "net.ipv4.conf.all.ignore_routes_with_linkdown=1",
+            re.compile(r"^\s*#?\s*net\.ipv4\.conf\.all\.ignore_routes_with_linkdown\s*=\s*1", re.MULTILINE),
+        ),
+    ]
+    if ensure_sysctl_entries(required_entries, "before_ignore_routes_with_linkdown"):
+        run_command("sudo sysctl -w net.ipv4.conf.all.ignore_routes_with_linkdown=1", False)
+
+    # This patch doesn't require restart to take effect
+    return False
 
 
 def run_command_is_working():
@@ -964,6 +981,7 @@ def select_patches(host_cpu: CpuType, host_os: HostOs) -> List[Tuple[str, Callab
         ("dns", create_dns_conf_host_link),
         ("ssh", fix_ssh_ownership),
         ("noIPV6", ensure_ipv6_disabled),
+        ("ignoreLinkdownRoutes", ensure_routes_with_linkdown_ignored),
         ("swap", update_swap_size),
         ("cgroups", update_cgroups),
         ("dhcpcd_wait", remove_dhcpcd_wait),
