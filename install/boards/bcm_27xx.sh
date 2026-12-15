@@ -21,7 +21,7 @@ else
 fi
 CMDLINE_FILE="$BOOT_PATH/cmdline.txt"
 CONFIG_FILE="$BOOT_PATH/config.txt"
-alias curl="curl --retry 6 --max-time 15 --retry-all-errors --retry-delay 20 --connect-timeout 60"
+curl() { command curl --retry 5 --retry-all-errors --retry-max-time 120 --connect-timeout 10 --max-time 60 "$@"; }
 
 # Download, compile, and install spi0 mosi-only device tree overlay for
 # neopixel LED on navigator board
