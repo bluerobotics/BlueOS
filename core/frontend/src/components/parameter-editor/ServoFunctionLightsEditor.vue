@@ -12,6 +12,7 @@
       </v-col>
       <servo-function-range-editor
         :param="param"
+        :show-trim="false"
       />
     </v-row>
   </div>
