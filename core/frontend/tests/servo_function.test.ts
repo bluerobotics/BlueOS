@@ -79,6 +79,8 @@ const CASES: TrimCase[] = [
   { functionName: 'Gripper', expected: false },
   { functionName: 'RCIN1', expected: false },
   { functionName: 'RCIN16', expected: false },
+  { functionName: 'RCIN1/Pitch', expected: false },
+  { functionName: 'RCIN7/CameraPan', expected: false },
   { functionName: 'SERVOn_MIN', expected: false },
   { functionName: 'SERVOn_MAX', expected: false },
 
