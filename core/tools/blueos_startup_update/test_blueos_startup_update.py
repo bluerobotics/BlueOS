@@ -895,3 +895,49 @@ def test_startup_patcher_resolves_both_boot_files_through_the_stub_guard() -> No
                 f"main() resolved {name} to {resolved!r} on a host whose boot partition is not mounted, so the "
                 "board section goes into a file the firmware never reads and the Navigator never appears"
             )
+
+
+@pytest.mark.parametrize(
+    "sysctl_conf", ["", "#net.ipv4.conf.all.ignore_routes_with_linkdown=1\n", "kernel.sysrq=438\n"], ids=repr
+)
+def test_routes_with_linkdown_are_ignored_without_restart(sysctl_conf: str) -> None:
+    files = {"/etc/sysctl.conf": sysctl_conf}
+    backup_identifiers: List[str] = []
+    commands: List[str] = []
+
+    def fake_save_file(file_name: str, file_content: str, backup_identifier: str) -> None:
+        files[file_name] = file_content
+        backup_identifiers.append(backup_identifier)
+
+    def run_command(command: str, _check: bool = True) -> "subprocess.CompletedProcess[str]":
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    with patch.object(blueos_startup_update, "load_file", files.__getitem__), patch.object(
+        blueos_startup_update, "save_file", fake_save_file
+    ), patch.object(blueos_startup_update, "run_command", run_command):
+        assert not blueos_startup_update.ensure_routes_with_linkdown_ignored()
+        assert not blueos_startup_update.ensure_routes_with_linkdown_ignored()
+    lines = files["/etc/sysctl.conf"].splitlines()
+    assert lines.count("net.ipv4.conf.all.ignore_routes_with_linkdown=1") == 1, lines
+    assert backup_identifiers == ["before_ignore_routes_with_linkdown"]
+    assert commands == ["sudo sysctl -w net.ipv4.conf.all.ignore_routes_with_linkdown=1"]
+
+
+def test_ipv6_is_disabled_after_one_restart() -> None:
+    files = {"/etc/sysctl.conf": ""}
+    backup_identifiers: List[str] = []
+
+    def fake_save_file(file_name: str, file_content: str, backup_identifier: str) -> None:
+        files[file_name] = file_content
+        backup_identifiers.append(backup_identifier)
+
+    with patch.object(blueos_startup_update, "load_file", files.__getitem__), patch.object(
+        blueos_startup_update, "save_file", fake_save_file
+    ):
+        assert blueos_startup_update.ensure_ipv6_disabled()
+        assert not blueos_startup_update.ensure_ipv6_disabled()
+    lines = files["/etc/sysctl.conf"].splitlines()
+    for interface in ["all", "default", "lo"]:
+        assert lines.count(f"net.ipv6.conf.{interface}.disable_ipv6=1") == 1, lines
+    assert backup_identifiers == ["before_no_ipv6"]
