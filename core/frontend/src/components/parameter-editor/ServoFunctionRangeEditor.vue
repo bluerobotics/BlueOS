@@ -15,7 +15,7 @@
                 mdi-information
               </v-icon>
             </template>
-            <span>{{ tooltip }}</span>
+            <span>{{ resolvedTooltip }}</span>
           </v-tooltip>
         </div>
         <div
@@ -52,7 +52,7 @@
     <v-row>
       <v-col
         cols="12"
-        sm="4"
+        :sm="showTrim ? 4 : 6"
       >
         <v-card
           outlined
@@ -68,6 +68,7 @@
         </v-card>
       </v-col>
       <v-col
+        v-if="showTrim"
         cols="12"
         sm="4"
       >
@@ -88,7 +89,7 @@
       </v-col>
       <v-col
         cols="12"
-        sm="4"
+        :sm="showTrim ? 4 : 6"
       >
         <v-card
           outlined
@@ -151,13 +152,17 @@ export default Vue.extend({
       type: Object as () => Parameter | undefined,
       default: undefined,
     },
+    showTrim: {
+      type: Boolean,
+      default: true,
+    },
     title: {
       type: String,
       default: t`Servo Range Configuration`,
     },
     tooltip: {
       type: String,
-      default: t`Adjust the minimum, trim, and maximum PWM values for this servo`,
+      default: undefined,
     },
   },
   data() {
@@ -170,7 +175,18 @@ export default Vue.extend({
     }
   },
   computed: {
+    resolvedTooltip(): string {
+      if (this.tooltip) {
+        return this.tooltip
+      }
+      return this.showTrim
+        ? t`Adjust the minimum, trim, and maximum PWM values for this servo`
+        : t`Adjust the minimum and maximum PWM values for this servo`
+    },
     resolvedTrimParam(): Parameter | undefined {
+      if (!this.showTrim) {
+        return undefined
+      }
       return this.trimParam ?? this.getParamByType('_TRIM')
     },
     resolvedMaxParam(): Parameter | undefined {
@@ -207,18 +223,23 @@ export default Vue.extend({
         this.initializeSliderValues()
       },
     },
+    showTrim: {
+      handler() {
+        this.initializeSliderValues()
+      },
+    },
     maxParam: {
       handler() {
         this.initializeSliderValues()
       },
     },
-    'resolvedMinParam.value': function onMinParamChange(newValue: number) {
+    'resolvedMinParam.value': function onMinParamChange(newValue: number | undefined) {
       this.updateParamValue('min', newValue)
     },
-    'resolvedTrimParam.value': function onTrimParamChange(newValue: number) {
+    'resolvedTrimParam.value': function onTrimParamChange(newValue: number | undefined) {
       this.updateParamValue('trim', newValue)
     },
-    'resolvedMaxParam.value': function onMaxParamChange(newValue: number) {
+    'resolvedMaxParam.value': function onMaxParamChange(newValue: number | undefined) {
       this.updateParamValue('max', newValue)
     },
   },
@@ -235,7 +256,10 @@ export default Vue.extend({
     calculatePercentage(value: number): number {
       return (value - MIN_PWM) / (MAX_PWM - MIN_PWM) * 100
     },
-    updateParamValue(type: ParamType, newValue: number): void {
+    updateParamValue(type: ParamType, newValue: number | undefined): void {
+      if (Number.isNaN(Number(newValue))) {
+        return
+      }
       const valueMap: ValueMap = {
         min: 'minValue',
         trim: 'trimValue',
