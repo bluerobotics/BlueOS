@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from brping import PING1D_DISTANCE_SIMPLE
+
 from ping1d_mavlink import Ping1DMavlinkDriver
 
 
