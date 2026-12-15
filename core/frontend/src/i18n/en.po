@@ -175,7 +175,7 @@ msgstr ""
 
 #: src/components/vehiclesetup/configuration/compass/FullCompassCalibrator.vue
 msgid ""
-"A valid global region/position is <strong>recomended</strong> for Onboard "
+"A valid global region/position is <strong>recommended</strong> for Onboard "
 "Calibration to estimate the local world magnetic field."
 msgstr ""
 
@@ -650,6 +650,10 @@ msgstr ""
 
 #: src/components/vehiclesetup/overview/GyroCalib.vue
 msgid "Calibration temperature (°C)"
+msgstr ""
+
+#: src/components/vehiclesetup/configuration/compass/FullCompassCalibrator.vue
+msgid "Calibration without a valid global region/position is not recommended."
 msgstr ""
 
 #: src/components/vehiclesetup/Configure.vue
