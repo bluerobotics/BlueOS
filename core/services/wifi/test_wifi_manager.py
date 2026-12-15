@@ -1,3 +1,4 @@
+import asyncio
 import sys
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,10 @@ for name, module in _saved.items():
         sys.modules.pop(name, None)
 
 pytestmark = pytest.mark.asyncio
+
+# Read from the handler: test files that load it first bind it to another copy of the exceptions module
+_exceptions = sys.modules[WifiManager.__module__]
+BusyError, FetchError, ParseError = _exceptions.BusyError, _exceptions.FetchError, _exceptions.ParseError
 
 
 async def test_reports_unavailable_without_a_socket() -> None:
@@ -44,3 +49,40 @@ async def test_reports_available_after_connecting(monkeypatch: pytest.MonkeyPatc
 
 async def _no_networks(_self: Any) -> list[Any]:
     return []
+
+
+async def _scan_all(monkeypatch: pytest.MonkeyPatch, error: Exception, callers: int) -> list[Any]:
+    manager = WifiManager.__new__(WifiManager)
+    manager.wpa_path = "wpa"
+    manager._scan_task = None
+    manager._time_last_scan = float("-inf")
+    monkeypatch.setattr(manager, "wpa", _FailingWpa(error))
+
+    return await asyncio.gather(*(manager.get_wifi_available() for _ in range(callers)), return_exceptions=True)
+
+
+@pytest.mark.parametrize("callers", [1, 2])
+async def test_scan_reports_a_busy_radio_as_busy(monkeypatch: pytest.MonkeyPatch, callers: int) -> None:
+    busy = BusyError("SCAN operation took more than specified timeout. Cancelling.")
+
+    results = await _scan_all(monkeypatch, busy, callers)
+
+    assert [type(result) for result in results] == [BusyError] * callers
+    # The waiting caller keeps the cause of the scan that it waited for
+    assert all(result is busy or result.__cause__ is busy for result in results)
+
+
+@pytest.mark.parametrize("callers", [1, 2])
+async def test_scan_still_wraps_other_errors(monkeypatch: pytest.MonkeyPatch, callers: int) -> None:
+    results = await _scan_all(monkeypatch, ParseError("bad table"), callers)
+
+    assert [type(result) for result in results] == [FetchError] * callers
+
+
+class _FailingWpa:
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    async def send_command_scan(self, **_kwargs: Any) -> None:
+        await asyncio.sleep(0.1)
+        raise self.error
