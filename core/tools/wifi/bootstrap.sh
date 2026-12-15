@@ -7,7 +7,7 @@ set -e
 mkdir -p /var/run/wpa_supplicant/
 
 # Install create_ap script
-alias curl="curl --retry 6 --max-time 15 --retry-all-errors --retry-delay 20 --connect-timeout 60"
+curl() { command curl --retry 5 --retry-all-errors --retry-max-time 120 --connect-timeout 10 --max-time 60 "$@"; }
 
 CREATE_AP_COMMIT="4627e3c0ec0a7c86ba08089a8a00d32a61a05f1e"
 CREATE_AP_URL="https://raw.githubusercontent.com/lakinduakash/linux-wifi-hotspot/${CREATE_AP_COMMIT}/src/scripts/create_ap"
