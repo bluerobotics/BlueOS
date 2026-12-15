@@ -32,6 +32,10 @@ test('warns for an EKF status report at the age limit', () => {
   expect(ekf_position_missing(position_with_origin, report)).toBe(true)
 })
 
+test('does not use an EKF status report without a date', () => {
+  expect(fresh_ekf_status(ekf_status(0), undefined, new Date(0), time_limit_message)).toBeUndefined()
+})
+
 test('keeps warning when the zeroed position shows the origin is not set', () => {
   expect(ekf_position_missing({ lat: 0, lon: 0 }, undefined)).toBe(true)
 })
