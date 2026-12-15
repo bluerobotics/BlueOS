@@ -116,6 +116,7 @@ export default Vue.extend({
         })
     },
     async fetchAvailableNetworks(): Promise<void> {
+      this.fetch_available_networks_task.setDelay(20000)
       await back_axios({
         method: 'get',
         url: `${wifi.API_URL}/scan`,
@@ -132,7 +133,6 @@ export default Vue.extend({
             frequency: network.frequency,
           }))
           wifi.setAvailableNetworks(available_networks)
-          this.fetch_available_networks_task.setDelay(20000)
         })
         .catch((error) => {
           if (error?.response?.status === 425) {
