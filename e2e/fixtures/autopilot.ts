@@ -186,8 +186,10 @@ export async function restoreBoard(page: Page, original: OriginalBoard): Promise
   await option.click()
   await installFirmware(page)
   await expectVehicle(page, vehicle)
-  await expect(page.getByTestId('autopilot-firmware-version'), `the firmware should be back to ${version}`)
-    .toContainText(version, { timeout: BACKEND_TIMEOUT })
+  await expect.poll(() => currentVersion(page), {
+    message: `the firmware should be back to ${version}`,
+    timeout: BACKEND_TIMEOUT,
+  }).toBe(version)
 }
 
 // Reads the vehicle state like a ground station, without the frontend
