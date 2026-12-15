@@ -48,6 +48,14 @@ class CableGuy:
         interfaces: list[NetworkInterface] = request("GET", f"{self.url}/ethernet")
         return next(item for item in interfaces if item["name"] == interface)
 
+    def set_interfaces_priority(self, names: list[str]) -> None:
+        """Highest priority first, spread like the frontend's priority menu does"""
+        request(
+            "POST",
+            f"{self.url}/set_interfaces_priority",
+            [{"name": name, "priority": index * 1000} for index, name in enumerate(names)],
+        )
+
     def dhcp_leases(self, interface: str) -> list[DhcpLease]:
         leases: dict[str, list[DhcpLease]] = request("GET", f"{self.url}/dhcp/leases/{interface}")
         return leases.get(interface, [])

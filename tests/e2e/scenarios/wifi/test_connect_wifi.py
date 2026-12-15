@@ -1,13 +1,10 @@
 import re
-from ipaddress import IPv4Address, IPv4Network
+from ipaddress import IPv4Address
 
 import pytest
 from blueos.core import BlueOS
-from features.network import ClientPc, Router, WifiNetwork
+from features.network import ROUTER_NETWORK, ClientPc, Router, WifiNetwork
 from utils.retry import wait_until
-
-# The router's network, its access points are bridged to it
-ROUTER_NETWORK = IPv4Network("192.168.1.0/24")
 
 
 def test_connect_wifi(access_point: WifiNetwork, blueos: BlueOS) -> None:
