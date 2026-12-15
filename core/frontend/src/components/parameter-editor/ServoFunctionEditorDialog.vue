@@ -27,6 +27,7 @@
           :is="function_type"
           v-if="function_type"
           :param="param"
+          v-bind="editor_props"
         />
       </v-card-text>
 
@@ -47,6 +48,7 @@
 import Vue, { VueConstructor } from 'vue'
 
 import Parameter from '@/types/autopilot/parameter'
+import { servoFunctionUsesTrim } from '@/types/autopilot/servo-function'
 
 import InlineParameterEditor from './InlineParameterEditor.vue'
 import ServoFunctionActuatorEditor from './ServoFunctionActuatorEditor.vue'
@@ -80,8 +82,11 @@ export default Vue.extend({
     },
   },
   computed: {
+    function_name(): string | undefined {
+      return this.param.options?.[this.param.value]
+    },
     function_type(): VueConstructor<Vue> | undefined {
-      const name = this.param.options?.[this.param.value]
+      const name = this.function_name
       if (name?.toLowerCase().includes('motor')) {
         return ServoFunctionMotorEditor
       }
@@ -98,6 +103,12 @@ export default Vue.extend({
         return undefined
       }
       return ServoFunctionRangeEditor
+    },
+    editor_props(): Record<string, unknown> {
+      if (this.function_type === ServoFunctionRangeEditor) {
+        return { showTrim: servoFunctionUsesTrim(this.function_name) }
+      }
+      return {}
     },
   },
 })
