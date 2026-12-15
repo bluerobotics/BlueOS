@@ -60,6 +60,9 @@ class EthernetManager:
     # Network handler for dhcpd and network manager
     network_handler: AbstractNetworkHandler
     config_mutex: asyncio.Lock = asyncio.Lock()
+    # Without a DHCP server on the network a lease never arrives, so the watchdog asks for one at this pace
+    # instead of on every cycle. 60 s is also how long dhclient itself waits for a server by default.
+    DHCP_CLIENT_RETRY_INTERVAL_S = 60
 
     result: List[NetworkInterface] = []
 
@@ -71,6 +74,7 @@ class EthernetManager:
 
     def __init__(self) -> None:
         self._dhcp_servers: List[DHCPServerManager] = []
+        self._dhcp_client_retry_at: Dict[str, float] = {}
         # Make sure that default behavior changes will be persisted initially on the disk
         self._manager.save()
 
@@ -990,8 +994,14 @@ class EthernetManager:
 
             for saved_address in saved_interface.addresses:
                 if saved_address.mode == AddressMode.Client:
-                    if not any(addr.mode == AddressMode.Client for addr in current_interface.addresses):
+                    if any(addr.mode == AddressMode.Client for addr in current_interface.addresses):
+                        # A lease that is lost later is asked for at once
+                        self._dhcp_client_retry_at.pop(current_interface.name, None)
+                    elif time.monotonic() >= self._dhcp_client_retry_at.get(current_interface.name, 0):
                         logger.info(f"Mismatch detected for {current_interface.name}: missing dhcp client address")
+                        self._dhcp_client_retry_at[current_interface.name] = (
+                            time.monotonic() + self.DHCP_CLIENT_RETRY_INTERVAL_S
+                        )
                         mismatches.add(saved_interface)
                 # Handle Server/BackupServer and Unmanaged modes
                 elif saved_address.mode in [AddressMode.Server, AddressMode.BackupServer, AddressMode.Unmanaged]:
