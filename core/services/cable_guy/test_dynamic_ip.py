@@ -2,7 +2,7 @@ import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Iterator
+from typing import Any
 from unittest.mock import MagicMock
 
 import appdirs
@@ -15,27 +15,44 @@ _CABLE_GUY_DIR = str(Path(__file__).resolve().parent)
 _MODULES = ("api", "api.dns", "api.manager", "api.settings", "config", "main", "networksetup", "typedefs")
 
 
-@pytest.fixture(name="cable_guy")
-def fixture_cable_guy(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Any]:
+def import_cable_guy(monkeypatch: pytest.MonkeyPatch, config_dir: Path) -> Any:
     # The manager opens netlink sockets and the system D-Bus on import, which only exists on a vehicle.
-    previous = {name: sys.modules.pop(name, None) for name in _MODULES}
+    # Each setitem records the original entry, so monkeypatch restores it even when the import below raises.
+    for name in _MODULES:
+        monkeypatch.setitem(sys.modules, name, None)
+        monkeypatch.delitem(sys.modules, name)
     monkeypatch.syspath_prepend(_CABLE_GUY_DIR)
-    monkeypatch.setattr(appdirs, "user_config_dir", lambda *args, **kwargs: str(tmp_path))
+    monkeypatch.setattr(appdirs, "user_config_dir", lambda *args, **kwargs: str(config_dir))
     for name in ("IW", "IPRoute", "NDB"):
         monkeypatch.setattr(pyroute2, name, MagicMock())
-    sys.modules["networksetup"] = SimpleNamespace(AbstractNetworkHandler=object, NetworkHandlerDetector=object)  # type: ignore[assignment]
+    monkeypatch.setitem(
+        sys.modules, "networksetup", SimpleNamespace(AbstractNetworkHandler=object, NetworkHandlerDetector=object)
+    )
     monkeypatch.setattr(psutil, "net_if_addrs", lambda: {"enx0a1b2c": []})
 
     import main  # pylint: disable=import-outside-toplevel
 
-    main.manager.network_handler = MagicMock()
-    main.manager.save = MagicMock()  # type: ignore[method-assign]
-    yield main
+    return main
 
-    for name, module in previous.items():
-        sys.modules.pop(name, None)
-        if module is not None:
-            sys.modules[name] = module
+
+@pytest.fixture(name="cable_guy")
+def fixture_cable_guy(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
+    main = import_cable_guy(monkeypatch, tmp_path)
+    main.manager.network_handler = MagicMock()
+    main.manager.save = MagicMock()
+    return main
+
+
+def test_failed_import_does_not_leak_the_stubs(tmp_path: Path) -> None:
+    not_a_directory = tmp_path / "file"
+    not_a_directory.touch()
+    before = {name: sys.modules.get(name) for name in _MODULES}
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        with pytest.raises(FileExistsError):
+            import_cable_guy(monkeypatch, not_a_directory)
+
+    assert {name: sys.modules.get(name) for name in _MODULES} == before
 
 
 def saved_names(main: Any) -> list[str]:
