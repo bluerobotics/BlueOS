@@ -15,6 +15,9 @@ from wifi_handlers.networkmanager.networkmanager import NetworkManagerWifi
 
 pytestmark = pytest.mark.asyncio
 
+# Fake CLOCK_BOOTTIME far past SCAN_MAX_AGE_MS, so the tests do not depend on the host uptime
+BOOT_CLOCK_MS = 1_000_000
+
 
 class FakeWirelessDevice:
     def __init__(self) -> None:
@@ -40,6 +43,7 @@ class FakeWirelessDevice:
 
 def make_manager(monkeypatch: pytest.MonkeyPatch, device: FakeWirelessDevice) -> Any:
     monkeypatch.setattr(networkmanager, "NetworkDeviceWireless", lambda *_args, **_kwargs: device)
+    monkeypatch.setattr(time, "clock_gettime", lambda _clock: BOOT_CLOCK_MS / 1000)
     manager: Any = NetworkManagerWifi.__new__(NetworkManagerWifi)
     manager._bus = object()
     manager._nm = object()
@@ -83,7 +87,7 @@ async def test_scan_while_busy_raises_busy(monkeypatch: pytest.MonkeyPatch) -> N
 
 async def test_recent_scan_starts_no_scan(monkeypatch: pytest.MonkeyPatch) -> None:
     device = FakeWirelessDevice()
-    device.last_scan_value = int(time.clock_gettime(time.CLOCK_BOOTTIME) * 1000)
+    device.last_scan_value = BOOT_CLOCK_MS
     manager = make_manager(monkeypatch, device)
 
     assert await manager.get_wifi_available() == []
