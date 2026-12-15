@@ -785,13 +785,15 @@ def configure_network_manager() -> bool:
     """Ensures NetworkManager.conf has dns=none in [main] and unmanaged-devices in [keyfile]"""
     logger.info("Configuring NetworkManager settings...")
     file_path = "/etc/NetworkManager/NetworkManager.conf"
+    required_device_specs = ("interface-name:eth*", "interface-name:en*", "interface-name:usb0")
+    default_device_specs = ";".join(required_device_specs)
 
     config = configparser.ConfigParser(interpolation=None)
 
     exists_result = run_command(f"sudo test -f {shlex.quote(file_path)}", check=False)
     if exists_result.returncode != 0:
         # File doesn't exist, create with template
-        content = """[main]
+        content = f"""[main]
 plugins=ifupdown,keyfile
 dns=none
 
@@ -802,7 +804,7 @@ managed=false
 wifi.scan-rand-mac-address=no
 
 [keyfile]
-unmanaged-devices=interface-name:eth0;interface-name:usb0
+unmanaged-devices={default_device_specs}
 """
         return write_network_manager_conf(file_path, content, backup=False)
 
@@ -820,6 +822,24 @@ unmanaged-devices=interface-name:eth0;interface-name:usb0
     )
     has_old_device_spec = migrated != result.stdout
 
+    def append_missing_device_specs(match: re.Match[str]) -> str:
+        prefix, value = match.groups()
+        value = value.rstrip()
+        specs = list(re.finditer(r"(?:\\.|[^\\,;])+", value))
+        existing_specs = {spec[0].strip() for spec in specs}
+        missing = [spec for spec in required_device_specs if spec not in existing_specs]
+        if not missing:
+            return match[0]
+        separator = ";" if specs and specs[-1].end() == len(value) else ""
+        return prefix + value + separator + ";".join(missing)
+
+    migrated = re.sub(
+        r"(^[ \t]*\[keyfile\][^\n]*\n(?:(?![ \t]*\[).*\n)*?^[ \t]*unmanaged-devices[ \t]*=[ \t]*)([^\r\n]*)",
+        append_missing_device_specs,
+        migrated,
+        flags=re.MULTILINE,
+    )
+
     def log_migration(written: bool) -> bool:
         if written and has_old_device_spec:
             logger.warning(
@@ -835,7 +855,7 @@ unmanaged-devices=interface-name:eth0;interface-name:usb0
     if ("main" in config.sections() and "dns" in config["main"]) and (
         "keyfile" in config.sections() and "unmanaged-devices" in config["keyfile"]
     ):
-        if not has_old_device_spec:
+        if migrated == result.stdout:
             return False
         return log_migration(write_network_manager_conf(file_path, migrated, backup=True))
 
@@ -849,7 +869,7 @@ unmanaged-devices=interface-name:eth0;interface-name:usb0
     if "keyfile" not in config:
         config.add_section("keyfile")
     if "unmanaged-devices" not in config["keyfile"]:
-        config["keyfile"]["unmanaged-devices"] = "interface-name:eth0;interface-name:usb0"
+        config["keyfile"]["unmanaged-devices"] = default_device_specs
 
     # Write back if changes were made
     content = ""

@@ -962,7 +962,7 @@ def test_missing_network_manager_conf_writes_template_with_valid_device_specs() 
     changed, commands = configure_network_manager_on(None)
 
     assert changed
-    assert "unmanaged-devices=interface-name:eth0;interface-name:usb0" in written_content(commands)
+    assert "unmanaged-devices=interface-name:eth*;interface-name:en*;interface-name:usb0" in written_content(commands)
     assert not backups(commands)
 
 
@@ -990,7 +990,7 @@ def test_network_manager_conf_with_the_old_device_specs_is_fixed_after_a_backup(
     written = written_content(commands)
 
     assert changed
-    assert "unmanaged-devices=interface-name:eth0;interface-name:usb0" in written
+    assert "unmanaged-devices=interface-name:eth0;interface-name:usb0;interface-name:eth*;interface-name:en*" in written
     assert "interface:" not in written
     assert backups(commands) == [f"sudo cp {NM_CONF} {NM_BACKUP}"]
     assert commands.index(backups(commands)[0]) < commands.index(next(c for c in commands if "sudo tee" in c))
@@ -1051,9 +1051,38 @@ def test_network_manager_conf_without_an_old_device_spec_does_not_warn(existing:
     assert not warnings_while_configuring_network_manager(existing)
 
 
-def test_network_manager_conf_with_the_right_device_specs_is_left_alone() -> None:
+def test_network_manager_conf_with_stale_device_specs_appends_missing_globs() -> None:
     changed, commands = configure_network_manager_on(
         "[main]\ndns=none\n\n[keyfile]\nunmanaged-devices=interface-name:eth0;interface-name:usb0\n"
+    )
+
+    assert changed
+    assert written_content(commands) == (
+        "[main]\ndns=none\n\n[keyfile]\n"
+        "unmanaged-devices=interface-name:eth0;interface-name:usb0;interface-name:eth*;interface-name:en*\n"
+    )
+    assert backups(commands) == [f"sudo cp {NM_CONF} {NM_BACKUP}"]
+
+
+def test_network_manager_conf_preserves_custom_device_specs() -> None:
+    changed, commands = configure_network_manager_on(
+        "# User settings\n[main]\ndns=default\n\n[keyfile]\n"
+        "unmanaged-devices = interface-name:wlan1\\,wlan2, interface-name:en*;\n"
+        "\n[device]\nunmanaged-devices=interface-name:wlan2\n"
+    )
+
+    assert changed
+    assert written_content(commands) == (
+        "# User settings\n[main]\ndns=default\n\n[keyfile]\n"
+        "unmanaged-devices = interface-name:wlan1\\,wlan2, interface-name:en*;interface-name:eth*;interface-name:usb0\n"
+        "\n[device]\nunmanaged-devices=interface-name:wlan2\n"
+    )
+
+
+def test_network_manager_conf_with_the_right_device_specs_is_left_alone() -> None:
+    changed, commands = configure_network_manager_on(
+        "[main]\ndns=none\n\n[keyfile]\n"
+        "unmanaged-devices=interface-name:eth*;interface-name:en*;interface-name:usb0;interface-name:wlan1\n"
     )
 
     assert not changed
@@ -1083,7 +1112,8 @@ def test_network_manager_conf_migration_only_changes_the_unmanaged_devices_line(
         "[keyfile]\n# do not touch\nunmanaged-devices = interface:eth0;interface:usb0;interface-name:wlan1\n"
     )
     expected = existing.replace(
-        "devices = interface:eth0;interface:usb0;", "devices = interface-name:eth0;interface-name:usb0;"
+        "interface:eth0;interface:usb0;interface-name:wlan1",
+        "interface-name:eth0;interface-name:usb0;interface-name:wlan1;interface-name:eth*;interface-name:en*",
     )
 
     changed, commands = configure_network_manager_on(existing)
@@ -1096,7 +1126,10 @@ def test_network_manager_conf_migration_keeps_a_missing_trailing_newline() -> No
     changed, commands = configure_network_manager_on("[main]\ndns=none\n[keyfile]\nunmanaged-devices=interface:eth0")
 
     assert changed
-    assert written_content(commands) == "[main]\ndns=none\n[keyfile]\nunmanaged-devices=interface-name:eth0"
+    assert written_content(commands) == (
+        "[main]\ndns=none\n[keyfile]\n"
+        "unmanaged-devices=interface-name:eth0;interface-name:eth*;interface-name:en*;interface-name:usb0"
+    )
 
 
 def test_network_manager_conf_with_old_device_specs_and_no_dns_gets_both_fixes() -> None:
@@ -1104,7 +1137,7 @@ def test_network_manager_conf_with_old_device_specs_and_no_dns_gets_both_fixes()
     written = written_content(commands)
 
     assert changed
-    assert "interface-name:eth0" in written
+    assert "unmanaged-devices=interface-name:eth0;interface-name:eth*;interface-name:en*;interface-name:usb0" in written
     assert "interface:" not in written
     assert "dns=none" in written
     assert backups(commands)
@@ -1117,7 +1150,7 @@ def test_network_manager_conf_with_a_single_quote_is_passed_through_verbatim() -
     assert written_content(commands) == (
         "[device]\nwifi.note=it's here\n\n"
         "[main]\ndns=none\n\n"
-        "[keyfile]\nunmanaged-devices=interface-name:eth0;interface-name:usb0\n\n"
+        "[keyfile]\nunmanaged-devices=interface-name:eth*;interface-name:en*;interface-name:usb0\n\n"
     )
 
 
@@ -1128,7 +1161,7 @@ def test_network_manager_conf_with_a_percent_sign_is_passed_through_verbatim() -
     assert written_content(commands) == (
         "[main]\nplugins=ifupdown,keyfile\ndns=none\n\n"
         "[device]\nwifi.foo=100%\n\n"
-        "[keyfile]\nunmanaged-devices=interface-name:eth0;interface-name:usb0\n\n"
+        "[keyfile]\nunmanaged-devices=interface-name:eth*;interface-name:en*;interface-name:usb0\n\n"
     )
 
 
