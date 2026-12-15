@@ -5,7 +5,7 @@
 COCKPIT_RELEASE_URL="https://api.github.com/repos/bluerobotics/cockpit/releases/latest"
 MAJOR_TOM_RELEASE_URL="https://blueos.cloud/major_tom/install"
 
-alias curl="curl --retry 6 --max-time 15 --retry-all-errors --retry-delay 20 --connect-timeout 60"
+curl() { command curl --retry 5 --retry-all-errors --retry-max-time 120 --connect-timeout 10 --max-time 60 "$@"; }
 
 response=$(curl -fsSL $COCKPIT_RELEASE_URL)
 

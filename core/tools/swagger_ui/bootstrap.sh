@@ -20,9 +20,7 @@ echo "Installing to $STATIC_FOLDER"
 
 # Step 2: Download and install
 
-alias curl="curl --retry 6 --max-time 15 --retry-all-errors --retry-delay 20 --connect-timeout 60"
-
-shopt -s expand_aliases
+curl() { command curl --retry 5 --retry-all-errors --retry-max-time 120 --connect-timeout 10 --max-time 60 "$@"; }
 
 curl -fsSL "$SWAGGER_UI_JS_URL" -o "$STATIC_FOLDER/swagger-ui-bundle.js"
 curl -fsSL "$SWAGGER_UI_CSS_URL" -o "$STATIC_FOLDER/swagger-ui.css"
