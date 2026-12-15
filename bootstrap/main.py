@@ -6,10 +6,12 @@ import sys
 import docker
 from loguru import logger
 from bootstrap.bootstrap import Bootstrapper
+from bootstrap.logs import sanitize_record
 
 
 if __name__ == "__main__":
     version = os.environ.get("GIT_DESCRIBE_TAGS", None)
+    logger.configure(patcher=sanitize_record)
     logger.add("/var/logs/blueos/services/bootstrap/bootstrap_{time}.log", enqueue=True, rotation="30 minutes")
     logger.info(f"Running BlueOS Bootstrap {version}")
     if os.environ.get("BLUEOS_CONFIG_PATH", None) is None:
