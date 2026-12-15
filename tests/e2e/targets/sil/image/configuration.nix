@@ -55,6 +55,8 @@
   virtualisation.docker.enable = true;
   virtualisation.docker.daemon.settings.features.containerd-snapshotter = false;
   networking.firewall.allowedTCPPorts = [ 80 ];
+  # Set on a Pi by BlueOS' startup patches
+  boot.kernel.sysctl."net.ipv4.conf.all.ignore_routes_with_linkdown" = 1;
 
   systemd.tmpfiles.rules = [
     "d /etc/blueos 0755 root root -"
