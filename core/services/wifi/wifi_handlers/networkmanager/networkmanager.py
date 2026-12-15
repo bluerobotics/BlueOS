@@ -10,7 +10,6 @@ from typing import Any, List, MutableMapping, Optional
 
 import sdbus
 from commonwealth.utils.general import device_id
-from exceptions import BusyError
 from loguru import logger
 from sdbus_async.networkmanager import (
     AccessPoint,
@@ -24,6 +23,7 @@ from sdbus_async.networkmanager import (
 )
 from sdbus_async.networkmanager.enums import AccessPointCapabilities, WpaSecurityFlags
 
+from exceptions import BusyError
 from typedefs import SavedWifiNetwork, ScannedWifiNetwork, WifiCredentials, WifiStatus
 from wifi_handlers.AbstractWifiHandler import AbstractWifiManager
 
