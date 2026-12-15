@@ -57,6 +57,8 @@
   networking.firewall.allowedTCPPorts = [ 80 ];
   # Set on a Pi by BlueOS' startup patches
   boot.kernel.sysctl."net.ipv4.conf.all.ignore_routes_with_linkdown" = 1;
+  # Like a Pi, which accepts packets on any interface, as eth0 and wlan0 can share a network
+  networking.firewall.checkReversePath = false;
 
   systemd.tmpfiles.rules = [
     "d /etc/blueos 0755 root root -"
