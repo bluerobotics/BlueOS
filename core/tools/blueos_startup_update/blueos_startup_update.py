@@ -636,6 +636,19 @@ def create_dns_conf_host_link() -> bool:
     if is_same_file(original_resolv_conf_file, resolv_conf_file_host_link):
         return False
 
+    # NetworkManager writes resolv.conf by replacing the file, which leaves the bind on the previous inode. Fill
+    # that inode with the new content and link resolv.conf to it, so the running container keeps its bind.
+    in_place = (
+        f"[ -f {resolv_conf_file_host_link} ] && [ ! -L {resolv_conf_file_host_link} ]"
+        f" && [ ! -L {original_resolv_conf_file} ]"
+        f" && sudo cp {original_resolv_conf_file} {resolv_conf_file_host_link}"
+        f" && sudo ln -f {resolv_conf_file_host_link} {original_resolv_conf_file}.new"
+        f" && sudo mv -f {original_resolv_conf_file}.new {original_resolv_conf_file}"
+    )
+    if run_command(in_place, False).returncode == 0:
+        logger.info("Linked resolv.conf to the existing bind, no restart needed")
+        return False
+
     # Creates a static reoslv conf to allow docker binds
     if not create_hard_link(original_resolv_conf_file, resolv_conf_file_host_link):
         logger.error("Failed to apply patch")
@@ -807,8 +820,8 @@ unmanaged-devices=interface-name:eth0;interface-name:usb0
         if written and has_old_device_spec:
             logger.warning(
                 "Migrated the old 'interface:' device spec in NetworkManager.conf to 'interface-name:'."
-                " NetworkManager stops managing the devices listed in unmanaged-devices and the host will restart"
-                f" once. Backup: {file_path}.before_networkmanager_fix.bak"
+                " NetworkManager stops managing the devices listed in unmanaged-devices"
+                f" once it reloads. Backup: {file_path}.before_networkmanager_fix.bak"
             )
         return written
 
@@ -843,6 +856,16 @@ unmanaged-devices=interface-name:eth0;interface-name:usb0
         content += "\n"
 
     return log_migration(write_network_manager_conf(file_path, content, backup=True))
+
+
+def configure_network_manager_without_restart() -> bool:
+    """NetworkManager applies dns and unmanaged-devices when it reloads its configuration, so no restart is needed"""
+    if not configure_network_manager():
+        return False
+    result = run_command("sudo systemctl reload NetworkManager", False)
+    if result.returncode != 0:
+        logger.warning(f"Failed to reload NetworkManager, the host will restart instead: {result.stderr}")
+    return result.returncode != 0
 
 
 def check_available_space(required_mb: int) -> bool:
@@ -961,7 +984,6 @@ def select_patches(host_cpu: CpuType, host_os: HostOs) -> List[Tuple[str, Callab
         ("startup", update_startup),
         ("userdata", ensure_user_data_structure_is_in_place),
         ("nginx", ensure_nginx_permissions),
-        ("dns", create_dns_conf_host_link),
         ("ssh", fix_ssh_ownership),
         ("noIPV6", ensure_ipv6_disabled),
         ("swap", update_swap_size),
@@ -986,7 +1008,12 @@ def select_patches(host_cpu: CpuType, host_os: HostOs) -> List[Tuple[str, Callab
             ]
         )
     if host_os == HostOs.Bookworm:
-        patches_to_apply.extend([("wpa", fix_wpa_service), ("networkmanager", configure_network_manager)])
+        patches_to_apply.extend(
+            [("wpa", fix_wpa_service), ("networkmanager", configure_network_manager_without_restart)]
+        )
+    # Last, because NetworkManager can still write resolv.conf until the networkmanager patch reloads it. The link
+    # then follows the final file.
+    patches_to_apply.append(("dns", create_dns_conf_host_link))
     return patches_to_apply
 
 
