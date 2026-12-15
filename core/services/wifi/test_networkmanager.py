@@ -93,3 +93,15 @@ async def test_recent_scan_starts_no_scan(monkeypatch: pytest.MonkeyPatch) -> No
     assert await manager.get_wifi_available() == []
     assert manager._scan_task is None
     assert device.scan_requests == 0
+
+
+async def test_never_scanned_device_scans_after_boot(monkeypatch: pytest.MonkeyPatch) -> None:
+    device = FakeWirelessDevice()
+    device.last_scan_value = -1
+    manager = make_manager(monkeypatch, device)
+    monkeypatch.setattr(time, "clock_gettime", lambda _clock: 5.0)
+
+    assert await manager.get_wifi_available() == []
+    await wait_for_scan_request(device, 1)
+    device.finish_scan()
+    await asyncio.wait_for(manager._scan_task, timeout=1)
