@@ -132,8 +132,14 @@ export default Vue.extend({
             frequency: network.frequency,
           }))
           wifi.setAvailableNetworks(available_networks)
+          this.fetch_available_networks_task.setDelay(20000)
         })
         .catch((error) => {
+          if (error?.response?.status === 425) {
+            // A scan is running: keep the current list and ask again soon
+            this.fetch_available_networks_task.setDelay(3000)
+            return
+          }
           wifi.setAvailableNetworks(null)
           if (isBackendOffline(error)) { return }
           const message = `Could not scan for wifi networks: ${error.message}`
