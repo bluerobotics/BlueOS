@@ -35,6 +35,9 @@ jobs:
       - name: Setup the SIL VM
         uses: ./.github/actions/sil-vm-setup
 
+      - name: Install browser
+        run: uv run playwright install --with-deps chromium
+
       - name: Run tests
         run: uv run pytest -v --log-cli-level=DEBUG
 
