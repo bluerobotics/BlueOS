@@ -1,7 +1,10 @@
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from ipaddress import IPv4Address
+from ipaddress import IPv4Address, IPv4Network
 from typing import Protocol
+
+# The router's network, its access points are bridged to it
+ROUTER_NETWORK = IPv4Network("192.168.1.0/24")
 
 
 @dataclass(frozen=True)
