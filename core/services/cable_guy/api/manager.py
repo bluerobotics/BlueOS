@@ -917,7 +917,17 @@ class EthernetManager:
             interface_name, ipv4_gateway, mode=AddressMode.Server if not backup else AddressMode.BackupServer
         )
         logger.info(f"Adding DHCP server with gateway '{ipv4_gateway}' to interface '{interface_name}'.")
-        self._dhcp_servers.append(DHCPServerManager(interface_name, IPv4Address(ipv4_gateway), backup=backup))
+        # The core container is recreated on every boot, so the leases are kept next to the settings.
+        # Without them dnsmasq hands out addresses in request order and devices can swap IPs.
+        self._dhcp_servers.append(
+            DHCPServerManager(
+                interface_name,
+                IPv4Address(ipv4_gateway),
+                lease_time="30d",
+                backup=backup,
+                lease_dir=self._manager.config_folder,
+            )
+        )
 
         saved_interface = self.get_saved_interface_by_name(interface_name)
         if saved_interface is None:
