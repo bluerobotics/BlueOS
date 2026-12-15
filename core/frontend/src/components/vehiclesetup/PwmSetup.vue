@@ -172,6 +172,7 @@ import { FirmwareVehicleType } from '@/types/autopilot'
 import Parameter, { printParam } from '@/types/autopilot/parameter'
 import { SERVO_FUNCTION as ROVER_FUNCTIONS } from '@/types/autopilot/parameter-rover-enums'
 import { SERVO_FUNCTION } from '@/types/autopilot/parameter-sub-enums'
+import { MotorPwmType } from '@/types/autopilot/servo-function'
 import { Dictionary } from '@/types/common'
 import { armDisarm, doMotorTest } from '@/utils/ardupilot_mavlink'
 import mavlink_store_get from '@/utils/mavlink'
@@ -186,10 +187,6 @@ interface MotorTestTarget {
   target: number
   direction: number
   reverse_parameter?: Parameter
-}
-
-enum PwmTypes {
-  PWMAngle = 9,
 }
 
 const rover_function_map = {
@@ -479,7 +476,7 @@ export default Vue.extend({
     },
     servoTrim(servo: number): number {
       // SERVOn_TRIM only applies to motors when MOT_PWM_TYPE is PWMAngle
-      if (this.getParam('MOT_PWM_TYPE')?.value !== PwmTypes.PWMAngle) {
+      if (this.getParam('MOT_PWM_TYPE')?.value !== MotorPwmType.PWMAngle) {
         return 1500
       }
       return this.getParam(`SERVO${servo}_TRIM`)?.value ?? 1500
