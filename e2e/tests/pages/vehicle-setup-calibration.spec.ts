@@ -13,7 +13,7 @@ import {
   parameterValue, readParameter, readParameters, saveParameters, searchParameter, waitParameters, writeParameter,
   writeParameters,
 } from '@/fixtures/parameters'
-import { setAttitude, stopMoving, walkPoses } from '@/fixtures/sitl-calibration'
+import { holdLevel, setAttitude, stopMoving, walkPoses } from '@/fixtures/sitl-calibration'
 import { closeDialog, openSelect } from '@/fixtures/ui'
 import { preparePage } from '@/fixtures/vehicle'
 
@@ -79,13 +79,13 @@ const ACCEL_CALIBRATION: Record<string, ParamExpectation> = {
   INS_ACC3_ID: 0,
 }
 
-// What a compass calibration saves for each of the three compasses
+// What a compass calibration saves for each of the three compasses, the offsets can be given per compass and axis
 function compassCalibration(
-  offsets: ParamExpectation, diagonals: ParamExpectation = unchanged, offDiagonals: ParamExpectation = unchanged,
-  scale: ParamExpectation = unchanged,
+  offsets: ParamExpectation | ParamExpectation[][], diagonals: ParamExpectation = unchanged,
+  offDiagonals: ParamExpectation = unchanged, scale: ParamExpectation = unchanged,
 ): Record<string, ParamExpectation> {
-  return Object.assign({}, ...['', '2', '3'].map((index) => ({
-    ...axes(`COMPASS_OFS${index}`, offsets),
+  return Object.assign({}, ...['', '2', '3'].map((index, compass) => ({
+    ...axes(`COMPASS_OFS${index}`, Array.isArray(offsets) ? offsets[compass] : offsets),
     ...axes(`COMPASS_DIA${index}`, diagonals),
     ...axes(`COMPASS_ODI${index}`, offDiagonals),
     [`COMPASS_SCALE${index}`]: scale,
@@ -106,6 +106,9 @@ const ACCEL_POSES: [RegExp, number, number][] = [
 const COMPASS_TIMEOUT = 240_000
 // The quick calibration rejects another one for 5 seconds
 const CALIBRATION_COOLDOWN = 5_000
+// mGauss. The frontend truncates the latitude and longitude with parseInt, which shifts each axis by up to ~1.2 mG at
+// the SITL home
+const LARGE_VEHICLE_OFFSET_TOLERANCE = 3
 // kg/m³ and m/s², what ArduSub's SITL uses to turn depth into pressure (AP_Baro::SimpleUnderWaterAtmosphere)
 const WATER_DENSITY = 1024
 const GRAVITY = 9.80665
@@ -422,9 +425,20 @@ test.describe.serial('Vehicle Setup calibration', () => {
   })
 
   test('Scenario 8: the large vehicle calibration while facing north, then a reboot', async ({ page, params }) => {
+    // Simulated compass n is off by SIM_MAGn_OFS, and COMPASS_OFSn comes out as the same values, sign included
+    const simulated = await params.snapshot()
+    const offsets = [1, 2, 3].map((compass) => ['X', 'Y', 'Z'].map((axis) => {
+      const name = `SIM_MAG${compass}_OFS_${axis}`
+      expect(simulated[name], `${name} should exist`).toBeDefined()
+      return near(simulated[name], LARGE_VEHICLE_OFFSET_TOLERANCE)
+    }))
+    // From zero, the defaults already are the simulated offsets and a calibration that did nothing would match them
+    await writeParameters(page, Object.fromEntries(['', '2', '3']
+      .flatMap((index) => ['X', 'Y', 'Z'].map((axis) => [`COMPASS_OFS${index}_${axis}`, 0]))))
+    await params.baseline()
     params.expect({
       // Only offsets, the soft iron correction is reset
-      ...compassCalibration('changed', 1, 0),
+      ...compassCalibration(offsets, 1, 0),
       // What ArduSub writes when it boots: the depth sensor as the primary barometer, the altitude noise that goes
       // with it, the IMU ids and the gyroscope calibration Scenario 2 asked for
       BARO_PRIMARY: unchanged,
@@ -439,6 +453,7 @@ test.describe.serial('Vehicle Setup calibration', () => {
     params.ignore(/^EK2_ALT_M_NSE$/)
     await setAttitude(page, 0, 0, 0)
     const large = await openCompassDialog(page, 'large-vehicle-calibration', 'Large Vehicle Compass Calibration')
+    await holdLevel(page, 0)
     await page.getByTestId('large-vehicle-calibration-calibrate-button').click()
     await expect(page.getByTestId('large-vehicle-calibration-status'), 'it should succeed')
       .toContainText('Calibration finished', { timeout: 30_000 })
