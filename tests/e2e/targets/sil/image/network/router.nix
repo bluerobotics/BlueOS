@@ -24,18 +24,17 @@ let
 in
 {
   # The router, like the one a Pi is wired to. It holds the qemu nic, hidden from BlueOS, and NATs its switch (br0) to
-  # the internet. Two cables are plugged into the switch: eth0 to the vehicle, and client to a simulated PC.
+  # the internet. Two cables are plugged into the switch: router-vehicle to BlueOS' eth0, and client to a simulated PC.
   containers.router = {
     autoStart = true;
     privateNetwork = true;
-    interfaces = [ wan ];
-    extraVeths.eth0 = { };
+    interfaces = [ wan "router-vehicle" ];
     extraVeths.client = { };
     config = {
       system.stateVersion = "26.05";
       environment.systemPackages = [ pkgs.iptables ];
       networking.interfaces.${wan}.ipv4.addresses = [ { address = wanAddress; prefixLength = 24; } ];
-      networking.bridges.br0.interfaces = [ "eth0" "client" ];
+      networking.bridges.br0.interfaces = [ "router-vehicle" "client" ];
       networking.interfaces.br0.ipv4.addresses = [ { address = "192.168.1.1"; prefixLength = 24; } ];
       networking.defaultGateway = "10.0.2.2";
       networking.firewall.enable = false;

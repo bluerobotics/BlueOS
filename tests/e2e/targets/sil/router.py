@@ -39,14 +39,14 @@ class SilRouterDriver(Router):
 
     @contextmanager
     def without_vehicle_cable(self) -> Iterator[None]:
-        # Taking the router's end of the veth down drops the carrier of the VM's eth0
+        # Taking the router's end of the cable down drops the carrier of the VM's eth0
         logger.info("unplugging the vehicle cable")
-        self._run("ip link set eth0 down")
+        self._run("ip link set router-vehicle down")
         try:
             yield
         finally:
             logger.info("plugging the vehicle cable back")
-            self._run("ip link set eth0 up")
+            self._run("ip link set router-vehicle up")
 
     @contextmanager
     def access_point(self, network: WifiNetwork, channel: int, hidden: bool = False) -> Iterator[None]:
