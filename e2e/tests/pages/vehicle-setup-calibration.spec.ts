@@ -6,14 +6,15 @@ import { Locator, Page } from '@playwright/test'
 
 import {
   BACKEND_TIMEOUT, changeBoard, currentVehicle, currentVersion, INSTALL_TIMEOUT, installFirmware, openAutopilot,
-  openFirmwares, OriginalBoard, restartAutopilot, restartWith, restoreBoard, saveBoard, setSitlFrame, sitlFrame,
+  openFirmwares, OriginalBoard, rebootFromPrompt, restartAutopilot, restartWith, restoreBoard, saveBoard, setSitlFrame,
+  sitlFrame,
 } from '@/fixtures/autopilot'
 import { expect, ParamExpectation, test } from '@/fixtures/param-guard'
 import {
   parameterValue, readParameter, readParameters, saveParameters, searchParameter, waitParameters, writeParameter,
   writeParameters,
 } from '@/fixtures/parameters'
-import { holdLevel, setAttitude, stopMoving, walkPoses } from '@/fixtures/sitl-calibration'
+import { holdLevel, setAttitude, stopMoving, waitEkfAiding, waitHome, walkPoses } from '@/fixtures/sitl-calibration'
 import { closeDialog, openSelect } from '@/fixtures/ui'
 import { preparePage } from '@/fixtures/vehicle'
 
@@ -78,6 +79,23 @@ const ACCEL_CALIBRATION: Record<string, ParamExpectation> = {
   INS_ACC2_ID: unchanged,
   INS_ACC3_ID: 0,
 }
+
+// Radians, only computed in memory from the GPS position, so 0 after a reboot until the position is known again
+const declinationOrZero = (value: number, before: number | undefined) =>
+  value === 0 || (before !== undefined && Math.abs(value - before) < 0.001)
+// What ArduSub writes when it boots: the depth sensor as the primary barometer and the altitude noise that goes with
+// it, the IMU ids, the barometer calibration and the gyroscope calibration Scenario 2 asked for
+const BOOT_WRITES: Record<string, ParamExpectation> = {
+  BARO_PRIMARY: unchanged,
+  BARO_ALT_OFFSET: 0,
+  EK3_ALT_M_NSE: unchanged,
+  INS_ACC_ID: unchanged,
+  INS_ACC2_ID: unchanged,
+  ...GYRO_CALIBRATION,
+  COMPASS_DEC: declinationOrZero,
+}
+// Written at boot too, but EKF2 is not built in and its parameters are not listed
+const UNLISTED_BOOT_WRITES = /^EK2_ALT_M_NSE$/
 
 // What a compass calibration saves for each of the three compasses, the offsets can be given per compass and axis
 function compassCalibration(
@@ -199,6 +217,12 @@ test.describe.serial('Vehicle Setup calibration', () => {
     await restartAutopilot(page)
     await page.goto('/vehicle/parameters')
     await waitParameters(page)
+    // The first home ArduPilot sets is saved as mission item 0, that MIS_TOTAL 0 -> 1 must not land in a test
+    await waitHome(page)
+    await expect.poll(() => readParameter(page, 'MIS_TOTAL'), {
+      message: 'home should be saved as the first mission item',
+      timeout: BACKEND_TIMEOUT,
+    }).toBeGreaterThanOrEqual(1)
     await setAttitude(page, 0, 0)
     await page.close()
   })
@@ -272,6 +296,8 @@ test.describe.serial('Vehicle Setup calibration', () => {
     await writeParameters(page, { ...FAKE_ACCEL_BIAS, ...UNCALIBRATED_ACCEL })
     await params.baseline()
     params.expect({
+      // It ends with a reboot, EKF3 keeps the old bias until then and ArduPilot refuses to arm
+      ...BOOT_WRITES,
       ...GYRO_CALIBRATION,
       ...ACCEL_CALIBRATION,
       ...axes('INS_ACCSCAL', near(1, 0.01)),
@@ -281,6 +307,7 @@ test.describe.serial('Vehicle Setup calibration', () => {
       AHRS_TRIM_Y: near(0, 0.01),
       AHRS_TRIM_Z: 0,
     })
+    params.ignore(UNLISTED_BOOT_WRITES)
     await openConfigure(page, 'accelerometer', 'full-accel-calibration-button')
     const uncalibrated = page.getByTestId('accelerometer-calibration').filter({ hasText: 'Needs calibration' })
     // The page reloads, the parameters take a while to arrive again
@@ -309,6 +336,12 @@ test.describe.serial('Vehicle Setup calibration', () => {
     // The dialog closes on success, the result is read from the page
     await expect(dialog, 'the dialog should close when it succeeds').toBeHidden({ timeout: BACKEND_TIMEOUT })
     await expect(uncalibrated, 'every accelerometer should be calibrated').toHaveCount(0, { timeout: BACKEND_TIMEOUT })
+    // Before anything navigates: a page.goto reloads the app and forgets that a reboot was asked for
+    await rebootFromPrompt(page, 'the full accelerometer calibration')
+    // ArduSub writes the barometer calibration and the declination while it boots and finds its position, those
+    // belong to this scenario and not the next one
+    await waitEkfAiding(page)
+    // The offsets are saved, they survive the reboot
     const offsets = await readParameters(page, ['INS_ACCOFFS_X', 'INS_ACCOFFS_Y', 'INS_ACCOFFS_Z'])
     expectNear(offsets.INS_ACCOFFS_X, FAKE_ACCEL_BIAS.SIM_ACC1_BIAS_X, 0.1, 'INS_ACCOFFS_X')
     expectNear(offsets.INS_ACCOFFS_Y, FAKE_ACCEL_BIAS.SIM_ACC1_BIAS_Y, 0.1, 'INS_ACCOFFS_Y')
@@ -374,12 +407,16 @@ test.describe.serial('Vehicle Setup calibration', () => {
     await writeParameters(page, uncalibrated)
     await params.baseline()
     params.expect({
+      // It ends with a reboot, ArduPilot refuses to arm until then
+      ...BOOT_WRITES,
       // Starting a compass calibration turns compass learning off
       COMPASS_LEARN: 0,
       // From zero to the simulated offsets, the simulated compasses are perfect otherwise, up to the fit noise
       ...compassCalibration('changed', near(1, 0.01), near(0, 0.01), near(1, 0.01)),
     })
+    params.ignore(UNLISTED_BOOT_WRITES)
     await setAttitude(page, 0, 0)
+    await waitEkfAiding(page)
     await openConfigure(page, 'compass', 'full-compass-calibration-panel')
     await expect(compassChips(page).first(), 'the compasses should need calibration')
       .toHaveText('Calibration Needed', { timeout: BACKEND_TIMEOUT })
@@ -403,6 +440,10 @@ test.describe.serial('Vehicle Setup calibration', () => {
       .toContainText('Calibration finished', { timeout: 30_000 })
     await page.getByTestId('full-compass-calibration-dismiss-button').click()
     await expect(compass, 'the dialog should close').toBeHidden()
+    await rebootFromPrompt(page, 'the compass calibration')
+    // ArduSub writes the barometer calibration and the declination while it boots and finds its position, those
+    // belong to this scenario and not the next one
+    await waitEkfAiding(page)
   })
 
   test('Scenario 7: cancelling the compass calibration', async ({ page, params }) => {
@@ -437,20 +478,11 @@ test.describe.serial('Vehicle Setup calibration', () => {
       .flatMap((index) => ['X', 'Y', 'Z'].map((axis) => [`COMPASS_OFS${index}_${axis}`, 0]))))
     await params.baseline()
     params.expect({
+      ...BOOT_WRITES,
       // Only offsets, the soft iron correction is reset
       ...compassCalibration(offsets, 1, 0),
-      // What ArduSub writes when it boots: the depth sensor as the primary barometer, the altitude noise that goes
-      // with it, the IMU ids and the gyroscope calibration Scenario 2 asked for
-      BARO_PRIMARY: unchanged,
-      EK3_ALT_M_NSE: unchanged,
-      INS_ACC_ID: unchanged,
-      INS_ACC2_ID: unchanged,
-      ...GYRO_CALIBRATION,
-      // Only computed in memory from the GPS position, 0 after the reboot until the position is known again
-      COMPASS_DEC: anyValue,
     })
-    // Written at boot too, but EKF2 is not built in and its parameters are not listed
-    params.ignore(/^EK2_ALT_M_NSE$/)
+    params.ignore(UNLISTED_BOOT_WRITES)
     await setAttitude(page, 0, 0, 0)
     const large = await openCompassDialog(page, 'large-vehicle-calibration', 'Large Vehicle Compass Calibration')
     await holdLevel(page, 0)
@@ -518,6 +550,7 @@ test.describe.serial('Vehicle Setup calibration', () => {
     params.expect(axes('INS_ACC3SCAL', 1))
     await page.waitForTimeout(CALIBRATION_COOLDOWN)
     await openConfigure(page, 'accelerometer', 'quick-accel-calibration-button')
+    await waitEkfAiding(page)
     await walkPoses(page)
     await page.getByTestId('quick-accel-calibration-button').click()
     await page.getByTestId('quick-accel-calibration-start-button').click()
@@ -544,6 +577,7 @@ test.describe.serial('Vehicle Setup calibration', () => {
     await params.baseline()
     params.expect({ COMPASS_LEARN: 0 })
     await openCompassDialog(page, 'full-compass-calibration', 'Onboard Compass Calibration')
+    await waitEkfAiding(page)
     await page.getByTestId('full-compass-calibration-calibrate-button').click()
     await walkPoses(page)
     const status = page.getByTestId('full-compass-calibration-status')
