@@ -1,10 +1,13 @@
 import { APIRequestContext, expect, Locator, Page } from '@playwright/test'
 
+import { waitParameters } from '@/fixtures/parameters'
 import { BACKEND_TIMEOUT, openSelect } from '@/fixtures/ui'
 
 export { BACKEND_TIMEOUT }
 
 export const INSTALL_TIMEOUT = 200_000
+// The frontend asks as soon as the change that needs a reboot is done
+const REBOOT_PROMPT_TIMEOUT = 5_000
 const VERSION = /\d+\.\d+\.\d+/
 const VEHICLES = ['ArduSub', 'ArduRover', 'ArduCopter', 'ArduPlane'] as const
 
@@ -150,6 +153,21 @@ export async function restartWith(page: Page, button: Locator): Promise<void> {
 export async function restartAutopilot(page: Page): Promise<void> {
   await openAutopilot(page)
   await restartWith(page, page.getByTestId('restart-autopilot-button'))
+}
+
+// Reboots like a user told to by the blinking header icon, after a change ArduPilot only applies at boot
+export async function rebootFromPrompt(page: Page, after: string): Promise<void> {
+  // The tray icon has no test id, it is the only one of its kind in the app bar
+  const prompt = page.locator('.v-app-bar .mdi-restart-alert')
+  await expect(prompt, `the UI should ask for an autopilot reboot after ${after}`)
+    .toBeVisible({ timeout: REBOOT_PROMPT_TIMEOUT })
+  await prompt.click()
+  const menu = page.locator('.v-menu__content.menuable__content__active')
+  await restartWith(page, menu.getByRole('button', { name: 'Reboot Autopilot', exact: true }))
+  await expect(prompt, 'the reboot should clear the request').toBeHidden({ timeout: BACKEND_TIMEOUT })
+  // The parameters only list in full once the autopilot is back
+  await page.goto('/vehicle/parameters')
+  await waitParameters(page)
 }
 
 export async function saveBoard(page: Page, board: string): Promise<OriginalBoard> {
