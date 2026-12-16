@@ -171,7 +171,7 @@ class EthernetManager:
             # Even if it happened to receive more than one dynamic IP, only one trigger is necessary
             if any(address.mode == AddressMode.Client for address in interface.addresses):
                 logger.info(f"Triggering dynamic IP acquisition for interface '{interface.name}'.")
-                self.trigger_dynamic_ip_acquisition(interface.name)
+                await self.trigger_dynamic_ip_acquisition(interface.name)
 
             # Handle routes configuration
             self._set_routes_configuration(interface)
@@ -322,19 +322,21 @@ class EthernetManager:
         self.ipr.link("set", index=interface_index, state=interface_state)
         logger.info(f"Setting interface {interface_name} to '{interface_state}' state.")
 
-    def trigger_dynamic_ip_acquisition(self, interface_name: str) -> None:
+    async def trigger_dynamic_ip_acquisition(self, interface_name: str) -> None:
         """Trigger external DHCP servers to possibly acquire a dynamic IP by restarting the interface.
 
         Args:
             interface_name (str): Interface name
         """
         try:
-            self.network_handler.trigger_dynamic_ip_acquisition(interface_name)
+            # dhclient blocks for up to 5 s. Run off the loop: this holds config_mutex and the dnsmasq task
+            # that serves the tether address can only start once the loop is free.
+            await asyncio.to_thread(self.network_handler.trigger_dynamic_ip_acquisition, interface_name)
         except NotImplementedError as error:
             logger.info(f"Handler does not support triggering dynamic IP acquisition. {error}")
             logger.info(f"Restarting interface {interface_name} to trigger dynamic IP acquisition.")
             self.enable_interface(interface_name, enable=False)
-            time.sleep(1)
+            await asyncio.sleep(1)
             self.enable_interface(interface_name, enable=True)
         self.add_static_ip(interface_name, "0.0.0.0", mode=AddressMode.Client)
 
