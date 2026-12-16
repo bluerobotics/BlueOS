@@ -2,30 +2,11 @@
 
 set -e
 
-# Check if the required Python version is available
-PYTHON_VERSION=$(grep -oP 'python\s*=\s*"[^0-9]*\K[0-9]+\.[0-9]+' pyproject.toml)
-command -v "python$PYTHON_VERSION" >/dev/null 2>&1 || {
-    if [ "$(command -v pyenv)" ]; then
-        echo "Pyenv is available, switching local Python version to $PYTHON_VERSION"
-        pyenv install -fs "$PYTHON_VERSION"
-        pyenv local "$PYTHON_VERSION"
-    else
-        cat >&2 <<EOF
-Python $PYTHON_VERSION is not available. Aborting.
-If your Linux distribution doesn't provide it, consider using Pyenv:
-    1. Install Pyenv using your Linux distribution package manager
-    2. Run the following commands:
-        pyenv install $PYTHON_VERSION
-        pyenv local $PYTHON_VERSION
-For more information about pyenv, please visit https://github.com/pyenv/pyenv#readme
-EOF
-    exit 1
-    fi
-}
+PYTHON_VERSION=$(cat core/.python-version)
 
-# Check if poetry is installed
-command -v poetry >/dev/null 2>&1 || {
-    echo >&2 "poetry is not installed. Aborting. Please install it and try again."
+# Check if uv is installed
+command -v uv >/dev/null 2>&1 || {
+    echo >&2 "uv is not installed. Aborting. Please install it and try again."
     exit 1
 }
 
@@ -44,8 +25,8 @@ command -v parallel >/dev/null 2>&1 || {
 nginxVersion=1.22.1
 docker run --rm -v ${PWD}/core/tools/nginx/:/nginx/:ro nginx:$nginxVersion nginx -c /nginx/nginx.conf -t
 
-poetry install
-. "$(poetry env info --path)/bin/activate"
+(cd core && uv sync --locked --all-groups)
+. core/.venv/bin/activate
 
 # download some required files if they are not present
 echo "installing mavlink-router"
@@ -111,7 +92,8 @@ echo "$python_packages" | xargs -I {} isort --src-path="{}" ${isort_extra_args} 
 python_files=$(git ls-files '*.py')
 
 echo "Running black.."
-black ${black_extra_args} $python_files
+# black is not in the core workspace: see the comment on the lint group in core/pyproject.toml.
+uvx --python "$PYTHON_VERSION" --with click==8.4.2 black==22.3.0 ${black_extra_args} $python_files
 
 # do not run the rest of the script if running for fixing
 [ "$fixing" = true ] && exit 0
