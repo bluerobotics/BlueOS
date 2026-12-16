@@ -170,7 +170,7 @@ class NetworkManagerWifi(AbstractWifiManager):
     @staticmethod
     async def _scan_is_old(device: NetworkDeviceWireless) -> bool:
         # LastScan is a CLOCK_BOOTTIME timestamp in ms, or -1 when the device never scanned
-        last_scan = await device.last_scan
+        last_scan: int = await device.last_scan
         return last_scan < 0 or time.clock_gettime(time.CLOCK_BOOTTIME) * 1000 - last_scan > SCAN_MAX_AGE_MS
 
     def _start_scan(self, device: NetworkDeviceWireless) -> None:
