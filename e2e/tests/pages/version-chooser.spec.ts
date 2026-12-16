@@ -10,6 +10,8 @@ import { expect, test } from '@/fixtures/vehicle'
 const REPOSITORY = 'bluerobotics/blueos-core'
 // Latest stable, its release ships the core image of every architecture
 const RELEASE = '1.4.7'
+// The asset names carry the commit. The download URL is used because the GitHub API rate limit fails the job
+const RELEASE_COMMIT = '2b918ed7'
 // Docker architecture of the vehicle to the suffix of the release asset
 const ASSET_ARCHITECTURE: Record<string, string> = { amd64: 'amd64', arm64: 'arm64-v8', arm: 'arm-v7' }
 // The backend gives the load 15 minutes
@@ -20,12 +22,8 @@ async function releaseImage(page: Page, testInfo: TestInfo): Promise<string> {
   const current = await (await page.request.get('/version-chooser/v1.0/version/current')).json()
   const suffix = ASSET_ARCHITECTURE[current.architecture]
   expect(suffix, `the ${current.architecture} architecture should have a release image`).toBeDefined()
-  const release = await fetch(`https://api.github.com/repos/bluerobotics/BlueOS/releases/tags/${RELEASE}`)
-  expect(release.ok, `the ${RELEASE} release should be found`).toBe(true)
-  const assets: { name: string, browser_download_url: string }[] = (await release.json()).assets
-  const asset = assets.find((candidate) => candidate.name.endsWith(`-${suffix}.tar`))
-  expect(asset, `the ${RELEASE} release should have the ${suffix} image`).toBeDefined()
-  const { name, browser_download_url: url } = asset as typeof assets[number]
+  const name = `BlueOs-core-docker-image-${RELEASE_COMMIT}-${suffix}.tar`
+  const url = `https://github.com/bluerobotics/BlueOS/releases/download/${RELEASE}/${name}`
 
   const folder = join(testInfo.config.rootDir, '..', '.cache')
   const file = join(folder, name)
