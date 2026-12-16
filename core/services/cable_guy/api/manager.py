@@ -17,7 +17,7 @@ from commonwealth.utils.decorators import temporary_cache
 from commonwealth.utils.DHCPDiscovery import DHCPDiscoveryError, discover_dhcp_servers
 from commonwealth.utils.DHCPServerManager import DHCPServerDetails, DHCPServerLease
 from commonwealth.utils.DHCPServerManager import Dnsmasq as DHCPServerManager
-from config import SERVICE_NAME
+from config import DEFAULT_ETHERNET, SERVICE_NAME
 from loguru import logger
 from networksetup import AbstractNetworkHandler, NetworkHandlerDetector
 from pydantic import IPvAnyAddress, IPvAnyNetwork
@@ -78,8 +78,28 @@ class EthernetManager:
         # Make sure that default behavior changes will be persisted initially on the disk
         self._manager.save()
 
+    def _adopt_default_ethernet(self) -> Optional[NetworkInterface]:
+        """Give the default profile to the onboard port when the board doesn't call it eth0 (eg. end0 on NixOS)."""
+        if self.interface_exists(DEFAULT_ETHERNET):
+            return None
+        saved = self.get_saved_interface_by_name(DEFAULT_ETHERNET)
+        # Already adopted, or the user has no default profile to move.
+        if saved is None:
+            return None
+        target = self.get_primary_interfaces().ethernet
+        # shortcut: the rename is one-way and the primary port is picked by default route then name, so a
+        # usb dongle can be adopted and a late eth0 does not take the profile back; revisit if either shows up.
+        if target is None or self.get_saved_interface_by_name(target) is not None:
+            return None
+        saved.name = target
+        self.save()
+        self.get_ethernet_interfaces.invalidate()  # type: ignore[attr-defined]
+        logger.info(f"Default ethernet profile moved from '{DEFAULT_ETHERNET}' to '{target}'.")
+        return saved
+
     async def initialize(self) -> None:
         self.network_handler = await NetworkHandlerDetector().getHandler()
+        self._adopt_default_ethernet()
         logger.info("Loading previous settings.")
         dropped_unmanaged = False
         for item in self._settings.content:
@@ -1022,6 +1042,12 @@ class EthernetManager:
         """
         while True:
             try:
+                # Synchronous, so it cannot interleave with a REST write; set_configuration below takes the lock.
+                adopted = self._adopt_default_ethernet()
+                if adopted is not None:
+                    # Runs long after initialize(), so apply through the full path: the mismatch loop below
+                    # asks for watchdog_call=True, which skips the NetworkManager cleanup that takes ownership.
+                    await self.set_configuration(adopted)
                 mismatches = self.config_mismatch()
                 if mismatches:
                     logger.warning("Interface config mismatch, applying saved settings.")
