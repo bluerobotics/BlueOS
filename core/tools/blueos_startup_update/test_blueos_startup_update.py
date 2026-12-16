@@ -962,7 +962,7 @@ def test_missing_network_manager_conf_writes_template_with_valid_device_specs() 
     changed, commands = configure_network_manager_on(None)
 
     assert changed
-    assert "unmanaged-devices=interface-name:eth*;interface-name:en*;interface-name:usb0" in written_content(commands)
+    assert "unmanaged-devices=interface-name:eth*;interface-name:usb0" in written_content(commands)
     assert not backups(commands)
 
 
@@ -990,7 +990,7 @@ def test_network_manager_conf_with_the_old_device_specs_is_fixed_after_a_backup(
     written = written_content(commands)
 
     assert changed
-    assert "unmanaged-devices=interface-name:eth0;interface-name:usb0;interface-name:eth*;interface-name:en*" in written
+    assert "unmanaged-devices=interface-name:eth0;interface-name:usb0;interface-name:eth*" in written
     assert "interface:" not in written
     assert backups(commands) == [f"sudo cp {NM_CONF} {NM_BACKUP}"]
     assert commands.index(backups(commands)[0]) < commands.index(next(c for c in commands if "sudo tee" in c))
@@ -1046,22 +1046,33 @@ def test_network_manager_conf_migration_does_not_warn_when_the_conf_cannot_be_pa
     assert not warnings_while_configuring_network_manager(existing, raises=configparser.DuplicateOptionError)
 
 
-@pytest.mark.parametrize("existing", [None, "[main]\ndns=none\n[keyfile]\nunmanaged-devices=interface-name:eth0"])
-def test_network_manager_conf_without_an_old_device_spec_does_not_warn(existing: Optional[str]) -> None:
-    assert not warnings_while_configuring_network_manager(existing)
+def test_network_manager_conf_without_an_old_device_spec_does_not_warn() -> None:
+    assert not warnings_while_configuring_network_manager(None)
 
 
-def test_network_manager_conf_with_stale_device_specs_appends_missing_globs() -> None:
+def test_network_manager_conf_append_only_change_warns_but_does_not_restart() -> None:
+    messages = warnings_while_configuring_network_manager(
+        "[main]\ndns=none\n[keyfile]\nunmanaged-devices=interface-name:eth0"
+    )
+
+    assert len(messages) == 1
+    assert "Added missing device specs" in messages[0]
+    assert "restart" not in messages[0]
+    assert NM_BACKUP in messages[0]
+
+
+def test_network_manager_conf_with_stale_device_specs_appends_missing_globs_without_a_restart() -> None:
     changed, commands = configure_network_manager_on(
         "[main]\ndns=none\n\n[keyfile]\nunmanaged-devices=interface-name:eth0;interface-name:usb0\n"
     )
 
-    assert changed
+    assert not changed
     assert written_content(commands) == (
         "[main]\ndns=none\n\n[keyfile]\n"
-        "unmanaged-devices=interface-name:eth0;interface-name:usb0;interface-name:eth*;interface-name:en*\n"
+        "unmanaged-devices=interface-name:eth0;interface-name:usb0;interface-name:eth*\n"
     )
     assert backups(commands) == [f"sudo cp {NM_CONF} {NM_BACKUP}"]
+    assert commands[-1] == "sudo systemctl reload NetworkManager"
 
 
 def test_network_manager_conf_preserves_custom_device_specs() -> None:
@@ -1071,18 +1082,67 @@ def test_network_manager_conf_preserves_custom_device_specs() -> None:
         "\n[device]\nunmanaged-devices=interface-name:wlan2\n"
     )
 
-    assert changed
+    assert not changed
     assert written_content(commands) == (
         "# User settings\n[main]\ndns=default\n\n[keyfile]\n"
-        "unmanaged-devices = interface-name:wlan1\\,wlan2, interface-name:en*;interface-name:eth*;interface-name:usb0\n"
+        "unmanaged-devices = interface-name:wlan1\\,wlan2; interface-name:en*;interface-name:eth*;interface-name:usb0\n"
         "\n[device]\nunmanaged-devices=interface-name:wlan2\n"
     )
+
+
+def test_network_manager_conf_preserves_escaped_separators_inside_device_specs() -> None:
+    changed, commands = configure_network_manager_on(
+        "[main]\ndns=none\n\n[keyfile]\n"
+        + "unmanaged-devices=interface-name:wlan1\\,wlan2\\;wlan3;interface-name:usb0\n"
+    )
+
+    assert not changed
+    assert written_content(commands) == (
+        "[main]\ndns=none\n\n[keyfile]\n"
+        "unmanaged-devices=interface-name:wlan1\\,wlan2\\;wlan3;interface-name:usb0"
+        ";interface-name:eth*\n"
+    )
+
+
+def test_network_manager_conf_drops_trailing_whitespace_before_appending_device_specs() -> None:
+    changed, commands = configure_network_manager_on(
+        "[main]\ndns=none\n\n[keyfile]\nunmanaged-devices=interface-name:usb0;   \n"
+    )
+
+    assert not changed
+    assert written_content(commands) == (
+        "[main]\ndns=none\n\n[keyfile]\n" + "unmanaged-devices=interface-name:usb0;interface-name:eth*\n"
+    )
+
+
+def test_network_manager_conf_does_not_use_an_unmanaged_devices_line_from_another_section() -> None:
+    changed, commands = configure_network_manager_on(
+        "[main]\ndns=none\n\n[keyfile]\n\n[device]\nunmanaged-devices=interface-name:wlan2\n"
+    )
+
+    assert changed
+    assert written_content(commands) == (
+        "[main]\ndns=none\n\n"
+        "[keyfile]\nunmanaged-devices=interface-name:eth*;interface-name:usb0\n\n"
+        "[device]\nunmanaged-devices=interface-name:wlan2\n\n"
+    )
+
+
+def test_network_manager_conf_does_not_match_unmanaged_devices_inside_a_longer_key() -> None:
+    changed, commands = configure_network_manager_on(
+        "[main]\ndns=none\n\n[keyfile]\n"
+        "unmanaged-devices=interface-name:eth*;interface-name:usb0\n"
+        "notunmanaged-devices=interface:eth0\n"
+    )
+
+    assert not changed
+    assert commands == NM_READ_ONLY
 
 
 def test_network_manager_conf_with_the_right_device_specs_is_left_alone() -> None:
     changed, commands = configure_network_manager_on(
         "[main]\ndns=none\n\n[keyfile]\n"
-        "unmanaged-devices=interface-name:eth*;interface-name:en*;interface-name:usb0;interface-name:wlan1\n"
+        "unmanaged-devices=interface-name:eth*;interface-name:usb0;interface-name:wlan1\n"
     )
 
     assert not changed
@@ -1113,7 +1173,7 @@ def test_network_manager_conf_migration_only_changes_the_unmanaged_devices_line(
     )
     expected = existing.replace(
         "interface:eth0;interface:usb0;interface-name:wlan1",
-        "interface-name:eth0;interface-name:usb0;interface-name:wlan1;interface-name:eth*;interface-name:en*",
+        "interface-name:eth0;interface-name:usb0;interface-name:wlan1;interface-name:eth*",
     )
 
     changed, commands = configure_network_manager_on(existing)
@@ -1127,8 +1187,7 @@ def test_network_manager_conf_migration_keeps_a_missing_trailing_newline() -> No
 
     assert changed
     assert written_content(commands) == (
-        "[main]\ndns=none\n[keyfile]\n"
-        "unmanaged-devices=interface-name:eth0;interface-name:eth*;interface-name:en*;interface-name:usb0"
+        "[main]\ndns=none\n[keyfile]\n" "unmanaged-devices=interface-name:eth0;interface-name:eth*;interface-name:usb0"
     )
 
 
@@ -1137,7 +1196,7 @@ def test_network_manager_conf_with_old_device_specs_and_no_dns_gets_both_fixes()
     written = written_content(commands)
 
     assert changed
-    assert "unmanaged-devices=interface-name:eth0;interface-name:eth*;interface-name:en*;interface-name:usb0" in written
+    assert "unmanaged-devices=interface-name:eth0;interface-name:eth*;interface-name:usb0" in written
     assert "interface:" not in written
     assert "dns=none" in written
     assert backups(commands)
@@ -1150,7 +1209,7 @@ def test_network_manager_conf_with_a_single_quote_is_passed_through_verbatim() -
     assert written_content(commands) == (
         "[device]\nwifi.note=it's here\n\n"
         "[main]\ndns=none\n\n"
-        "[keyfile]\nunmanaged-devices=interface-name:eth*;interface-name:en*;interface-name:usb0\n\n"
+        "[keyfile]\nunmanaged-devices=interface-name:eth*;interface-name:usb0\n\n"
     )
 
 
@@ -1161,7 +1220,7 @@ def test_network_manager_conf_with_a_percent_sign_is_passed_through_verbatim() -
     assert written_content(commands) == (
         "[main]\nplugins=ifupdown,keyfile\ndns=none\n\n"
         "[device]\nwifi.foo=100%\n\n"
-        "[keyfile]\nunmanaged-devices=interface-name:eth*;interface-name:en*;interface-name:usb0\n\n"
+        "[keyfile]\nunmanaged-devices=interface-name:eth*;interface-name:usb0\n\n"
     )
 
 

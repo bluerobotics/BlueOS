@@ -781,12 +781,41 @@ def write_network_manager_conf(file_path: str, content: str, backup: bool) -> bo
     return write_file_keeping_owner_and_mode(file_path, content)
 
 
+def append_missing_network_manager_device_specs(match: re.Match[str], required_device_specs: Tuple[str, ...]) -> str:
+    prefix, value = match.groups()
+    value = value.rstrip()
+    # NetworkManager separates device specs with , or ; and a backslash escapes both.
+    specs = [part for part in re.split(r"(?<!\\)[,;]", value) if part]
+    existing_specs = {spec.strip() for spec in specs}
+    missing = [spec for spec in required_device_specs if spec not in existing_specs]
+    if not missing:
+        return match[0]
+    return prefix + ";".join(specs + missing)
+
+
+def log_network_manager_conf_migration(
+    file_path: str, written: bool, has_old_device_spec: bool, has_appended_device_specs: bool
+) -> bool:
+    if not written:
+        return False
+    changes = []
+    if has_old_device_spec:
+        changes.append(
+            "Migrated the old 'interface:' device spec in NetworkManager.conf to 'interface-name:'."
+            " NetworkManager stops managing the devices listed in unmanaged-devices and the host will restart once."
+        )
+    if has_appended_device_specs:
+        changes.append("Added missing device specs to NetworkManager.conf unmanaged-devices.")
+    if changes:
+        logger.warning(f"{' '.join(changes)} Backup: {file_path}.before_networkmanager_fix.bak")
+    return True
+
+
 def configure_network_manager() -> bool:
     """Ensures NetworkManager.conf has dns=none in [main] and unmanaged-devices in [keyfile]"""
     logger.info("Configuring NetworkManager settings...")
     file_path = "/etc/NetworkManager/NetworkManager.conf"
-    required_device_specs = ("interface-name:eth*", "interface-name:en*", "interface-name:usb0")
-    default_device_specs = ";".join(required_device_specs)
+    required_device_specs = ("interface-name:eth*", "interface-name:usb0")
 
     config = configparser.ConfigParser(interpolation=None)
 
@@ -804,7 +833,7 @@ managed=false
 wifi.scan-rand-mac-address=no
 
 [keyfile]
-unmanaged-devices={default_device_specs}
+unmanaged-devices={";".join(required_device_specs)}
 """
         return write_network_manager_conf(file_path, content, backup=False)
 
@@ -822,32 +851,14 @@ unmanaged-devices={default_device_specs}
     )
     has_old_device_spec = migrated != result.stdout
 
-    def append_missing_device_specs(match: re.Match[str]) -> str:
-        prefix, value = match.groups()
-        value = value.rstrip()
-        specs = list(re.finditer(r"(?:\\.|[^\\,;])+", value))
-        existing_specs = {spec[0].strip() for spec in specs}
-        missing = [spec for spec in required_device_specs if spec not in existing_specs]
-        if not missing:
-            return match[0]
-        separator = ";" if specs and specs[-1].end() == len(value) else ""
-        return prefix + value + separator + ";".join(missing)
-
+    before_appending = migrated
     migrated = re.sub(
         r"(^[ \t]*\[keyfile\][^\n]*\n(?:(?![ \t]*\[).*\n)*?^[ \t]*unmanaged-devices[ \t]*=[ \t]*)([^\r\n]*)",
-        append_missing_device_specs,
+        lambda match: append_missing_network_manager_device_specs(match, required_device_specs),
         migrated,
         flags=re.MULTILINE,
     )
-
-    def log_migration(written: bool) -> bool:
-        if written and has_old_device_spec:
-            logger.warning(
-                "Migrated the old 'interface:' device spec in NetworkManager.conf to 'interface-name:'."
-                " NetworkManager stops managing the devices listed in unmanaged-devices and the host will restart"
-                f" once. Backup: {file_path}.before_networkmanager_fix.bak"
-            )
-        return written
+    has_appended_device_specs = migrated != before_appending
 
     config.read_string(migrated)
 
@@ -857,7 +868,16 @@ unmanaged-devices={default_device_specs}
     ):
         if migrated == result.stdout:
             return False
-        return log_migration(write_network_manager_conf(file_path, migrated, backup=True))
+        written = write_network_manager_conf(file_path, migrated, backup=True)
+        log_network_manager_conf_migration(file_path, written, has_old_device_spec, has_appended_device_specs)
+        if written and has_appended_device_specs and not has_old_device_spec:
+            reload_result = run_command("sudo systemctl reload NetworkManager", check=False)
+            if reload_result.returncode != 0:
+                logger.error(
+                    f"Failed to reload NetworkManager after updating unmanaged-devices: {reload_result.stderr}"
+                )
+            return False
+        return written
 
     # Add our settings if needed
     if "main" not in config:
@@ -869,7 +889,7 @@ unmanaged-devices={default_device_specs}
     if "keyfile" not in config:
         config.add_section("keyfile")
     if "unmanaged-devices" not in config["keyfile"]:
-        config["keyfile"]["unmanaged-devices"] = default_device_specs
+        config["keyfile"]["unmanaged-devices"] = ";".join(required_device_specs)
 
     # Write back if changes were made
     content = ""
@@ -879,7 +899,12 @@ unmanaged-devices={default_device_specs}
             content += f"{key}={value}\n"
         content += "\n"
 
-    return log_migration(write_network_manager_conf(file_path, content, backup=True))
+    return log_network_manager_conf_migration(
+        file_path,
+        write_network_manager_conf(file_path, content, backup=True),
+        has_old_device_spec,
+        has_appended_device_specs,
+    )
 
 
 def check_available_space(required_mb: int) -> bool:
