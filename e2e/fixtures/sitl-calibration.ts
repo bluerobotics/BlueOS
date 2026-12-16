@@ -18,11 +18,20 @@ const STILL_RATE = 1
 const LEVEL_TIME = 2_000
 const LEVEL_TIMEOUT = 60_000
 const LEVEL_POLL = 150
+// A healthy EKF3 meets a still simulation well before that, a stale accelerometer bias keeps it off until a reboot
+const STALE_BIAS_TIME = 5_000
 // Hz, slower and two polls in a row can see the same ATTITUDE
 const ATTITUDE_RATE = 10
 // No new ATTITUDE or SIMSTATE for that long and the last one says nothing about now
 const STALE_AFTER = 500
 const ATTITUDE_ID = 30
+const GPS_GLOBAL_ORIGIN_ID = 49
+const EKF_STATUS_REPORT_ID = 193
+const HOME_POSITION_ID = 242
+// EKF_STATUS_FLAGS, a horizontal velocity and an absolute position only come from the GPS on this vehicle
+const EKF_GPS_AIDING = { EKF_VELOCITY_HORIZ: 2, EKF_POS_HORIZ_ABS: 16 }
+const POSITION_TIMEOUT = 60_000
+const REPLY_TIMEOUT = 2_000
 
 type Quaternion = [number, number, number, number]
 interface Sample { message: Record<string, number>, status: { time: { counter: number, frequency: number } } }
@@ -63,6 +72,55 @@ async function latest(page: Page, message: string): Promise<Sample> {
   const response = await page.request.get(`/mavlink2rest/mavlink/vehicles/1/components/1/messages/${message}`)
   expect(response.ok(), `the vehicle should send ${message}`).toBeTruthy()
   return response.json()
+}
+
+// Nothing until the vehicle sent it once
+async function received(page: Page, message: string): Promise<Sample | undefined> {
+  const response = await page.request.get(`/mavlink2rest/mavlink/vehicles/1/components/1/messages/${message}`)
+  return response.ok() ? response.json().catch(() => undefined) : undefined
+}
+
+// Only a reply newer than the request, mavlink2rest keeps the last message from before a reboot. ArduPilot does not
+// answer for a home or an EKF origin it does not have yet
+async function requestMessage(page: Page, message: string, id: number): Promise<Record<string, unknown> | undefined> {
+  const before = (await received(page, message))?.status.time.counter
+  await sendCommand(page, 'MAV_CMD_REQUEST_MESSAGE', [id], `${message} should be requested`)
+  for (const deadline = Date.now() + REPLY_TIMEOUT; Date.now() < deadline;) {
+    await page.waitForTimeout(200)
+    const sample = await received(page, message)
+    if (sample && sample.status.time.counter !== before) {
+      return sample.message
+    }
+  }
+  return undefined
+}
+
+// mavlink2rest gives a bitmask as { bits }
+function bits(value: unknown): number {
+  return typeof value === 'number' ? value : Number((value as { bits?: number } | undefined)?.bits ?? 0)
+}
+
+// ArduPilot sets home once it has a position, the first time it also saves it as mission item 0
+export async function waitHome(page: Page): Promise<void> {
+  await expect(async () => {
+    expect(await requestMessage(page, 'HOME_POSITION', HOME_POSITION_ID), 'the vehicle should send HOME_POSITION')
+      .toBeDefined()
+  }, 'the home position should be set').toPass({ intervals: [1000], timeout: POSITION_TIMEOUT })
+}
+
+// Before a walk, EKF3 has to aid with the GPS from an origin set since the last reboot, the attitude it keeps through
+// the rotations is what the calibrations read
+export async function waitEkfAiding(page: Page): Promise<void> {
+  await expect(async () => {
+    const report = await requestMessage(page, 'EKF_STATUS_REPORT', EKF_STATUS_REPORT_ID)
+    expect(report, 'the vehicle should send EKF_STATUS_REPORT').toBeDefined()
+    const flags = bits(report?.flags)
+    const missing = Object.entries(EKF_GPS_AIDING).filter(([, bit]) => !(flags & bit)).map(([name]) => name)
+    expect(missing, `EKF3 should use the GPS, its flags are ${flags}`).toEqual([])
+    expect(await requestMessage(page, 'GPS_GLOBAL_ORIGIN', GPS_GLOBAL_ORIGIN_ID), 'the EKF origin should be set')
+      .toBeDefined()
+  }, 'EKF3 should use the GPS and have its origin set before the vehicle walks')
+    .toPass({ intervals: [1000], timeout: POSITION_TIMEOUT })
 }
 
 function degrees(radians: number): number {
@@ -135,15 +193,25 @@ export async function holdLevel(page: Page, yaw = 0): Promise<void> {
     return sample.message
   }
   let settledSince = Date.now()
+  let offSince: number | undefined
+  let stale: string | undefined
   await expect(async () => {
     try {
       const [estimate, simulated] = await Promise.all([fresh('ATTITUDE'), fresh('SIMSTATE')])
       const state = `AHRS roll ${degrees(estimate.roll).toFixed(2)} pitch ${degrees(estimate.pitch).toFixed(2)}, `
         + `sim roll ${degrees(simulated.roll).toFixed(2)} pitch ${degrees(simulated.pitch).toFixed(2)}, rates `
         + ['rollspeed', 'pitchspeed', 'yawspeed'].map((rate) => degrees(estimate[rate]).toFixed(2)).join(' ')
-      const level = ['roll', 'pitch'].every((axis) => angleDifference(estimate[axis], simulated[axis]) < LEVEL_TOLERANCE
-        && angleDifference(estimate[axis], 0) < LEVEL_TOLERANCE)
+      const off = ['roll', 'pitch'].some((axis) => angleDifference(estimate[axis], simulated[axis]) >= LEVEL_TOLERANCE)
+      const level = !off && ['roll', 'pitch'].every((axis) => angleDifference(estimate[axis], 0) < LEVEL_TOLERANCE)
       const still = ['rollspeed', 'pitchspeed', 'yawspeed'].every((rate) => Math.abs(degrees(estimate[rate])) < STILL_RATE)
+      offSince = off && still ? offSince ?? Date.now() : undefined
+      if (offSince !== undefined && Date.now() - offSince > STALE_BIAS_TIME) {
+        // Stops the retries, waiting longer would not change anything
+        stale = `EKF3 roll ${degrees(estimate.roll).toFixed(2)} pitch ${degrees(estimate.pitch).toFixed(2)} stays off `
+          + `the simulated roll ${degrees(simulated.roll).toFixed(2)} pitch ${degrees(simulated.pitch).toFixed(2)} `
+          + 'while still, a stale accelerometer bias does not decay: the autopilot needs a reboot after a calibration'
+        return
+      }
       expect(level && still, `the AHRS should be level and still like the simulation: ${state}`).toBeTruthy()
     } catch (error) {
       settledSince = Date.now()
@@ -152,6 +220,9 @@ export async function holdLevel(page: Page, yaw = 0): Promise<void> {
     expect(Date.now() - settledSince, 'the AHRS should stay level').toBeGreaterThan(LEVEL_TIME)
   }, `the vehicle should hold level at yaw ${yaw} with an AHRS that agrees`)
     .toPass({ intervals: [LEVEL_POLL], timeout: LEVEL_TIMEOUT })
+  if (stale) {
+    throw new Error(stale)
+  }
 }
 
 // The frame walks by itself through rotations around every axis, what the compass calibration needs
