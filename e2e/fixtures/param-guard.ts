@@ -61,6 +61,9 @@ declare global {
 export const DEFAULT_VOLATILE: RegExp[] = [
   // Vehicle statistics, the autopilot updates STAT_RUNTIME and echoes it every 30 seconds
   /^STAT_/,
+  // ArduSub (sensors.cpp) recalibrates the barometers on its own whenever it reads an altitude above 0,
+  // as after a calibration, and echoes BARO*_GND_PRESS every 10 seconds
+  /^BARO\d_GND_PRESS$/,
 ]
 
 const enforce = process.env.PARAM_GUARD !== 'report'
