@@ -21,6 +21,8 @@ on:
 jobs:
   python-tests:
     if: github.event.action != 'labeled' || github.event.label.name == 'build-images'
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
 
     env:
@@ -28,10 +30,13 @@ jobs:
 
     steps:
     - name: Checkout
-      uses: actions/checkout@v4
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      with:
+        fetch-depth: 0
+        persist-credentials: false
 
     - name: Set up Python ${{ env.python-version }}
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
       with:
         python-version: ${{ env.python-version }}
 
@@ -45,15 +50,18 @@ jobs:
         enable-cache: true # zizmor: ignore[cache-poisoning] publishes nothing
 
     - name: Run tests
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       run: |
         .hooks/pre-push
 
     - name: Upload coverage
       if: always()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: coverage
-        path: htmlcov
+        path: ./core/htmlcov
         if-no-files-found: ignore
 
 
