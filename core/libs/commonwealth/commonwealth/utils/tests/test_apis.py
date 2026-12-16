@@ -56,7 +56,6 @@ def make_app() -> FastAPI:
     return app
 
 
-# Hand-rolled ASGI call: httpx (TestClient) is not a workspace dependency.
 def call(app: FastAPI, path: str) -> Tuple[int, Dict[str, Any]]:
     sent: List[MutableMapping[str, Any]] = []
 
