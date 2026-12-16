@@ -25,10 +25,37 @@ dependencies = [
   "wifi",
 ]
 
+[dependency-groups]
+dev = [
+  "coverage==7.5.1",
+  "httpx==0.27.2",
+  "nmeasim==1.1.1.0",
+  "pyelftools==0.30",
+  "pyfakefs==5.2.4",
+  "pytest==7.4.2",
+  "pytest-asyncio==0.14.0",
+  "pytest-cov==4.1.0",
+  "pytest-mock==3.10.0",
+  "pytest-timeout==2.1.0",
+  "pytest-xdist==3.9.0",
+]
+# black is not here: black==22.3.0 needs click>=8 and uvicorn==0.13.4 needs click==7. .hooks/pre-push runs it with uvx and click==8.4.2.
+lint = [
+  "isort==5.8",
+  "mypy==1.4.1",
+  "pylint==3.0",
+  "pylint-plugin-utils==0.8.2",
+  "pylint-pydantic==0.3.2",
+  "ruff==0.0.288",
+  "types-requests==2.31.0.2",
+]
+
 [tool.uv]
 # BlueOS only ever runs on linux, and resolving for other platforms drags in
 # windows-only pins (docker 5.0.3 wants pywin32 227) that have no python 3.11 wheels.
 environments = ["sys_platform == 'linux'"]
+# The image installs with a plain `uv sync --locked`: keep the test and lint groups out of it. The hook asks for them.
+default-groups = []
 
 [tool.uv.sources]
 bridges = { workspace = true }
