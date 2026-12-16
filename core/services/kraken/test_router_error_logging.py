@@ -23,7 +23,6 @@ for module_name in _MODULE_NAMES:
 from commonwealth.utils.apis import GenericErrorHandlingRoute  # noqa: E402
 from commonwealth.utils.logs import exception_to_text  # noqa: E402
 from fastapi import APIRouter, FastAPI  # noqa: E402
-from fastapi.dependencies import utils as fastapi_dependencies_utils  # noqa: E402
 from loguru import logger  # noqa: E402
 from starlette.datastructures import UploadFile  # noqa: E402
 
@@ -38,25 +37,20 @@ def _load_router(version: str, name: str) -> Any:
     return router
 
 
-# The extension router declares UploadFile parameters, and FastAPI refuses them without python-multipart.
-# FastAPI 0.105 checks with check_file_field and 0.125 with ensure_multipart_is_installed: patch both to load on each.
-with mock.patch.object(fastapi_dependencies_utils, "check_file_field", lambda *_: None, create=True), mock.patch.object(
-    fastapi_dependencies_utils, "ensure_multipart_is_installed", lambda *_: None, create=True
-):
-    v2_container = _load_router("v2", "container")
-    v2_extension = _load_router("v2", "extension")
-    v2_index = _load_router("v2", "index")
-    v2_jobs = _load_router("v2", "jobs")
-    v2_manifest = _load_router("v2", "manifest")
-    # The v1 routers import these two v2 modules by their package name.
-    _v2_modules = {
-        "api.v2.routers.container": v2_container,
-        "api.v2.routers.extension": v2_extension,
-        "api.v2.routers.manifest": v2_manifest,
-    }
-    with mock.patch.dict(sys.modules, _v2_modules):
-        v1_extension = _load_router("v1", "extension")
-        v1_index = _load_router("v1", "index")
+v2_container = _load_router("v2", "container")
+v2_extension = _load_router("v2", "extension")
+v2_index = _load_router("v2", "index")
+v2_jobs = _load_router("v2", "jobs")
+v2_manifest = _load_router("v2", "manifest")
+# The v1 routers import these two v2 modules by their package name.
+_v2_modules = {
+    "api.v2.routers.container": v2_container,
+    "api.v2.routers.extension": v2_extension,
+    "api.v2.routers.manifest": v2_manifest,
+}
+with mock.patch.dict(sys.modules, _v2_modules):
+    v1_extension = _load_router("v1", "extension")
+    v1_index = _load_router("v1", "index")
 
 for module_name, module in _saved.items():
     if module is not None:
