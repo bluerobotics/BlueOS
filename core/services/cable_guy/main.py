@@ -80,6 +80,10 @@ def set_interfaces_priority(interfaces: List[NetworkInterfaceMetricApi]) -> Any:
 @version(1, 0)
 def add_address(interface_name: str, ip_address: str) -> Any:
     """REST API endpoint to add a static IP address to an ethernet interface."""
+    if not manager.interface_exists(interface_name):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=f"No interface with name '{interface_name}' is present."
+        )
     manager.add_static_ip(interface_name, ip_address)
     manager.save()
 

@@ -137,3 +137,47 @@ def test_missing_static_ip_is_applied_at_once(no_lease: Any) -> None:
     no_lease.current.addresses.clear()
     no_lease.clock[0] += 10
     assert mismatched(no_lease) == ["eth0"]
+
+
+def test_address_on_unknown_interface_is_rejected_and_not_saved(cable_guy: Any) -> None:
+    client = TestClient(cable_guy.app)
+
+    response = client.post("/v1.0/address", params={"interface_name": "nonexistent0", "ip_address": "10.99.99.99"})
+
+    assert response.status_code == 400
+    assert "nonexistent0" in response.json()["detail"]
+    assert "nonexistent0" not in saved_names(cable_guy)
+    cable_guy.manager.network_handler.add_static_ip.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "route, params",
+    [
+        ("/v1.0/dynamic_ip", {}),
+        ("/v1.0/address", {"ip_address": "10.99.99.99"}),
+    ],
+)
+def test_wifi_interface_is_rejected_and_not_saved(
+    cable_guy: Any, monkeypatch: pytest.MonkeyPatch, route: str, params: dict[str, str]
+) -> None:
+    monkeypatch.setattr(psutil, "net_if_addrs", lambda: {"enx0a1b2c": [], "wlan0": []})
+    monkeypatch.setattr(cable_guy.manager, "_get_wifi_interfaces", lambda: ["wlan0"])
+    client = TestClient(cable_guy.app)
+
+    response = client.post(route, params={"interface_name": "wlan0", **params})
+
+    assert response.status_code == 400
+    assert "wlan0" in response.json()["detail"]
+    assert "wlan0" not in saved_names(cable_guy)
+    cable_guy.manager.network_handler.trigger_dynamic_ip_acquisition.assert_not_called()
+    cable_guy.manager.network_handler.add_static_ip.assert_not_called()
+
+
+def test_address_on_ethernet_interface_is_added_and_saved(cable_guy: Any) -> None:
+    client = TestClient(cable_guy.app)
+
+    response = client.post("/v1.0/address", params={"interface_name": "enx0a1b2c", "ip_address": "10.99.99.99"})
+
+    assert response.status_code == 200
+    cable_guy.manager.network_handler.add_static_ip.assert_called_once_with("enx0a1b2c", "10.99.99.99")
+    assert "enx0a1b2c" in saved_names(cable_guy)
