@@ -77,7 +77,7 @@ check_no_fixup_commits() {
     echo "Checking for fixup commits in ${range}..."
     local log matches
     log="$(git log --format='%s (%h)' "$range")"
-    matches="$(printf '%s\n' "$log" | grep -i '^(fixup|rebase|squash)' || true)"
+    matches="$(printf '%s\n' "$log" | grep -iE '^(fixup|rebase|squash)' || true)"
     if [ -n "$matches" ]; then
         echo "Found fixup/rebase/squash commits:"
         echo "$matches"
