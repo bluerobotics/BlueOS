@@ -3,15 +3,28 @@ import sys
 import time
 from pathlib import Path
 from typing import Any, Coroutine, List
+from unittest.mock import MagicMock
 
 import pytest
 
 _WIFI_DIR = str(Path(__file__).resolve().parent)
 sys.path.insert(0, _WIFI_DIR)
 
+# sdbus is not installed in the root environment, restore after import so other collected tests are not affected
+_STUBBED = ("sdbus", "sdbus_async", "sdbus_async.networkmanager", "sdbus_async.networkmanager.enums")
+_previous = {name: sys.modules.get(name) for name in _STUBBED}
+for name in _STUBBED:
+    sys.modules[name] = MagicMock()
+
 from exceptions import BusyError
 from wifi_handlers.networkmanager import networkmanager
 from wifi_handlers.networkmanager.networkmanager import NetworkManagerWifi
+
+for name, previous in _previous.items():
+    if previous is None:
+        del sys.modules[name]
+    else:
+        sys.modules[name] = previous
 
 pytestmark = pytest.mark.asyncio
 
