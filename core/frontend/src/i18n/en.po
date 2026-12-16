@@ -275,6 +275,10 @@ msgid "Adjust if the vehicle reports current draw when there is none flowing."
 msgstr ""
 
 #: src/components/parameter-editor/ServoFunctionRangeEditor.vue
+msgid "Adjust the minimum and maximum PWM values for this servo"
+msgstr ""
+
+#: src/components/parameter-editor/ServoFunctionRangeEditor.vue
 msgid "Adjust the minimum, trim, and maximum PWM values for this servo"
 msgstr ""
 
