@@ -7,6 +7,7 @@ import os
 import re
 import shlex
 import subprocess
+from collections.abc import AsyncIterator
 from pathlib import PurePosixPath
 from typing import Any, Optional
 
@@ -14,7 +15,7 @@ from commonwealth.utils.apis import GenericErrorHandlingRoute, PrettyJSONRespons
 from commonwealth.utils.commands import run_command
 from commonwealth.utils.logs import InterceptHandler, init_logger
 from commonwealth.utils.sentry_config import init_sentry_async
-from fastapi import APIRouter, FastAPI, HTTPException, status
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, status
 from fastapi_versioning import VersionedFastAPI, versioned_api_route
 from loguru import logger
 from pydantic import BaseModel, Field
@@ -228,9 +229,14 @@ def find_device(devices: list[StorageDevice], path: str) -> StorageDevice:
         ) from exception
 
 
+async def hold_mount_lock() -> AsyncIterator[None]:
+    yield
+
+
 storage_router = APIRouter(
     tags=["removable_storage_v1"],
     route_class=versioned_api_route(1, 0),
+    dependencies=[Depends(hold_mount_lock)],
 )
 
 
@@ -241,76 +247,74 @@ async def get_devices() -> DevicesResponse:
 
 @storage_router.post("/devices/mount", response_model=StorageDevice)
 async def mount_device(request: DeviceRequest) -> StorageDevice:
-    async with mount_lock:
-        device = find_device(await discover_devices(), request.path)
-        if device.mounted:
-            if device.managed:
-                return device
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"{device.path} is already mounted outside BlueOS at {device.mount_point}.",
-            )
-        if device.read_only:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"{device.path} is read-only.",
-            )
-
-        target = MOUNT_ROOT / device.name
-        command = (
-            f"sudo mkdir -p -- {shlex.quote(str(target))} && "
-            f"sudo mount -o {shlex.quote(MOUNT_OPTIONS)} -- "
-            f"{shlex.quote(device.path)} {shlex.quote(str(target))}"
+    device = find_device(await discover_devices(), request.path)
+    if device.mounted:
+        if device.managed:
+            return device
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"{device.path} is already mounted outside BlueOS at {device.mount_point}.",
         )
-        result = await run_host(command)
-        if result.returncode != 0:
-            cleanup = f"sudo rmdir -- {shlex.quote(str(target))} 2>/dev/null || true"
-            await run_host(cleanup)
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=command_error(result, f"Failed to mount {device.path}."),
-            )
+    if device.read_only:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"{device.path} is read-only.",
+        )
 
-        return find_device(await discover_devices(), request.path)
+    target = MOUNT_ROOT / device.name
+    command = (
+        f"sudo mkdir -p -- {shlex.quote(str(target))} && "
+        f"sudo mount -o {shlex.quote(MOUNT_OPTIONS)} -- "
+        f"{shlex.quote(device.path)} {shlex.quote(str(target))}"
+    )
+    result = await run_host(command)
+    if result.returncode != 0:
+        cleanup = f"sudo rmdir -- {shlex.quote(str(target))} 2>/dev/null || true"
+        await run_host(cleanup)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=command_error(result, f"Failed to mount {device.path}."),
+        )
+
+    return find_device(await discover_devices(), request.path)
 
 
 @storage_router.post("/devices/unmount", response_model=StorageDevice)
 async def unmount_device(request: DeviceRequest) -> StorageDevice:
-    async with mount_lock:
-        device = find_device(await discover_devices(), request.path)
-        if not device.mounted:
-            return device
-        if not device.managed or not device.mount_point:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"{device.path} is mounted outside BlueOS and cannot be unmounted here.",
-            )
-
-        target = PurePosixPath(device.mount_point)
-        if not is_managed_mount(str(target)):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid managed mount point.",
-            )
-        command = (
-            f"sudo umount -- {shlex.quote(str(target))} && "
-            f"(sudo rmdir -- {shlex.quote(str(target))} 2>/dev/null || true)"
+    device = find_device(await discover_devices(), request.path)
+    if not device.mounted:
+        return device
+    if not device.managed or not device.mount_point:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"{device.path} is mounted outside BlueOS and cannot be unmounted here.",
         )
-        result = await run_host(command)
-        if result.returncode != 0:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=command_error(result, f"Failed to unmount {device.path}; the device may be busy."),
-            )
 
-        return device.model_copy(
-            update={
-                "mount_point": None,
-                "mounted": False,
-                "managed": False,
-                "writable": False,
-            }
+    target = PurePosixPath(device.mount_point)
+    if not is_managed_mount(str(target)):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid managed mount point.",
         )
+    command = (
+        f"sudo umount -- {shlex.quote(str(target))} && "
+        f"(sudo rmdir -- {shlex.quote(str(target))} 2>/dev/null || true)"
+    )
+    result = await run_host(command)
+    if result.returncode != 0:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=command_error(result, f"Failed to unmount {device.path}; the device may be busy."),
+        )
+
+    return device.model_copy(
+        update={
+            "mount_point": None,
+            "mounted": False,
+            "managed": False,
+            "writable": False,
+        }
+    )
 
 
 fast_api_app = FastAPI(
