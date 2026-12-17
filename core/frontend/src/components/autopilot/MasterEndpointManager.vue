@@ -69,6 +69,7 @@
 <script lang="ts">
 import Vue from 'vue'
 
+import { defaultSerialPlace } from '@/components/autopilot/AutopilotManagerUpdater'
 import Notifier from '@/libs/notifier'
 import autopilot from '@/store/autopilot_manager'
 import beacon from '@/store/beacon'
@@ -152,8 +153,9 @@ export default Vue.extend({
       }
       return isSocketPort(input) || isBaudrate(input) ? true : 'Invalid Port/Baudrate.'
     },
-    updateDefaultPlace(): void {
-      switch (this.endpoint.connection_type) {
+    async updateDefaultPlace(): Promise<void> {
+      const { connection_type } = this.endpoint
+      switch (connection_type) {
         case EndpointType.udpin:
         case EndpointType.tcpin:
           this.endpoint.place = '0.0.0.0'
@@ -162,8 +164,12 @@ export default Vue.extend({
         case EndpointType.tcpout:
           this.endpoint.place = this.user_ip_address
           break
-        default:
-          this.endpoint.place = '/dev/ttyAMA1' // Serial3
+        default: {
+          const place = await defaultSerialPlace(this.endpoint.place)
+          if (this.endpoint.connection_type === connection_type) {
+            this.endpoint.place = place
+          }
+        }
       }
     },
     async fetchCurrentEndpoint(): Promise<void> {
