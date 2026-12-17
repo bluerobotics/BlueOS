@@ -6,15 +6,19 @@ import { Locator, Page } from '@playwright/test'
 
 import {
   BACKEND_TIMEOUT, changeBoard, currentVehicle, currentVersion, INSTALL_TIMEOUT, installFirmware, openAutopilot,
-  openFirmwares, OriginalBoard, restartAutopilot, restartWith, restoreBoard, saveBoard, setSitlFrame, sitlFrame,
+  openFirmwares, OriginalBoard, rebootFromPrompt, restartAutopilot, restartWith, restoreBoard, saveBoard, setSitlFrame,
+  sitlFrame,
 } from '@/fixtures/autopilot'
+import { expect, ParamExpectation, test } from '@/fixtures/param-guard'
 import {
   parameterValue, readParameter, readParameters, saveParameters, searchParameter, waitParameters, writeParameter,
   writeParameters,
 } from '@/fixtures/parameters'
-import { setAttitude, stopMoving, walkPoses } from '@/fixtures/sitl-calibration'
+import {
+  holdLevel, latestAckCounter, setAttitude, spinRoll, stopMoving, waitCommandAck, waitEkfAiding, waitHome, walkPoses,
+} from '@/fixtures/sitl-calibration'
 import { closeDialog, openSelect } from '@/fixtures/ui'
-import { expect, preparePage, test } from '@/fixtures/vehicle'
+import { preparePage } from '@/fixtures/vehicle'
 
 // The calibration frame only follows servos 5 to 8 when nothing else drives them, so the two motors there move to 11
 // and 12. The sensor errors come from ArduPilot's own autotest, the calibrations should find them back.
@@ -40,6 +44,75 @@ const UNCALIBRATED_ACCEL = Object.fromEntries(['INS_ACC', 'INS_ACC2'].flatMap((p
 // Everything the tests or the calibrations write, put back from the saved file at the end
 const TOUCHED = /^(SIM_|SERVO\d+_FUNCTION|COMPASS_|INS_|AHRS_TRIM|BARO\d_GND|BARO_ALT_OFFSET)/
 
+// The calibrations save every value they own, the ones a scenario does not check can be anything or stay as they were
+const anyValue = () => true
+const unchanged = (value: number, before: number | undefined) => value === before
+const near = (value: number, tolerance: number): ParamExpectation => ({ near: value, tolerance })
+
+// NAME_X, NAME_Y and NAME_Z, with the same expectation or one per axis
+function axes(name: string, expectation: ParamExpectation | ParamExpectation[]): Record<string, ParamExpectation> {
+  return Object.fromEntries(['X', 'Y', 'Z']
+    .map((axis, index) => [`${name}_${axis}`, Array.isArray(expectation) ? expectation[index] : expectation]))
+}
+
+// What ArduPilot saves after a gyroscope calibration. It also runs one before the full accelerometer and the level
+// calibrations, and at boot once INS_GYR_CAL is 1. SITL has two IMUs, the third one is saved empty
+const GYRO_CALIBRATION: Record<string, ParamExpectation> = {
+  // rad/s, the bias of Scenario 1 stays in the simulation
+  ...axes('INS_GYROFFS', near(0, 0.05)),
+  ...axes('INS_GYR2OFFS', near(0, 0.05)),
+  ...axes('INS_GYR3OFFS', 0),
+  INS_GYR1_CALTEMP: anyValue,
+  INS_GYR2_CALTEMP: anyValue,
+  INS_GYR_ID: unchanged,
+  INS_GYR2_ID: unchanged,
+  INS_GYR3_ID: unchanged,
+}
+const ACCEL_BIAS = Object.values(FAKE_ACCEL_BIAS).map((bias) => near(bias, 0.1))
+// Both accelerometer calibrations save the missing third IMU as never calibrated, a zero scale included
+const ACCEL_CALIBRATION: Record<string, ParamExpectation> = {
+  ...axes('INS_ACCOFFS', ACCEL_BIAS),
+  ...axes('INS_ACC2OFFS', near(0, 0.1)),
+  ...axes('INS_ACC3OFFS', 0),
+  ...axes('INS_ACC3SCAL', 0),
+  INS_ACC1_CALTEMP: anyValue,
+  INS_ACC2_CALTEMP: anyValue,
+  INS_ACC_ID: unchanged,
+  INS_ACC2_ID: unchanged,
+  INS_ACC3_ID: 0,
+}
+
+// Radians, only computed in memory from the GPS position, so 0 after a reboot until the position is known again
+const declinationOrZero = (value: number, before: number | undefined) =>
+  value === 0 || (before !== undefined && Math.abs(value - before) < 0.001)
+// What ArduSub writes when it boots: the depth sensor as the primary barometer and the altitude noise that goes with
+// it, the IMU ids, the barometer calibration and the gyroscope calibration Scenario 2 asked for
+const BOOT_WRITES: Record<string, ParamExpectation> = {
+  BARO_PRIMARY: unchanged,
+  BARO_ALT_OFFSET: 0,
+  EK3_ALT_M_NSE: unchanged,
+  INS_ACC_ID: unchanged,
+  INS_ACC2_ID: unchanged,
+  ...GYRO_CALIBRATION,
+  COMPASS_DEC: declinationOrZero,
+}
+// Written at boot too, but EKF2 is not built in and its parameters are not listed
+const UNLISTED_BOOT_WRITES = /^EK2_ALT_M_NSE$/
+
+// What a compass calibration saves for each of the three compasses, the offsets can be given per compass and axis
+function compassCalibration(
+  offsets: ParamExpectation | ParamExpectation[][], diagonals: ParamExpectation = unchanged,
+  offDiagonals: ParamExpectation = unchanged, scale: ParamExpectation = unchanged,
+): Record<string, ParamExpectation> {
+  return Object.assign({}, ...['', '2', '3'].map((index, compass) => ({
+    ...axes(`COMPASS_OFS${index}`, Array.isArray(offsets) ? offsets[compass] : offsets),
+    ...axes(`COMPASS_DIA${index}`, diagonals),
+    ...axes(`COMPASS_ODI${index}`, offDiagonals),
+    [`COMPASS_SCALE${index}`]: scale,
+    [`COMPASS_DEV_ID${index}`]: unchanged,
+  })))
+}
+
 // Degrees, what ArduPilot's sitl_accelcal sends for each prompt
 const ACCEL_POSES: [RegExp, number, number][] = [
   [/on a level surface/, 0, 0],
@@ -53,6 +126,9 @@ const ACCEL_POSES: [RegExp, number, number][] = [
 const COMPASS_TIMEOUT = 240_000
 // The quick calibration rejects another one for 5 seconds
 const CALIBRATION_COOLDOWN = 5_000
+// mGauss. The frontend truncates the latitude and longitude with parseInt, which shifts each axis by up to ~1.2 mG at
+// the SITL home
+const LARGE_VEHICLE_OFFSET_TOLERANCE = 3
 // kg/m³ and m/s², what ArduSub's SITL uses to turn depth into pressure (AP_Baro::SimpleUnderWaterAtmosphere)
 const WATER_DENSITY = 1024
 const GRAVITY = 9.80665
@@ -143,6 +219,12 @@ test.describe.serial('Vehicle Setup calibration', () => {
     await restartAutopilot(page)
     await page.goto('/vehicle/parameters')
     await waitParameters(page)
+    // The first home ArduPilot sets is saved as mission item 0, that MIS_TOTAL 0 -> 1 must not land in a test
+    await waitHome(page)
+    await expect.poll(() => readParameter(page, 'MIS_TOTAL'), {
+      message: 'home should be saved as the first mission item',
+      timeout: BACKEND_TIMEOUT,
+    }).toBeGreaterThanOrEqual(1)
     await setAttitude(page, 0, 0)
     await page.close()
   })
@@ -162,11 +244,24 @@ test.describe.serial('Vehicle Setup calibration', () => {
     await openAutopilot(page)
     await setSitlFrame(page, original.frame)
     await restoreBoard(page, original)
+    // Both restart the autopilot, ArduPilot writes COMPASS_DEC once its GPS position comes back: that must happen
+    // here and not in the next spec, which then does not depend on a GPS on bench vehicles
+    if (original.board === 'SITL') {
+      await waitEkfAiding(page)
+      await waitHome(page)
+    }
     await page.close()
   })
 
-  test('Scenario 1: the gyroscope calibration finds the simulated bias', async ({ page }) => {
+  test('Scenario 1: the gyroscope calibration finds the simulated bias', async ({ page, params }) => {
     await writeParameters(page, FAKE_GYRO_BIAS)
+    await params.baseline()
+    params.expect({
+      ...GYRO_CALIBRATION,
+      // The same 2 mrad/s as on the page, the second IMU has no bias
+      ...axes('INS_GYROFFS', Object.values(FAKE_GYRO_BIAS).map((bias) => near(bias, 0.002))),
+      ...axes('INS_GYR2OFFS', near(0, 0.002)),
+    })
     await setAttitude(page, 0, 0)
     await openConfigure(page, 'gyroscope', 'gyro-calibrate-button')
     await page.getByTestId('gyro-calibrate-button').click()
@@ -183,7 +278,8 @@ test.describe.serial('Vehicle Setup calibration', () => {
     }, 'the offsets should show the bias').toPass({ timeout: BACKEND_TIMEOUT })
   })
 
-  test('Scenario 2: calibrating the gyroscopes automatically is saved', async ({ page }) => {
+  test('Scenario 2: calibrating the gyroscopes automatically is saved', async ({ page, params }) => {
+    params.expect({ INS_GYR_CAL: 1 })
     const showGyroCal = async (text: string) => {
       await page.goto('/vehicle/parameters')
       await waitParameters(page)
@@ -204,8 +300,22 @@ test.describe.serial('Vehicle Setup calibration', () => {
       .toPass({ timeout: BACKEND_TIMEOUT * 2 })
   })
 
-  test('Scenario 3: the full accelerometer calibration goes through the six poses', async ({ page }) => {
+  test('Scenario 3: the full accelerometer calibration goes through the six poses', async ({ page, params }) => {
     await writeParameters(page, { ...FAKE_ACCEL_BIAS, ...UNCALIBRATED_ACCEL })
+    await params.baseline()
+    params.expect({
+      // It ends with a reboot, EKF3 keeps the old bias until then and ArduPilot refuses to arm
+      ...BOOT_WRITES,
+      ...GYRO_CALIBRATION,
+      ...ACCEL_CALIBRATION,
+      ...axes('INS_ACCSCAL', near(1, 0.01)),
+      ...axes('INS_ACC2SCAL', near(1, 0.01)),
+      // From the level pose, which is the simulated level
+      AHRS_TRIM_X: near(0, 0.01),
+      AHRS_TRIM_Y: near(0, 0.01),
+      AHRS_TRIM_Z: 0,
+    })
+    params.ignore(UNLISTED_BOOT_WRITES)
     await openConfigure(page, 'accelerometer', 'full-accel-calibration-button')
     const uncalibrated = page.getByTestId('accelerometer-calibration').filter({ hasText: 'Needs calibration' })
     // The page reloads, the parameters take a while to arrive again
@@ -234,13 +344,27 @@ test.describe.serial('Vehicle Setup calibration', () => {
     // The dialog closes on success, the result is read from the page
     await expect(dialog, 'the dialog should close when it succeeds').toBeHidden({ timeout: BACKEND_TIMEOUT })
     await expect(uncalibrated, 'every accelerometer should be calibrated').toHaveCount(0, { timeout: BACKEND_TIMEOUT })
+    // Before anything navigates: a page.goto reloads the app and forgets that a reboot was asked for
+    await rebootFromPrompt(page, 'the full accelerometer calibration')
+    // ArduSub writes the barometer calibration and the declination while it boots and finds its position, those
+    // belong to this scenario and not the next one
+    await waitEkfAiding(page)
+    // The offsets are saved, they survive the reboot
     const offsets = await readParameters(page, ['INS_ACCOFFS_X', 'INS_ACCOFFS_Y', 'INS_ACCOFFS_Z'])
     expectNear(offsets.INS_ACCOFFS_X, FAKE_ACCEL_BIAS.SIM_ACC1_BIAS_X, 0.1, 'INS_ACCOFFS_X')
     expectNear(offsets.INS_ACCOFFS_Y, FAKE_ACCEL_BIAS.SIM_ACC1_BIAS_Y, 0.1, 'INS_ACCOFFS_Y')
     expectNear(offsets.INS_ACCOFFS_Z, FAKE_ACCEL_BIAS.SIM_ACC1_BIAS_Z, 0.1, 'INS_ACCOFFS_Z')
   })
 
-  test('Scenario 4: the quick accelerometer calibration', async ({ page }) => {
+  test('Scenario 4: the quick accelerometer calibration', async ({ page, params }) => {
+    // It only finds offsets, keeps the scales at 1 and zeroes the trims, the missing IMU loses its gyroscope offsets
+    params.expect({
+      ...ACCEL_CALIBRATION,
+      ...axes('INS_ACCSCAL', 1),
+      ...axes('INS_ACC2SCAL', 1),
+      ...axes('INS_GYR3OFFS', 0),
+      ...axes('AHRS_TRIM', 0),
+    })
     await setAttitude(page, 0, 0)
     await openConfigure(page, 'accelerometer', 'quick-accel-calibration-button')
     await page.getByTestId('quick-accel-calibration-button').click()
@@ -251,7 +375,7 @@ test.describe.serial('Vehicle Setup calibration', () => {
     await expect(quick, 'the dialog should close by itself').toBeHidden()
   })
 
-  test('Scenario 5: the level horizon trims a small tilt', async ({ page }) => {
+  test('Scenario 5: the level horizon trims a small tilt', async ({ page, params }) => {
     const roll = 3
     await page.waitForTimeout(CALIBRATION_COOLDOWN)
     await setAttitude(page, roll, 0)
@@ -269,10 +393,18 @@ test.describe.serial('Vehicle Setup calibration', () => {
     expect(trim.AHRS_TRIM_X, `AHRS_TRIM_X should be ${roll} degrees`).toBeCloseTo(roll * Math.PI / 180, 2)
     expect(trim.AHRS_TRIM_Y, 'AHRS_TRIM_Y should be 0, there is no pitch').toBeCloseTo(0, 2)
     expect(trim.AHRS_TRIM_Z, 'AHRS_TRIM_Z should be kept').toBe(yaw)
+    params.expect({
+      ...GYRO_CALIBRATION,
+      AHRS_TRIM_X: near(roll * Math.PI / 180, 0.005),
+      AHRS_TRIM_Y: near(0, 0.005),
+      AHRS_TRIM_Z: unchanged,
+    })
+    // Before the trims are put back, the cleanup is not something to check
+    await params.verify()
     await writeParameters(page, { AHRS_TRIM_X: 0, AHRS_TRIM_Y: 0 })
   })
 
-  test('Scenario 6: the full compass calibration, from uncalibrated to calibrated', async ({ page }) => {
+  test('Scenario 6: the full compass calibration, from uncalibrated to calibrated', async ({ page, params }) => {
     const uncalibrated: Record<string, number> = {}
     for (const index of ['', '2', '3']) {
       for (const axis of ['X', 'Y', 'Z']) {
@@ -281,7 +413,18 @@ test.describe.serial('Vehicle Setup calibration', () => {
       }
     }
     await writeParameters(page, uncalibrated)
+    await params.baseline()
+    params.expect({
+      // It ends with a reboot, ArduPilot refuses to arm until then
+      ...BOOT_WRITES,
+      // Starting a compass calibration turns compass learning off
+      COMPASS_LEARN: 0,
+      // From zero to the simulated offsets, the simulated compasses are perfect otherwise, up to the fit noise
+      ...compassCalibration('changed', near(1, 0.01), near(0, 0.01), near(1, 0.01)),
+    })
+    params.ignore(UNLISTED_BOOT_WRITES)
     await setAttitude(page, 0, 0)
+    await waitEkfAiding(page)
     await openConfigure(page, 'compass', 'full-compass-calibration-panel')
     await expect(compassChips(page).first(), 'the compasses should need calibration')
       .toHaveText('Calibration Needed', { timeout: BACKEND_TIMEOUT })
@@ -305,9 +448,19 @@ test.describe.serial('Vehicle Setup calibration', () => {
       .toContainText('Calibration finished', { timeout: 30_000 })
     await page.getByTestId('full-compass-calibration-dismiss-button').click()
     await expect(compass, 'the dialog should close').toBeHidden()
+    await rebootFromPrompt(page, 'the compass calibration')
+    // ArduSub writes the barometer calibration and the declination while it boots and finds its position, those
+    // belong to this scenario and not the next one
+    await waitEkfAiding(page)
   })
 
-  test('Scenario 7: cancelling the compass calibration', async ({ page }) => {
+  test('Scenario 7: cancelling the compass calibration', async ({ page, params }) => {
+    params.expect({
+      COMPASS_LEARN: 0,
+      // Starting again after a successful calibration saves that result once more: ArduPilot clears its saved flag
+      // before resetting the calibrators, and the calibration thread autosaves the old success in between
+      ...compassCalibration(unchanged),
+    })
     await setAttitude(page, 0, 0)
     const compass = await openCompassDialog(page, 'full-compass-calibration', 'Onboard Compass Calibration')
     const calibrate = page.getByTestId('full-compass-calibration-calibrate-button')
@@ -320,9 +473,27 @@ test.describe.serial('Vehicle Setup calibration', () => {
     await closeDialog(page, compass, 'full-compass-calibration-title')
   })
 
-  test('Scenario 8: the large vehicle calibration while facing north, then a reboot', async ({ page }) => {
+  test('Scenario 8: the large vehicle calibration while facing north, then a reboot', async ({ page, params }) => {
+    // Simulated compass n is off by SIM_MAGn_OFS, and COMPASS_OFSn comes out as the same values, sign included
+    const simulated = await params.snapshot()
+    const offsets = [1, 2, 3].map((compass) => ['X', 'Y', 'Z'].map((axis) => {
+      const name = `SIM_MAG${compass}_OFS_${axis}`
+      expect(simulated[name], `${name} should exist`).toBeDefined()
+      return near(simulated[name], LARGE_VEHICLE_OFFSET_TOLERANCE)
+    }))
+    // From zero, the defaults already are the simulated offsets and a calibration that did nothing would match them
+    await writeParameters(page, Object.fromEntries(['', '2', '3']
+      .flatMap((index) => ['X', 'Y', 'Z'].map((axis) => [`COMPASS_OFS${index}_${axis}`, 0]))))
+    await params.baseline()
+    params.expect({
+      ...BOOT_WRITES,
+      // Only offsets, the soft iron correction is reset
+      ...compassCalibration(offsets, 1, 0),
+    })
+    params.ignore(UNLISTED_BOOT_WRITES)
     await setAttitude(page, 0, 0, 0)
     const large = await openCompassDialog(page, 'large-vehicle-calibration', 'Large Vehicle Compass Calibration')
+    await holdLevel(page, 0)
     await page.getByTestId('large-vehicle-calibration-calibrate-button').click()
     await expect(page.getByTestId('large-vehicle-calibration-status'), 'it should succeed')
       .toContainText('Calibration finished', { timeout: 30_000 })
@@ -342,7 +513,9 @@ test.describe.serial('Vehicle Setup calibration', () => {
       .toHaveText(/Unsupported firmware \(4\.7\.\d+\)/)
   })
 
-  test('Scenario 10: the barometer calibration', async ({ page }) => {
+  test('Scenario 10: the barometer calibration', async ({ page, params }) => {
+    // Pa, the pressure at the surface becomes the ground pressure of each barometer
+    params.expect({ BARO_ALT_OFFSET: 0, BARO1_GND_PRESS: near(101325, 5000), BARO2_GND_PRESS: near(101325, 5000) })
     // Readings are up to SIM_BARO_RND meters off each, so two can be twice that apart
     const tolerance = 2 * await readParameter(page, 'SIM_BARO_RND') * HPA_PER_METER
     await openConfigure(page, 'baro', 'baro-calibrate-button')
@@ -359,7 +532,15 @@ test.describe.serial('Vehicle Setup calibration', () => {
     }).toPass({ timeout: BACKEND_TIMEOUT })
   })
 
-  test('Scenario 11: the full accelerometer calibration fails when a pose repeats', async ({ page }) => {
+  test('Scenario 11: the full accelerometer calibration fails when a pose repeats', async ({ page, params }) => {
+    params.expect({
+      ...GYRO_CALIBRATION,
+      // ArduPilot drops the accelerometer calibration in memory when one fails, until the next boot
+      ...axes('INS_ACCOFFS', 0),
+      ...axes('INS_ACC2OFFS', 0),
+      ...axes('INS_ACCSCAL', 1),
+      ...axes('INS_ACC2SCAL', 1),
+    })
     await page.waitForTimeout(CALIBRATION_COOLDOWN)
     await startFullAccel(page)
     // Always the level pose, the second sample is too close to the first
@@ -371,17 +552,31 @@ test.describe.serial('Vehicle Setup calibration', () => {
     await expect(page.getByTestId('full-accel-calibration-dialog'), 'Ok should close the dialog').toBeHidden()
   })
 
-  test('Scenario 12: the quick accelerometer calibration fails while moving', async ({ page }) => {
+  test('Scenario 12: the quick accelerometer calibration fails while moving', async ({ page, params }) => {
+    // It resets every IMU slot in memory without an echo and only restores the IMUs it has, so the missing third one
+    // keeps a scale of 1 where the calibrations before saved 0
+    params.expect(axes('INS_ACC3SCAL', 1))
     await page.waitForTimeout(CALIBRATION_COOLDOWN)
     await openConfigure(page, 'accelerometer', 'quick-accel-calibration-button')
-    await walkPoses(page)
+    await waitEkfAiding(page)
+    // Not walkPoses: its rotations around the world Z axis keep gravity constant in the body frame for 6 s, long
+    // enough for the calibration to succeed
+    await spinRoll(page)
     await page.getByTestId('quick-accel-calibration-button').click()
+    const beforeAck = await latestAckCounter(page)
     await page.getByTestId('quick-accel-calibration-start-button').click()
+    // QuickAccelerometerCalibration.vue gives up after 5 s, before simple_accel_cal() fails at ~10.8 s, so the page
+    // says "no answer from the vehicle" instead of MAV_RESULT_FAILED
     await expect(page.getByTestId('quick-accel-calibration-failure'), 'it should say it failed')
       .toContainText(/Calibration failed/, { timeout: 15_000 })
+    // ArduPilot's own answer, and simple_accel_cal() done before the parameters are compared
+    await waitCommandAck(page, 'MAV_CMD_PREFLIGHT_CALIBRATION', 'MAV_RESULT_FAILED', beforeAck)
+    await stopMoving(page)
   })
 
-  test('Scenario 13: the level horizon fails past 10 degrees', async ({ page }) => {
+  test('Scenario 13: the level horizon fails past 10 degrees', async ({ page, params }) => {
+    // The gyroscope calibration before the trims still succeeds
+    params.expect(GYRO_CALIBRATION)
     await page.waitForTimeout(CALIBRATION_COOLDOWN)
     await setAttitude(page, 20, 0)
     await openConfigure(page, 'accelerometer', 'level-horizon-button')
@@ -393,9 +588,12 @@ test.describe.serial('Vehicle Setup calibration', () => {
     await expect(calibrate, 'it can try again').toBeEnabled()
   })
 
-  test('Scenario 14: the compass calibration fails with an impossible fit', async ({ page }) => {
+  test('Scenario 14: the compass calibration fails with an impossible fit', async ({ page, params }) => {
     await writeParameter(page, 'COMPASS_CAL_FIT', 0.001)
+    await params.baseline()
+    params.expect({ COMPASS_LEARN: 0 })
     await openCompassDialog(page, 'full-compass-calibration', 'Onboard Compass Calibration')
+    await waitEkfAiding(page)
     await page.getByTestId('full-compass-calibration-calibrate-button').click()
     await walkPoses(page)
     const status = page.getByTestId('full-compass-calibration-status')
