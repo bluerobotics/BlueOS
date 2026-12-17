@@ -14,7 +14,9 @@ import {
   parameterValue, readParameter, readParameters, saveParameters, searchParameter, waitParameters, writeParameter,
   writeParameters,
 } from '@/fixtures/parameters'
-import { holdLevel, setAttitude, stopMoving, waitEkfAiding, waitHome, walkPoses } from '@/fixtures/sitl-calibration'
+import {
+  holdLevel, latestAckCounter, setAttitude, spinRoll, stopMoving, waitCommandAck, waitEkfAiding, waitHome, walkPoses,
+} from '@/fixtures/sitl-calibration'
 import { closeDialog, openSelect } from '@/fixtures/ui'
 import { preparePage } from '@/fixtures/vehicle'
 
@@ -242,6 +244,12 @@ test.describe.serial('Vehicle Setup calibration', () => {
     await openAutopilot(page)
     await setSitlFrame(page, original.frame)
     await restoreBoard(page, original)
+    // Both restart the autopilot, ArduPilot writes COMPASS_DEC once its GPS position comes back: that must happen
+    // here and not in the next spec, which then does not depend on a GPS on bench vehicles
+    if (original.board === 'SITL') {
+      await waitEkfAiding(page)
+      await waitHome(page)
+    }
     await page.close()
   })
 
@@ -551,11 +559,19 @@ test.describe.serial('Vehicle Setup calibration', () => {
     await page.waitForTimeout(CALIBRATION_COOLDOWN)
     await openConfigure(page, 'accelerometer', 'quick-accel-calibration-button')
     await waitEkfAiding(page)
-    await walkPoses(page)
+    // Not walkPoses: its rotations around the world Z axis keep gravity constant in the body frame for 6 s, long
+    // enough for the calibration to succeed
+    await spinRoll(page)
     await page.getByTestId('quick-accel-calibration-button').click()
+    const beforeAck = await latestAckCounter(page)
     await page.getByTestId('quick-accel-calibration-start-button').click()
+    // QuickAccelerometerCalibration.vue gives up after 5 s, before simple_accel_cal() fails at ~10.8 s, so the page
+    // says "no answer from the vehicle" instead of MAV_RESULT_FAILED
     await expect(page.getByTestId('quick-accel-calibration-failure'), 'it should say it failed')
       .toContainText(/Calibration failed/, { timeout: 15_000 })
+    // ArduPilot's own answer, and simple_accel_cal() done before the parameters are compared
+    await waitCommandAck(page, 'MAV_CMD_PREFLIGHT_CALIBRATION', 'MAV_RESULT_FAILED', beforeAck)
+    await stopMoving(page)
   })
 
   test('Scenario 13: the level horizon fails past 10 degrees', async ({ page, params }) => {
