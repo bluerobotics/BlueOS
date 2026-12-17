@@ -559,7 +559,8 @@ class Extension:
         Args:
             tar_content: The binary content of the tar file
         """
-        async with DockerCtx() as client:
+        # import_image has no timeout argument; timeout=0 disables aiodocker's 300 s default for long tar uploads
+        async with DockerCtx(timeout=0) as client:
             response = client.images.import_image(tar_content, stream=True)
             async for line in response:
                 if isinstance(line, dict) and "stream" in line:
