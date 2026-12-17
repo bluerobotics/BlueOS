@@ -5,6 +5,13 @@ import { expect, Page } from '@playwright/test'
 const STOP = 1000
 const HOLD_ATTITUDE = 1150
 const WALK_POSES = 1250
+// Angular velocity mode, 360 * (1450 - 1300) / 700 ~ 77 deg/s around the axis given by servos 6, 7 and 8
+const SPIN = 1450
+// Degrees per second, the spin is confirmed once the simulated gyroscope sees that much
+const SPIN_RATE = 30
+const SPIN_TIMEOUT = 15_000
+// simple_accel_cal() takes ~10.8 s to give up on a moving vehicle
+const ACK_TIMEOUT = 25_000
 // Degrees, the frame creeps towards the asked attitude and a sample taken while it still turns is off the sphere
 // the accelerometer fit expects
 const ATTITUDE_TOLERANCE = 1
@@ -35,6 +42,10 @@ const REPLY_TIMEOUT = 2_000
 
 type Quaternion = [number, number, number, number]
 interface Sample { message: Record<string, number>, status: { time: { counter: number, frequency: number } } }
+// mavlink2rest gives an enum as { type }
+interface AckSample extends Omit<Sample, 'message'> {
+  message: { command: { type: string }, result: { type: string } }
+}
 
 function toPwm(degrees: number): number {
   return 1500 + Math.round(degrees * 500 / 180)
@@ -75,7 +86,7 @@ async function latest(page: Page, message: string): Promise<Sample> {
 }
 
 // Nothing until the vehicle sent it once
-async function received(page: Page, message: string): Promise<Sample | undefined> {
+async function received<T = Sample>(page: Page, message: string): Promise<T | undefined> {
   const response = await page.request.get(`/mavlink2rest/mavlink/vehicles/1/components/1/messages/${message}`)
   return response.ok() ? response.json().catch(() => undefined) : undefined
 }
@@ -230,6 +241,39 @@ export async function walkPoses(page: Page): Promise<void> {
   await setServo(page, 5, WALK_POSES)
 }
 
+// The frame rolls around its X axis without stopping, so gravity keeps turning in the body frame, which walkPoses does
+// not guarantee. Returns once the simulated gyroscope sees the spin
+export async function spinRoll(page: Page): Promise<void> {
+  await setServo(page, 6, 2000)
+  await setServo(page, 7, 1500)
+  await setServo(page, 8, 1500)
+  await setServo(page, 5, SPIN)
+  await expect.poll(async () => Math.abs(degrees((await latest(page, 'SIMSTATE')).message.xgyro)), {
+    message: `the vehicle should roll at ${SPIN_RATE} deg/s or more`,
+    timeout: SPIN_TIMEOUT,
+  }).toBeGreaterThanOrEqual(SPIN_RATE)
+}
+
 export async function stopMoving(page: Page): Promise<void> {
   await setServo(page, 5, STOP)
+}
+
+// Taken before an action, so waitCommandAck only accepts a COMMAND_ACK sent after it
+export async function latestAckCounter(page: Page): Promise<number | undefined> {
+  return (await received<AckSample>(page, 'COMMAND_ACK'))?.status.time.counter
+}
+
+// What ArduPilot answered, which can come after the page stopped waiting for it
+export async function waitCommandAck(
+  page: Page, command: string, expectedResult: string, beforeCounter?: number,
+): Promise<void> {
+  let ack: AckSample['message'] | undefined
+  await expect.poll(async () => {
+    const sample = await received<AckSample>(page, 'COMMAND_ACK')
+    if (sample && sample.status.time.counter !== beforeCounter && sample.message.command?.type === command) {
+      ack = sample.message
+    }
+    return ack !== undefined
+  }, { message: `the vehicle should answer ${command}`, intervals: [200], timeout: ACK_TIMEOUT }).toBe(true)
+  expect(ack?.result?.type, `the vehicle should answer ${command} with ${expectedResult}`).toBe(expectedResult)
 }
