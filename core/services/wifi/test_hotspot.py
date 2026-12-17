@@ -22,7 +22,6 @@ _STUBBED = (
     "commonwealth.settings",
     "commonwealth.settings.manager",
     "commonwealth.settings.settings",
-    "fastapi",
 )
 _previous = {name: sys.modules.get(name) for name in _STUBBED}
 for name in _STUBBED:
