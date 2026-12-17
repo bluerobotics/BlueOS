@@ -91,6 +91,12 @@ class EthernetManager:
             logger.warning("Dropped unmanaged saved routes so they are not reapplied on ethernet.")
             self.save()
         for item in self._settings.content:
+            if not self.interface_exists(item.name):
+                logger.warning(
+                    f"Skipping saved configuration for '{item.name}': {self.interface_error(item.name)} "
+                    "The saved settings are kept."
+                )
+                continue
             logger.info(f"Loading following configuration: {item}.")
             try:
                 await self.set_configuration(item)
@@ -324,6 +330,13 @@ class EthernetManager:
         return (
             self.is_valid_interface_name(interface_name, filter_wifi=True) and interface_name in psutil.net_if_addrs()
         )
+
+    def interface_error(self, interface_name: str) -> str:
+        if interface_name in psutil.net_if_addrs() and interface_name in self._get_wifi_interfaces():
+            return (
+                f"Interface '{interface_name}' is a Wi-Fi interface. Addresses can only be set on Ethernet interfaces."
+            )
+        return f"No interface with name '{interface_name}' is present."
 
     def _update_interface_settings(self, interface_name: str, updated_interface: NetworkInterface) -> None:
         """Helper method to update interface settings in a consistent way.
