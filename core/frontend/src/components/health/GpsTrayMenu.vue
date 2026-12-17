@@ -8,6 +8,7 @@
       #activator="{ on, attrs }"
     >
       <v-card
+        :id="`gps-tray-menu-button-${instance}`"
         elevation="0"
         color="transparent"
         v-bind="attrs"

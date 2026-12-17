@@ -23,7 +23,7 @@
         >
           <v-icon
             v-tooltip="{
-              content: wifi_service_disabled ? t`Wifi is disabled` : undefined,
+              content: wifi_service_disabled ? t`Wifi is disabled` : t`Wifi networks and hotspot`,
               bottom: true,
               offset: 5,
             }"

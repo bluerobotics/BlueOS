@@ -22,7 +22,10 @@
             color="error"
             overlap
           >
-            <v-icon color="white">
+            <v-icon
+              v-tooltip="t`Notifications and warnings`"
+              color="white"
+            >
               mdi-bell
             </v-icon>
           </v-badge>

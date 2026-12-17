@@ -1,5 +1,6 @@
 <template>
   <v-icon
+    id="theme-tray-menu-button"
     v-tooltip="t`Change theme between dark and light mode.`"
     height="100%"
     color="white"

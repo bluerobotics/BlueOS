@@ -75,6 +75,7 @@
           <backend-status-checker @statusChange="changeBackendStatus" />
         </span>
         <v-spacer />
+        <location-search-box />
         <beacon-tray-menu />
         <health-tray-menu />
         <gps-tray-menu :instance="1" />
@@ -425,6 +426,7 @@ import * as VCU from '@/utils/version_chooser'
 import Alerter from './components/app/Alerter.vue'
 import BackendStatusChecker from './components/app/BackendStatusChecker.vue'
 import InternetTrayMenu from './components/app/InternetTrayMenu.vue'
+import LocationSearchBox from './components/app/LocationSearchBox.vue'
 import NewVersionNotificator from './components/app/NewVersionNotificator.vue'
 import OnBoardComputerRequiredTrayMenu from './components/app/OnBoardComputerRequiredTrayMenu.vue'
 import PiradeModeTrayMenu from './components/app/PirateModeTrayMenu.vue'
@@ -461,6 +463,7 @@ export default Vue.extend({
   components: {
     'beacon-tray-menu': BeaconTrayMenu,
     'internet-tray-menu': InternetTrayMenu,
+    'location-search-box': LocationSearchBox,
     'notification-tray-button': NotificationTrayButton,
     'pirate-mode-tray-menu': PiradeModeTrayMenu,
     'theme-tray-menu': ThemeTrayMenu,

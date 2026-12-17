@@ -10,6 +10,7 @@
       #activator="{ on, attrs }"
     >
       <v-card
+        id="system-checker-tray-menu-button"
         class="px-1"
         elevation="0"
         color="transparent"

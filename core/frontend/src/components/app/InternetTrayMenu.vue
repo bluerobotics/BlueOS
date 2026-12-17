@@ -10,6 +10,7 @@
       #activator="{ on, attrs }"
     >
       <v-card
+        id="internet-tray-menu-button"
         class="px-1"
         elevation="0"
         color="transparent"

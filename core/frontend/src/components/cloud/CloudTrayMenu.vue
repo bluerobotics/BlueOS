@@ -17,6 +17,7 @@
         v-on="on"
       >
         <v-icon
+          v-tooltip="t`BlueOS Cloud, connect your vehicle to the cloud`"
           class="px-1"
           color="white"
         >

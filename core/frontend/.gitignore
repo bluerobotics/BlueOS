@@ -5,3 +5,4 @@ yarn.lock
 dev-dist/
 components.d.ts
 src/i18n/*.po.json
+public/assets/location-search/
