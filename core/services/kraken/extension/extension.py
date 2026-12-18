@@ -461,7 +461,19 @@ class Extension:
         ext.enabled = enabled
         self._save_settings(ext)
 
+    def _enabled_siblings(self) -> List["Extension"]:
+        return [
+            Extension(ExtensionSource.from_settings(ext))
+            for ext in self._fetch_settings(self.identifier)
+            if ext.tag != self.tag and ext.enabled
+        ]
+
     async def enable(self) -> None:
+        # Another enable can finish while a sibling is stopping, so look again. The last look and the write have no
+        # await between them: at that point no other tag of this identifier is enabled.
+        while siblings := self._enabled_siblings():
+            for sibling in siblings:
+                await sibling.disable()
         await self.set_enabled(True)
 
     async def disable(self) -> None:
