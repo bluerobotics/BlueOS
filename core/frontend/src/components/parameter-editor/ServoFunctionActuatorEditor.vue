@@ -6,6 +6,7 @@
       </v-col>
       <v-col cols="6">
         <inline-parameter-editor
+          :auto-set="true"
           :label="actuator_inc_param?.name"
           :param="actuator_inc_param"
         />
