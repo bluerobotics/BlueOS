@@ -1,6 +1,7 @@
 import asyncio
 import os
 import pathlib
+import shlex
 import subprocess
 import time
 from contextlib import asynccontextmanager
@@ -369,9 +370,6 @@ class AutoPilotManager(metaclass=Singleton):
             protected=True,
         )
 
-        # Run ardupilot inside while loop to avoid exiting after reboot command
-        ## Can be changed back to a simple command after https://github.com/ArduPilot/ardupilot/issues/17572
-        ## gets fixed.
         # pylint: disable=consider-using-with
         #
         # The mapping of serial ports works as in the following table:
@@ -398,9 +396,9 @@ class AutoPilotManager(metaclass=Singleton):
             command_line = f"gdbserver 0.0.0.0:5555 {command_line}"
 
         logger.info(f"Using command line: '{command_line}'")
+        # No shell: the Popen object must be the firmware, so terminate(), kill() and poll() reap it.
         self.ardupilot_subprocess = subprocess.Popen(
-            command_line,
-            shell=True,
+            shlex.split(command_line),
             encoding="utf-8",
             errors="ignore",
             cwd=self._settings_manager.settings.firmware_folder,
