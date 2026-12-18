@@ -53,6 +53,10 @@ class ManifestManager:
         return cast(ManifestSettings, manifest)
 
     @classmethod
+    def _next_priority(cls) -> int:
+        return max((manifest.priority for manifest in cls._settings.manifests), default=-1) + 1
+
+    @classmethod
     def _set_default_manifests(cls) -> None:
         for source in DEFAULT_MANIFESTS:
             identifier = source["identifier"]
@@ -69,7 +73,7 @@ class ManifestManager:
                     ManifestSettings(
                         identifier=identifier,
                         enabled=True,
-                        priority=len(cls._settings.manifests),
+                        priority=cls._next_priority(),
                         factory=True,
                         name=name,
                         url=url,
@@ -176,17 +180,18 @@ class ManifestManager:
 
         return wrapper
 
-    async def add_source(self, source: ManifestSource, validate_url: bool) -> Manifest:
-        manifests = self._get_settings()
-
-        if any(manifest.name == source.name and manifest.url == source.url for manifest in manifests):
+    def _raise_if_source_exists(self, source: ManifestSource) -> None:
+        if any(manifest.name == source.name and manifest.url == source.url for manifest in self._get_settings()):
             raise ManifestOperationNotAllowed(
                 f"Manifest source with name [{source.name}] and url [{source.url}] already exists"
             )
 
+    async def add_source(self, source: ManifestSource, validate_url: bool) -> Manifest:
+        self._raise_if_source_exists(source)
+
         new_manifest_settings = ManifestSettings(
             identifier=str(uuid.uuid4()),
-            priority=len(manifests),
+            priority=0,
             factory=False,
             enabled=source.enabled,
             url=source.url,
@@ -194,6 +199,10 @@ class ManifestManager:
         )
 
         new_manifest = await self._fetch_manifest(new_manifest_settings, validate_url)
+
+        # Other adds can finish during the validation download, so decide these after it
+        self._raise_if_source_exists(source)
+        new_manifest.priority = new_manifest_settings.priority = self._next_priority()
 
         self._settings.manifests.append(new_manifest_settings)
         self._manager.save()
