@@ -203,7 +203,8 @@ class Extension:
             async with DockerCtx() as client:
                 container = await ContainerManager.get_raw_container_by_name(client, container_name)
 
-                image = container["Image"]
+                # The list entry may hold an image id, which would untag every other tag of the same image
+                image = (await container.show())["Config"]["Image"] if delete_image else None  # type: ignore
 
                 await ContainerManager.stop_all_by_name(client, container_name)
                 await container.delete()  # type: ignore

@@ -223,3 +223,48 @@ async def test_reuse_preserves_the_fingerprint_label_for_the_next_start() -> Non
 
     assert result is reused
     second_client.containers.create.assert_not_awaited()
+
+
+async def test_remove_deletes_the_image_by_reference_not_by_id() -> None:
+    """Deleting by id would untag every other tag that shares the image."""
+    raw = inspected("running", image="repo:a")
+    container = make_container(raw)
+    container.__getitem__ = mock.Mock(side_effect=lambda key: {"Image": "sha256:" + "0" * 64}[key])
+
+    # Docker answers 404 to the inspect of a deleted container
+    async def show_unless_deleted() -> Dict[str, Any]:
+        if container.delete.await_count:
+            raise DockerError(404, {"message": "no such container"})  # type: ignore
+        return raw
+
+    container.show.side_effect = show_unless_deleted
+    client = mock.AsyncMock()
+
+    with mock.patch("extension.extension.DockerCtx") as docker_ctx, mock.patch(
+        "extension.extension.ContainerManager"
+    ) as manager:
+        docker_ctx.return_value.__aenter__.return_value = client
+        manager.get_raw_container_by_name = mock.AsyncMock(return_value=container)
+        manager.stop_all_by_name = mock.AsyncMock()
+        await Extension.remove("extension-repoa")
+
+    client.images.delete.assert_awaited_once()
+    assert client.images.delete.await_args.args == ("repo:a",)
+
+
+async def test_remove_without_image_deletion_does_not_inspect_the_container() -> None:
+    """Disable and restart remove the container only, so a failed inspect must not stop them."""
+    container = make_container(inspected("running", image="repo:a"))
+    container.show.side_effect = DockerError(500, {"message": "inspect failed"})  # type: ignore
+    client = mock.AsyncMock()
+
+    with mock.patch("extension.extension.DockerCtx") as docker_ctx, mock.patch(
+        "extension.extension.ContainerManager"
+    ) as manager:
+        docker_ctx.return_value.__aenter__.return_value = client
+        manager.get_raw_container_by_name = mock.AsyncMock(return_value=container)
+        manager.stop_all_by_name = mock.AsyncMock()
+        await Extension.remove("extension-repoa", delete_image=False)
+
+    container.delete.assert_awaited_once()
+    client.images.delete.assert_not_awaited()
