@@ -168,6 +168,7 @@
 import Vue from 'vue'
 
 import kraken from '@/components/kraken/KrakenManager'
+import sourceErrorText from '@/components/kraken/sourceErrorText'
 import { Manifest, ManifestSource } from '@/types/kraken'
 
 export default Vue.extend({
@@ -310,7 +311,7 @@ export default Vue.extend({
       try {
         this.manifests = await kraken.fetchManifestSources(false)
       } catch (error) {
-        this.operation_error = `Unable to fetch manifest sources: ${error}`
+        this.operation_error = sourceErrorText('Unable to fetch manifest sources', error)
       } finally {
         this.operation_loading = false
       }
@@ -329,7 +330,7 @@ export default Vue.extend({
           return
         }
 
-        this.operation_error = `Unable to add manifest source: ${error}`
+        this.operation_error = sourceErrorText('Unable to add manifest source', error)
       } finally {
         this.operation_loading = false
       }
@@ -342,7 +343,7 @@ export default Vue.extend({
 
         this.fetchManifestsSources()
       } catch (error) {
-        this.operation_error = `Unable to remove manifest source: ${error}`
+        this.operation_error = sourceErrorText('Unable to remove manifest source', error)
       } finally {
         this.operation_loading = false
       }
@@ -361,7 +362,7 @@ export default Vue.extend({
           return
         }
 
-        this.operation_error = `Unable to update manifest source: ${error}`
+        this.operation_error = sourceErrorText('Unable to update manifest source', error)
       } finally {
         this.operation_loading = false
       }
@@ -376,7 +377,7 @@ export default Vue.extend({
         // After some successful apply we should close the main modal to keep consistency
         this.settings_open = false
       } catch (error) {
-        this.operation_error = `Unable to update order: ${error}`
+        this.operation_error = sourceErrorText('Unable to update order', error)
       } finally {
         this.operation_loading = false
       }
@@ -389,7 +390,7 @@ export default Vue.extend({
 
         this.fetchManifestsSources()
       } catch (error) {
-        this.operation_error = `Unable to ${enable ? 'enable' : 'disable'} source: ${error}`
+        this.operation_error = sourceErrorText(`Unable to ${enable ? 'enable' : 'disable'} source`, error)
       } finally {
         this.operation_loading = false
       }
