@@ -54,6 +54,17 @@ async def configure_interface(interface: NetworkInterface = Body(...)) -> Any:
     return interface
 
 
+@app.delete("/ethernet", summary="Remove the saved configuration of an interface.")
+@version(1, 0)
+def remove_saved_interface(interface_name: str) -> Any:
+    """REST API endpoint to remove the saved configuration of an interface, even if it is missing."""
+    if not manager.remove_saved_interface(interface_name):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No saved configuration for interface '{interface_name}'.",
+        )
+
+
 @app.get("/interfaces", response_model=List[NetworkInterface], summary="Retrieve all network interfaces.")
 @version(1, 0)
 @temporary_cache(timeout_seconds=1)
