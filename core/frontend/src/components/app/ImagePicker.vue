@@ -29,7 +29,6 @@
         <v-row v-if="allimages.length > 0" class="overflow-auto" style="max-height: 500px;" justify="space-around">
           <v-col v-for="(each_image, index) in allimages" :key="index" cols="12" sm="3" md="3">
             <v-card
-              :class="{ 'selected-image': selected_index === index }"
               class="image-card"
               @click="selectImage(index)"
             >
@@ -148,7 +147,6 @@ export default Vue.extend({
   data() {
     return {
       dialog: false,
-      selected_index: null as number | null,
       images: [] as string[],
       error: null as string | null,
       loading: true,
@@ -164,12 +162,18 @@ export default Vue.extend({
       return [...images, ...readonly_images, { name: this.defaultImage, readonly: true }]
     },
   },
+  watch: {
+    dialog(open: boolean) {
+      if (open) {
+        this.upload_error = null
+      }
+    },
+  },
   mounted() {
     this.loadImages()
   },
   methods: {
     selectImage(index: number) {
-      this.selected_index = index
       this.$emit('image-selected', this.allimages[index].name)
       this.dialog = false
     },

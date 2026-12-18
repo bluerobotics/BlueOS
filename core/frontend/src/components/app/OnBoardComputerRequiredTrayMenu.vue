@@ -1,7 +1,6 @@
 <template>
   <v-menu
     v-if="commander.on_board_computer_reboot_required"
-    v-model="show_menu"
     :close-on-content-click="false"
     nudge-left="200"
     nudge-bottom="25"
@@ -25,9 +24,7 @@
         </v-icon>
       </v-card>
     </template>
-    <on-board-computer-reboot-menu
-      @vehicleRebootCalled="showMenu(false)"
-    />
+    <on-board-computer-reboot-menu />
   </v-menu>
 </template>
 
@@ -45,13 +42,7 @@ export default Vue.extend({
   },
   data: () => ({
     commander,
-    show_menu: false,
   }),
-  methods: {
-    showMenu(show: boolean): void {
-      this.show_menu = show
-    },
-  },
 })
 </script>
 

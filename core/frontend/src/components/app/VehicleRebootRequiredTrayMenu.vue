@@ -1,7 +1,6 @@
 <template>
   <v-menu
     v-if="autopilot_data.reboot_required"
-    v-model="show_menu"
     :close-on-content-click="false"
     nudge-left="200"
     nudge-bottom="25"
@@ -25,9 +24,7 @@
         </v-icon>
       </v-card>
     </template>
-    <vehicle-reboot-menu
-      @vehicleRebootCalled="showMenu(false)"
-    />
+    <vehicle-reboot-menu />
   </v-menu>
 </template>
 
@@ -45,13 +42,7 @@ export default Vue.extend({
   },
   data: () => ({
     autopilot_data,
-    show_menu: false,
   }),
-  methods: {
-    showMenu(show: boolean): void {
-      this.show_menu = show
-    },
-  },
 })
 </script>
 

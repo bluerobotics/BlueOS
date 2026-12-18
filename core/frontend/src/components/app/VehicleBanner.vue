@@ -39,7 +39,7 @@
         @image-selected="save_logo"
       />
     </v-row>
-    <v-dialog v-if="dialog" v-model="dialog" max-width="500px">
+    <v-dialog v-model="dialog" max-width="500px">
       <v-card>
         <v-card-title>{{ t`Edit Vehicle Details` }}</v-card-title>
         <v-card-text>
@@ -105,6 +105,12 @@ export default Vue.extend({
     },
   },
   watch: {
+    dialog(open: boolean) {
+      if (open) {
+        this.vehicle_name_input = this.vehicle_name
+        this.mdns_hostname_input = this.mdns_hostname
+      }
+    },
     vehicle_name() {
       this.update_title()
       this.vehicle_name_input = this.vehicle_name
