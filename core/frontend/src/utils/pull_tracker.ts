@@ -22,15 +22,22 @@ class PullTracker {
 
   private onerror: (error: string) => void
 
+  private onwarning: (warning: string) => void
+
   overall_status = ''
 
   download_percentage = 0
 
   extraction_percentage = 0
 
-  constructor(ready_callback: () => void, error_callback: (error: string) => void) {
+  constructor(
+    ready_callback: () => void,
+    error_callback: (error: string) => void,
+    warning_callback: (warning: string) => void = () => undefined,
+  ) {
     this.onready = ready_callback
     this.onerror = error_callback
+    this.onwarning = warning_callback
   }
 
   updateSimplifiedProgress(): void {
@@ -117,6 +124,9 @@ class PullTracker {
             this.layer_progress_detail[id] = data.progressDetail
           }
         } else {
+          if ('warning' in data) {
+            this.onwarning(String(data.warning))
+          }
           if ('status' in data) {
             this.overall_status = data.status
           }

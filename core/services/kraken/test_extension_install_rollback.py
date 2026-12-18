@@ -1,4 +1,5 @@
 # isort: skip_file
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,7 +20,7 @@ from aiodocker.exceptions import DockerError  # noqa: E402
 from loguru import logger  # noqa: E402
 from extension.exceptions import ExtensionPullFailed  # noqa: E402
 from extension.extension import Extension  # noqa: E402
-from extension.models import ExtensionSource  # noqa: E402
+from extension.models import ExtensionInstallSource, ExtensionSource, PullPolicy  # noqa: E402
 from kraken import Kraken  # noqa: E402
 from settings import ExtensionSettings  # noqa: E402
 
@@ -108,7 +109,7 @@ def use_docker(fake: FakeDocker, running: Optional[ExtensionSettings] = None) ->
 
 
 async def run_install(
-    ext: Extension, fake: FakeDocker, running: Optional[ExtensionSettings] = None, pull: bool = True
+    ext: Extension, fake: FakeDocker, running: Optional[ExtensionSettings] = None, pull: Optional[PullPolicy] = None
 ) -> None:
     patch_ctx, patch_running = use_docker(fake, running)
     with patch_ctx, patch_running:
@@ -177,7 +178,7 @@ async def test_failed_pull_keeps_other_local_image(env: Any) -> None:
     env.settings.extensions = [running]
     fake = FakeDocker({f"{DOCKER}:1": "id1", f"{DOCKER}:2": "id2"}, [{"error": "offline"}])
 
-    await run_install(make_extension("2"), fake, running)
+    await run_install(make_extension("2"), fake, running, pull=PullPolicy.IF_MISSING)
 
     assert tags(env) == {"1": False, "2": True}
     env.clear.assert_not_awaited()
@@ -189,7 +190,7 @@ async def test_failed_pull_refuses_alias_of_running_image(env: Any) -> None:
     fake = FakeDocker({f"{DOCKER}:1": "id1", f"{DOCKER}:2": "id1"}, [{"error": "offline"}])
 
     with pytest.raises(ExtensionPullFailed):
-        await run_install(make_extension("2"), fake, running)
+        await run_install(make_extension("2"), fake, running, pull=PullPolicy.IF_MISSING)
 
     assert tags(env) == {"1": True}
 
@@ -204,7 +205,7 @@ async def test_failed_pull_refuses_when_running_image_unknown(env: Any, status: 
         fake.inspect_errors[f"{DOCKER}:1"] = status
 
     with pytest.raises(ExtensionPullFailed):
-        await run_install(make_extension("2"), fake, running)
+        await run_install(make_extension("2"), fake, running, pull=PullPolicy.IF_MISSING)
 
     assert tags(env) == {"1": True}
 
@@ -215,7 +216,7 @@ async def test_failed_pull_requires_exact_digest(env: Any) -> None:
     fake = FakeDocker({f"{DOCKER}:1": "id1", f"{DOCKER}:2": "stale"}, [{"error": "offline"}])
 
     with pytest.raises(ExtensionPullFailed):
-        await run_install(make_extension("2", DIGEST), fake, running)
+        await run_install(make_extension("2", DIGEST), fake, running, pull=PullPolicy.IF_MISSING)
 
     assert tags(env) == {"1": True}
 
@@ -225,7 +226,7 @@ async def test_same_tag_reinstall_keeps_new_permissions_when_image_is_local(env:
     env.settings.extensions = [running]
     fake = FakeDocker({f"{DOCKER}:1": "id1"}, [{"error": "offline"}])
 
-    await run_install(make_extension("1", permissions='{"a": 1}'), fake, running)
+    await run_install(make_extension("1", permissions='{"a": 1}'), fake, running, pull=PullPolicy.NEVER)
 
     assert env.settings.extensions[0].permissions == '{"a": 1}'
     assert env.settings.extensions[0].enabled
@@ -353,7 +354,7 @@ async def test_upload_of_the_running_image_under_a_new_tag_replaces_the_old_tag(
     patch_ctx, patch_running = use_docker(fake, running)
 
     with patch_ctx, patch_running:
-        async for _ in new_extension.install(pull=False):
+        async for _ in new_extension.install(pull=PullPolicy.NEVER):
             pass
 
     assert fake.pulls == 0
@@ -367,7 +368,7 @@ async def test_install_without_pull_fails_before_touching_a_running_extension_wh
     fake = FakeDocker({f"{DOCKER}:1": "id1"})
 
     with pytest.raises(ExtensionPullFailed, match="not available locally"):
-        await run_install(make_extension("2"), fake, running, pull=False)
+        await run_install(make_extension("2"), fake, running, pull=PullPolicy.NEVER)
 
     assert tags(env) == {"1": True}
     assert fake.pulls == 0
@@ -414,3 +415,110 @@ async def test_finalize_succeeds_when_only_the_temp_tag_removal_fails(env: Any) 
 
     assert fake.images[f"{DOCKER}:2"] == "up"
     assert tags(env) == {"1": True}
+
+
+async def test_failed_pull_without_digest_is_an_error_even_if_the_tag_is_local(env: Any) -> None:
+    running = make_settings("1")
+    env.settings.extensions = [running]
+    fake = FakeDocker({f"{DOCKER}:1": "id1", f"{DOCKER}:2": "id2"}, [{"error": "offline"}])
+
+    with pytest.raises(ExtensionPullFailed, match="offline"):
+        await run_install(make_extension("2"), fake, running)
+
+    assert tags(env) == {"1": True}
+
+
+async def test_failed_pull_of_the_same_tag_is_an_error_instead_of_keeping_the_old_image(env: Any) -> None:
+    fake = FakeDocker({f"{DOCKER}:latest": "old"}, [{"error": "registry unreachable"}])
+
+    with pytest.raises(ExtensionPullFailed, match="registry unreachable"):
+        await run_install(make_extension("latest"), fake)
+
+    env.clear.assert_not_awaited()
+
+
+@pytest.mark.usefixtures("env")
+async def test_always_pulls_even_if_the_digest_image_is_local_and_fails_when_the_pull_fails() -> None:
+    fake = FakeDocker({f"{DOCKER}@{DIGEST}": "new"}, [{"error": "offline"}])
+
+    with pytest.raises(ExtensionPullFailed, match="offline"):
+        await run_install(make_extension("2", DIGEST), fake, pull=PullPolicy.ALWAYS)
+
+    assert fake.pulls == 1
+
+
+@pytest.mark.usefixtures("env")
+async def test_if_missing_without_digest_keeps_the_local_tag_when_the_pull_fails() -> None:
+    fake = FakeDocker({f"{DOCKER}:2": "id2"}, [{"error": "offline"}])
+
+    await run_install(make_extension("2"), fake, pull=PullPolicy.IF_MISSING)
+
+    assert fake.pulls == 1
+
+
+@pytest.mark.usefixtures("env")
+async def test_if_missing_with_a_local_digest_image_does_not_pull() -> None:
+    fake = FakeDocker({f"{DOCKER}@{DIGEST}": "new", f"{DOCKER}:2": "new"}, [{"error": "offline"}])
+
+    await run_install(make_extension("2", DIGEST), fake, pull=PullPolicy.IF_MISSING)
+
+    assert fake.pulls == 0
+
+
+@pytest.mark.usefixtures("env")
+async def test_if_missing_fallback_tells_the_caller_that_the_pull_failed() -> None:
+    fake = FakeDocker({f"{DOCKER}:2": "id2"}, [{"error": "offline"}])
+    patch_ctx, patch_running = use_docker(fake)
+
+    with patch_ctx, patch_running:
+        lines = [line async for line in make_extension("2").install(pull=PullPolicy.IF_MISSING)]
+
+    warnings = [json.loads(line)["warning"] for line in lines if b"warning" in line]
+    assert len(warnings) == 1
+    assert "offline" in warnings[0]
+
+
+async def test_never_installs_the_local_image_without_pulling(env: Any) -> None:
+    fake = FakeDocker({f"{DOCKER}:2": "id2"}, [{"error": "offline"}])
+
+    await run_install(make_extension("2"), fake, pull=PullPolicy.NEVER)
+
+    assert fake.pulls == 0
+    env.clear.assert_awaited_once()
+
+
+INSTALL_FIELDS = {
+    "identifier": "ext",
+    "tag": "1",
+    "name": "Ext",
+    "docker": DOCKER,
+    "enabled": False,
+    "permissions": "{}",
+}
+
+
+def test_install_body_accepts_a_pull_policy_and_rejects_other_values() -> None:
+
+    assert ExtensionInstallSource(**INSTALL_FIELDS).pull is None
+    assert ExtensionInstallSource(**INSTALL_FIELDS, pull="never").pull == PullPolicy.NEVER
+    assert ExtensionInstallSource(**INSTALL_FIELDS, pull="if-missing").pull == PullPolicy.IF_MISSING
+    with pytest.raises(ValueError):
+        ExtensionInstallSource(**INSTALL_FIELDS, pull="sometimes")
+
+
+async def test_custom_install_route_passes_the_pull_policy_of_the_body() -> None:
+    # `test_manifest_api.py` leaves a stub of fastapi_versioning in sys.modules, so also check the form parser package
+    pytest.importorskip("fastapi_versioning")
+    pytest.importorskip("multipart")
+    from api.v2.routers.extension import install as install_route  # pylint: disable=import-outside-toplevel
+
+    with mock.patch("api.v2.routers.extension.Extension") as extension_class:
+        extension_class.return_value.install = mock.Mock(return_value=mock.Mock())
+        with mock.patch("api.v2.routers.extension.streamer"):
+            await install_route(ExtensionInstallSource(**INSTALL_FIELDS, pull="never"))
+            await install_route(ExtensionInstallSource(**INSTALL_FIELDS))
+
+    assert [call.kwargs for call in extension_class.return_value.install.call_args_list] == [
+        {"pull": PullPolicy.NEVER},
+        {"pull": None},
+    ]
