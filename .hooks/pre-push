@@ -2,131 +2,96 @@
 
 set -e
 
-# Check if the required Python version is available
-PYTHON_VERSION=$(grep -oP 'python\s*=\s*"[^0-9]*\K[0-9]+\.[0-9]+' pyproject.toml)
-command -v "python$PYTHON_VERSION" >/dev/null 2>&1 || {
-    if [ "$(command -v pyenv)" ]; then
-        echo "Pyenv is available, switching local Python version to $PYTHON_VERSION"
-        pyenv install -fs "$PYTHON_VERSION"
-        pyenv local "$PYTHON_VERSION"
-    else
-        cat >&2 <<EOF
-Python $PYTHON_VERSION is not available. Aborting.
-If your Linux distribution doesn't provide it, consider using Pyenv:
-    1. Install Pyenv using your Linux distribution package manager
-    2. Run the following commands:
-        pyenv install $PYTHON_VERSION
-        pyenv local $PYTHON_VERSION
-For more information about pyenv, please visit https://github.com/pyenv/pyenv#readme
-EOF
-    exit 1
-    fi
-}
+ROOT_DIR=$(git rev-parse --show-toplevel)
+cd "$ROOT_DIR"
 
-# Check if poetry is installed
-command -v poetry >/dev/null 2>&1 || {
-    echo >&2 "poetry is not installed. Aborting. Please install it and try again."
-    exit 1
-}
+CORE_DIR="$ROOT_DIR/core"
+# shellcheck disable=SC2034
+declare -a EMPTY_PATHS=()
 
-# Check if shellcheck is installed
-command -v shellcheck >/dev/null 2>&1 || {
-    echo >&2 "shellcheck is not installed. Aborting. Please install it and try again."
-    exit 1
-}
+source "$ROOT_DIR/.hooks/lib/common.sh"
+source "$ROOT_DIR/.hooks/lib/python_checks.sh"
 
-# Check if parallel is installed
-command -v parallel >/dev/null 2>&1 || {
-    echo >&2 "parallel is not installed. Aborting. Please install it and try again."
-    exit 1
-}
+declare -a ISORT_CONFIG_ARGS=(--settings-path "$CORE_DIR/pyproject.toml")
+declare -a BLACK_CONFIG_ARGS=(--config "$CORE_DIR/pyproject.toml")
+declare -a ISORT_CHECK_ARGS=(--check-only --diff)
+declare -a BLACK_CHECK_ARGS=(--check --diff)
 
-nginxVersion=1.22.1
-docker run --rm -v ${PWD}/core/tools/nginx/:/nginx/:ro nginx:$nginxVersion nginx -c /nginx/nginx.conf -t
-
-poetry install
-. "$(poetry env info --path)/bin/activate"
-
-# download some required files if they are not present
-echo "installing mavlink-router"
-./core/tools/mavlink_router/bootstrap.sh
-echo "installing mavp2p"
-./core/tools/mavp2p/bootstrap.sh
-echo "installing ardupilot_tools"
-NOSUDO=1 ./core/tools/ardupilot_tools/bootstrap.sh && ./core/tools/ardupilot_tools/setup-python-libs.sh
-
-isort_extra_args="--check-only --diff"
-black_extra_args="--check --diff"
-fixing="false"
+# shellcheck disable=SC2034
+isort_args=("${ISORT_CONFIG_ARGS[@]}" "${ISORT_CHECK_ARGS[@]}")
+# shellcheck disable=SC2034
+black_args=("${BLACK_CONFIG_ARGS[@]}" "${BLACK_CHECK_ARGS[@]}")
+fixing=false
 
 for arg in "$@"; do
-  case $arg in
-    --fix)
-      isort_extra_args=""
-      black_extra_args=""
-      fixing="true"
-      ;;
-    *)
-      echo "Unknown argument: $arg"
-      exit 1
-      ;;
-  esac
+    case $arg in
+        --fix)
+            # shellcheck disable=SC2034
+            isort_args=("${ISORT_CONFIG_ARGS[@]}")
+            # shellcheck disable=SC2034
+            black_args=("${BLACK_CONFIG_ARGS[@]}")
+            fixing=true
+            ;;
+        -h|--help)
+            print_usage
+            exit 0
+            ;;
+        *)
+            echo "Unknown argument: $arg"
+            print_usage
+            exit 1
+            ;;
+    esac
 done
 
-echo "Running pre push hook!"
-tag_name=$(git tag --points-at=HEAD | head -n 1)
+if [ "$fixing" = true ]; then
+    echo "Fix mode enabled. Running isort/black only."
+fi
 
-[ -n "$tag_name" ] && {
-    echo "Current reference has the following tag: ${tag_name}"
-    dialog --defaultno --yesno "Are you pushing a tag ?" 20 60 && {
-        echo "Checking tag name.."
-        # Check if tag follows our semver convention
-        # MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-SOMETHING.VERSION
-        $(echo "$tag_name" | grep -Po "^\d+\.\d+\.\d+(\-[A-z]+\.\d+)?$|^\d+\.\d+\.\d+$" > /dev/null) || {
-            echo "Invalid tag name!"
-            exit 1
-        }
-        echo "Tag name is valid, congratulations for the new release!"
-    }
+check_no_fixup_commits
+check_required_tools
+run_nginx_validation
+
+echo "Running pre push hook!"
+verify_tag_if_needed
+run_shellcheck_suite
+
+run_lint_checks() {
+    local name="$1"
+    local dir="$2"
+    echo "Running $name checks..."
+    local files=()
+    mapfile -t files < <(find "$dir" -name .venv -prune -o -name "*.py" -type f -print)
+
+    if [ "${#files[@]}" -eq 0 ]; then
+        echo "No $name Python files found, skipping."
+        return
+    fi
+
+    echo "Running isort ($name).."
+    isort "${isort_args[@]}" "${files[@]}"
+
+    echo "Running black ($name).."
+    black "${black_args[@]}" "${files[@]}"
+
+    if [ "$fixing" = true ]; then
+        return
+    fi
+
+    echo "Running ruff ($name).."
+    ruff check --config "$CORE_DIR/pyproject.toml" "${files[@]}"
+
+    echo "Running pylint ($name).."
+    pylint --rcfile "$CORE_DIR/pyproject.toml" "${files[@]}"
+
+    echo "Running mypy ($name).."
+    (cd "$dir" && mypy --config-file "$CORE_DIR/pyproject.toml" --explicit-package-bases .)
 }
 
-echo "Running shellcheck..."
-#SC2005: Allow us to break line while running command
-#SC2015: Allow us to use short circuit
-#SC2046: Allow word splitting
-#SC2048: Allow word splitting
-#SC2086: Allow word splitting
-git ls-files '*.sh' | xargs -L 1 shellcheck --exclude=SC2005,SC2015,SC2046,SC2048,SC2086
-
-# Roots of every python project, which isort and mypy check one by one. A project
-# declares itself with either a setup.py or a pyproject.toml.
-python_packages=$(git ls-files '*/setup.py' 'core/libs/*/pyproject.toml' 'core/services/*/pyproject.toml' \
-    | xargs -n 1 dirname | sort -u)
-
-echo "Running isort.."
-# Run isort for each python project
-echo "$python_packages" | xargs -I {} isort --src-path="{}" ${isort_extra_args} "{}"
-
-# This will only get the python files track by git, not including submodules
-python_files=$(git ls-files '*.py')
-
-echo "Running black.."
-black ${black_extra_args} $python_files
-
-# do not run the rest of the script if running for fixing
-[ "$fixing" = true ] && exit 0
-
-# Faster than pylint to check for issues
-echo "Running ruff.."
-ruff $python_files
-
-echo "Running pylint.."
-pylint $python_files
-
-echo "Running mypy.."
-echo "$python_packages" | parallel 'mypy {} --cache-dir "{}/__mypycache__"'
-
-echo "Running pytest.."
-pytest -n 10 --durations=0 --cov --cov-report term --cov-report html
+run_environment_phase "core" "$CORE_DIR" EMPTY_PATHS EMPTY_PATHS true
+# Bootstrap checks reuse the venv (run_environment_phase runs in a subshell so we re-activate)
+# shellcheck disable=SC1091
+source "$CORE_DIR/.venv/bin/activate"
+run_lint_checks "bootstrap" "$ROOT_DIR/bootstrap"
 
 exit 0
