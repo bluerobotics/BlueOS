@@ -371,7 +371,7 @@ class NetworkManagerWifi(AbstractWifiManager):
     async def enable_hotspot(self, save_settings: bool = True) -> bool:
         if not await self._create_virtual_interface():
             logger.error("Failed to create virtual interface for AP")
-            return False
+            raise CreateAPException("Failed to create the virtual interface for the AP")
 
         credentials = self.hotspot_credentials()
 
@@ -425,14 +425,14 @@ class NetworkManagerWifi(AbstractWifiManager):
                     # Check timeout
                     if asyncio.get_event_loop().time() - start_time > timeout:
                         logger.error("Timeout waiting for create_ap to start")
-                        return success
+                        raise CreateAPException(f"create_ap did not start in {timeout} s")
 
                     # Give other tasks a chance to run
                     await asyncio.sleep(0.1)
 
             if not success:
                 logger.error("Failed to start create_ap")
-                return success
+                raise CreateAPException("create_ap exited without starting the AP")
 
             logger.info(f"Successfully started create_ap with PID {self._create_ap_process.pid}")
 
@@ -450,6 +450,7 @@ class NetworkManagerWifi(AbstractWifiManager):
             raise e
         except Exception as e:
             logger.error(f"Error starting create_ap: {e}")
+            raise
         return success
 
     async def _monitor_create_ap_output(self, process: subprocess.Popen[str]) -> None:
@@ -679,13 +680,19 @@ class NetworkManagerWifi(AbstractWifiManager):
             logger.info(f"Forgetting network {network}")
             await self._nm_settings.delete_connection_by_uuid(network.nm_uuid)
 
+    async def _enable_hotspot_from_watchdog(self) -> None:
+        try:
+            await self.enable_hotspot()
+        except Exception:
+            logger.exception("Could not start hotspot from the watchdog routine.")
+
     async def hotspot_watchdog(self) -> None:
         """
         This takes care of the smart-hotspot feature. It will enable the hotspot if we stay disconnected for longer than 30 seconds
         """
         if self._settings_manager.settings.hotspot_enabled in [True, None]:
             await asyncio.sleep(5)
-            await self.enable_hotspot()
+            await self._enable_hotspot_from_watchdog()
         while True:
             await asyncio.sleep(30)
             if not self._settings_manager.settings.smart_hotspot_enabled:
@@ -697,4 +704,4 @@ class NetworkManagerWifi(AbstractWifiManager):
 
             if not await self.hotspot_is_running():
                 logger.info("No network connection detected, enabling hotspot")
-                await self.enable_hotspot()
+                await self._enable_hotspot_from_watchdog()
