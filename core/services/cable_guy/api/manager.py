@@ -4,7 +4,6 @@ import errno
 import ipaddress
 import re
 import subprocess
-import time
 from ipaddress import ip_network
 from pathlib import Path
 from socket import AddressFamily
