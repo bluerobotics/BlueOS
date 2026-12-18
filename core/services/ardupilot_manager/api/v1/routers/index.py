@@ -215,6 +215,14 @@ def get_board() -> Any:
     return autopilot.current_board
 
 
+@index_router_v1.get(
+    "/running", response_model=bool, summary="Check if the autopilot is running and answered the last heartbeat check."
+)
+@index_to_http_exception
+def get_alive() -> Any:
+    return autopilot.is_alive()
+
+
 @index_router_v1.post("/board", summary="Set board to be used.")
 @index_to_http_exception
 async def set_board(board: FlightController, sitl_frame: SITLFrame = SITLFrame.VECTORED) -> Any:
