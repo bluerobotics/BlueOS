@@ -428,6 +428,7 @@ import { Dictionary } from '@/types/common'
 import { kraken_service } from '@/types/frontend_services'
 import PullTracker from '@/utils/pull_tracker'
 import { aggregateStreamingResponse, parseStreamingResponse } from '@/utils/streaming'
+import applyFinalizeSuccess from '@/utils/upload_finalize'
 
 import {
   ExtensionData, ExtensionUploadMetadata, InstalledExtensionData, ProgressEvent,
@@ -1165,8 +1166,7 @@ export default Vue.extend({
             }
           },
         )
-        this.setInstallFromFilePhase('success')
-        this.install_from_file_status_text = 'Extension installed successfully'
+        applyFinalizeSuccess(this)
         this.stopUploadKeepAlive()
         this.upload_temp_tag = null
         this.upload_metadata = null
