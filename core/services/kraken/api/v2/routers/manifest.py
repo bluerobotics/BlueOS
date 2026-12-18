@@ -65,6 +65,16 @@ async def fetch(data: bool = True, enabled: bool = False) -> list[Manifest]:
     return await manifest_manager.fetch(data, enabled)
 
 
+@manifest_router_v2.post("/refresh", status_code=status.HTTP_204_NO_CONTENT)
+@manifest_to_http_exception
+async def refresh() -> None:
+    """
+    Download every enabled manifest source again, ignoring the cache. If a source fails, the error is returned after
+    the other sources were refreshed, and the failed source keeps its previous data.
+    """
+    await manifest_manager.refresh()
+
+
 @manifest_router_v2.get("/{identifier}/details", status_code=status.HTTP_200_OK)
 @manifest_to_http_exception
 async def fetch_by_identifier(identifier: str, data: bool = True) -> Manifest:
