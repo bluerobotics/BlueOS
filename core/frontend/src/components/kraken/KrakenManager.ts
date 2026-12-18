@@ -1,3 +1,5 @@
+import { AxiosError } from 'axios'
+
 import {
   ExtensionData,
   ExtensionUploadResponse,
@@ -11,6 +13,7 @@ import back_axios from '@/utils/api'
 
 const KRAKEN_BASE_URL = '/kraken'
 const KRAKEN_API_V2_URL = `${KRAKEN_BASE_URL}/v2.0`
+const CATALOG_STALL_TIMEOUT_MS = 25000
 
 /**
  * List details of all installed extensions.
@@ -62,16 +65,39 @@ export async function fetchManifestSource(identifier: string, data = true): Prom
 
 /**
  * Fetch all manifests from kraken in a single merged representation, repeated entries will be excluded, only the one
- * present in the manifest wth higher priority will be kept, uses API v2
+ * present in the manifest wth higher priority will be kept, uses API v2. A browser counts a request timeout from the
+ * send to the end of the body, so a slow link cut a catalog that was still arriving. This call gives up only when no
+ * byte arrives for `stallMs`.
+ * @param {number} stallMs Milliseconds with no new byte after which the call fails
  * @returns {Promise<ExtensionData[]>}
  */
-export async function fetchConsolidatedManifests(): Promise<ExtensionData[]> {
-  const response = await back_axios({
-    method: 'get',
-    url: `${KRAKEN_API_V2_URL}/manifest/consolidated`,
-    params: { readme: false },
-    timeout: 25000,
-  })
+export async function fetchConsolidatedManifests(stallMs = CATALOG_STALL_TIMEOUT_MS): Promise<ExtensionData[]> {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const restartTimer = (): void => {
+    clearTimeout(timer)
+    timer = setTimeout(() => controller.abort(), stallMs)
+  }
+  restartTimer()
+
+  let response
+  try {
+    response = await back_axios({
+      method: 'get',
+      url: `${KRAKEN_API_V2_URL}/manifest/consolidated`,
+      params: { readme: false },
+      timeout: 0,
+      signal: controller.signal,
+      onDownloadProgress: restartTimer,
+    })
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new AxiosError(`No catalog data for ${stallMs}ms`, AxiosError.ECONNABORTED)
+    }
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
 
   return (response.data as ExtensionData[]).map((extension: ExtensionData) => ({
     ...extension,
