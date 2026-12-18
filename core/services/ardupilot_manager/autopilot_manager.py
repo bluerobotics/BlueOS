@@ -142,6 +142,7 @@ class AutoPilotManager(metaclass=Singleton):
         # Undesired state, only to avoid losing the reference to a running MavlinkManager
         if self.mavlink_manager is not None:
             await self.mavlink_manager.stop()
+        MavlinkManager.kill_leftover_routers()
 
         self.mavlink_manager = MavlinkManager()
         preferred_router = self.load_preferred_router()
