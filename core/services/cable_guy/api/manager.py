@@ -466,8 +466,8 @@ class EthernetManager:
     def remove_saved_interface(self, interface_name: str) -> bool:
         """Remove the saved configuration entry of an interface, present or not.
 
-        Only the saved settings change. Nothing is looked up or changed on the OS, so this also works for an
-        interface that is missing, which no other route can clean up.
+        The interface is not looked up on the OS, so this also works for an interface that is missing, which no
+        other route can clean up. A DHCP server running for the interface is stopped.
 
         Returns:
             bool: True if an entry was removed, False if none was saved for this name
@@ -479,6 +479,7 @@ class EthernetManager:
         self._manager.save()
         # The cached view can carry the saved priority of a present interface.
         self.get_ethernet_interfaces.invalidate()  # type: ignore[attr-defined]
+        self.remove_dhcp_server_from_interface(interface_name)
         return True
 
     # pylint: disable=too-many-locals
