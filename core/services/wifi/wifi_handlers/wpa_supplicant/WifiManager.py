@@ -4,13 +4,12 @@ import stat
 import subprocess
 import time
 from argparse import ArgumentParser, Namespace
-from http.client import HTTPException
 from ipaddress import IPv4Address
 from typing import Any, Dict, List, Optional
 
 from commonwealth.utils.general import HostOs, get_host_os
 from exceptions import BusyError, FetchError, ParseError
-from fastapi import status
+from fastapi import HTTPException, status
 from loguru import logger
 from typedefs import (
     ConnectionStatus,
@@ -36,56 +35,36 @@ class WifiManager(AbstractWifiManager):
     async def try_connect_to_network(self, credentials: WifiCredentials, hidden: bool = False) -> Any:
         logger.info(f"Trying to connect to '{credentials.ssid}'.")
 
-        network_id: Optional[int] = None
-        is_new_network = False
-        try:
-            saved_networks = await self.get_saved_wifi_network()
-            match_network = next(filter(lambda network: network.ssid == credentials.ssid, saved_networks))
-            network_id = match_network.networkid
-            logger.info(f"Network is already known, id={network_id}.")
-        except StopIteration:
-            logger.info("Network is not known.")
-            is_new_network = True
+        saved_networks = await self.get_saved_wifi_network()
+        saved_id = next((network.networkid for network in saved_networks if network.ssid == credentials.ssid), None)
 
-        is_secure = False
-        try:
+        network_id = saved_id
+        if not credentials.password:
             available_networks = await self.get_wifi_available()
-            scanned_network = next(filter(lambda network: network.ssid == credentials.ssid, available_networks))
-            flags_for_passwords = ["WPA", "WEP", "WSN"]
-            for candidate in flags_for_passwords:
-                if candidate in scanned_network.flags:
-                    is_secure = True
-                    break
-        except StopIteration:
-            logger.info("Could not find wifi network around.")
+            scanned = next((network for network in available_networks if network.ssid == credentials.ssid), None)
+            if scanned is not None:
+                is_secure = any(flag in scanned.flags for flag in ("WPA", "WEP", "WSN"))
+                if is_secure and saved_id is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="No password received and network not found among saved ones.",
+                    )
+                if not is_secure:
+                    network_id = None
 
-        if credentials.password == "" and network_id is None and is_secure:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="No password received and network not found among saved ones.",
-            )
+        # Keep the saved credentials until the replacement has connected.
+        if network_id is None or credentials.password:
+            network_id = await self.add_network(credentials, hidden)
 
         try:
-            # Update known network if password is not necessary anymore
-            if network_id is not None and not is_secure and credentials.password == "":
-                logger.info(f"Removing old entry for known network, id={network_id}.")
-                await self.remove_network_by_id(network_id)
-                network_id = await self.add_network(credentials, hidden)
-                logger.info(f"Network entry updated, id={network_id}.")
-
-            if network_id is None:
-                network_id = await self.add_network(credentials, hidden)
-                logger.info(f"Saving new network entry, id={network_id}.")
-
-            logger.info("Performing network connection.")
-            if network_id is None:
-                raise ValueError("Missing 'network_id' for network connection.")
             await self.connect_to_network(network_id, timeout=40)
-        except ConnectionError as error:
-            if is_new_network and network_id is not None:
-                logger.info("Removing new network entry since connection failed.")
+        except ConnectionError:
+            if network_id != saved_id:
                 await self.remove_network_by_id(network_id)
-            raise error
+            raise
+
+        if saved_id is not None and saved_id != network_id:
+            await self.remove_network_by_id(saved_id)
         logger.info(f"Successfully connected to '{credentials.ssid}'.")
 
     async def connect(self, path: Any) -> None:
