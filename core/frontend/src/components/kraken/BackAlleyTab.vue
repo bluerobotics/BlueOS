@@ -215,6 +215,23 @@
               <v-divider class="mt-4" />
             </v-card>
           </v-menu>
+          <v-tooltip bottom>
+            <template #activator="{ on, attrs }">
+              <v-btn
+                icon
+                class="mr-6"
+                :loading="refreshing"
+                :disabled="refreshing || manifest_is_loading || internet_offline"
+                :aria-label="t`Download the extensions catalog again`"
+                v-bind="attrs"
+                @click="$emit('refresh-catalog')"
+                v-on="on"
+              >
+                <v-icon>mdi-refresh</v-icon>
+              </v-btn>
+            </template>
+            <span>{{ t`Download the extensions catalog again` }}</span>
+          </v-tooltip>
         </div>
       </template>
     </v-toolbar>
@@ -309,6 +326,11 @@ export default Vue.extend({
       type: Object as PropType<undefined | Record<string, InstalledExtensionData>>,
       required: false,
       default: undefined,
+    },
+    refreshing: {
+      type: Boolean,
+      required: false,
+      default: false,
     },
   },
   data() {
