@@ -1,6 +1,8 @@
 import asyncio
 import os
 import pathlib
+import shlex
+import shutil
 import subprocess
 import time
 from contextlib import asynccontextmanager
@@ -10,6 +12,7 @@ from uuid import uuid4
 import psutil
 from commonwealth.mavlink_comm.VehicleManager import VehicleManager
 from commonwealth.settings.manager import PydanticManager
+from commonwealth.utils.general import CpuType, get_cpu_type
 from commonwealth.utils.Singleton import Singleton
 from config import SERVICE_NAME
 from elftools.elf.elffile import ELFFile
@@ -38,6 +41,40 @@ from typedefs import (
     TLogMode,
     Vehicle,
 )
+
+# /proc/device-tree is a symlink to this directory. The mount must cover the real path, so the copy and the mount use it
+# and only the check of the node uses the "device_tree" argument.
+DEVICE_TREE_BASE = "/sys/firmware/devicetree/base"
+
+
+async def alias_soc_node(
+    command_line: str,
+    device_tree: pathlib.Path = pathlib.Path("/proc/device-tree"),
+    # Fixed on purpose: the copy can be inspected on the device when ArduPilot does not detect the board
+    device_tree_copy: pathlib.Path = pathlib.Path("/tmp/ardupilot_device_tree"),
+) -> str:
+    """
+    ArduPilot only looks for a device tree node named exactly "soc" to identify a Raspberry Pi 5, and recent kernels
+    only have "soc@107c000000". The alias is shown through a private mount, nothing else sees the change.
+    The private mount also hides the mounts that the host makes after ArduPilot starts.
+    """
+    soc_node = next(device_tree.glob("soc@*"), None)
+    if soc_node is None or (device_tree / "soc").exists():
+        return command_line
+    shutil.rmtree(device_tree_copy, ignore_errors=True)
+    copy_process = await asyncio.create_subprocess_exec("cp", "-a", f"{DEVICE_TREE_BASE}/.", device_tree_copy)
+    try:
+        if await copy_process.wait() != 0:
+            raise OSError("cp failed")
+        (device_tree_copy / "soc").symlink_to(soc_node.name)
+    except OSError:
+        logger.exception("Could not alias the soc device tree node, ArduPilot may not detect the Pi5")
+        return command_line
+    mount_and_run = (
+        f"mount --bind {device_tree_copy} {DEVICE_TREE_BASE} || echo 'soc alias mount failed' >&2; "
+        f"exec {command_line}"
+    )
+    return f"unshare -m sh -c {shlex.quote(mount_and_run)}"
 
 
 class AutoPilotManager(metaclass=Singleton):
@@ -396,6 +433,9 @@ class AutoPilotManager(metaclass=Singleton):
         if self.firmware_has_debug_symbols(firmware_path):
             logger.info("Debug symbols found, launching with gdb server...")
             command_line = f"gdbserver 0.0.0.0:5555 {command_line}"
+
+        if get_cpu_type() == CpuType.PI5:
+            command_line = await alias_soc_node(command_line)
 
         logger.info(f"Using command line: '{command_line}'")
         self.ardupilot_subprocess = subprocess.Popen(
