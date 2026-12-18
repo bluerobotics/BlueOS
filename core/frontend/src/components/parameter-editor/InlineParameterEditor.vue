@@ -61,8 +61,9 @@
           :rules="forcing_input ? [] : [isInRange, isValidType]"
           :loading="waiting_for_param_update"
           :disabled="disabled"
+          :validate-on-blur="commit_text_on_blur"
           @blur="updateVariables"
-          @input="internal_new_value = parseFloat(internal_new_value_as_string)"
+          @input="onTextInput"
         >
           <template #label>
             <parameter-label :label="label ?? 'Enter a value'" :param="param" :format-options="formatOptions" />
@@ -141,6 +142,7 @@ export default Vue.extend({
       internal_new_value_as_string: '',
       selected_bitflags: [] as number[],
       last_sent_value: undefined as number | undefined,
+      text_input_pending: false,
     }
   },
   computed: {
@@ -152,6 +154,10 @@ export default Vue.extend({
         options.push({ text: `Custom: ${this.param?.value}`, value: this.param?.value, disabled: false })
       }
       return options
+    },
+    // With auto-set, a typed number is only complete on blur or Enter
+    commit_text_on_blur(): boolean {
+      return this.autoSet && (this.custom_input || !this.param?.options && !this.param?.bitmask)
     },
     edited_bitmask_value(): number {
       return this.selected_bitflags.reduce((accumulator, current) => accumulator + current, 0)
@@ -196,7 +202,7 @@ export default Vue.extend({
       }
     },
     internal_new_value() {
-      if (this.autoSet) {
+      if (this.autoSet && !this.commit_text_on_blur) {
         this.saveEditedParam()
       }
       this.$emit('change', this.internal_new_value)
@@ -207,6 +213,10 @@ export default Vue.extend({
     },
     param_value() {
       this.updateSelectedFlags()
+      // Keep a value the user is still typing
+      if (this.text_input_pending) {
+        return
+      }
       if (
         this.last_sent_value !== undefined
          && this.internal_new_value !== this.last_sent_value
@@ -218,6 +228,12 @@ export default Vue.extend({
       this.internal_new_value = this.param_value
       this.internal_new_value_as_string = String(this.internal_new_value)
     },
+  },
+  beforeDestroy() {
+    // The servo dialog is destroyed with v-if on close, which may not blur the field first
+    if (this.text_input_pending) {
+      this.updateVariables()
+    }
   },
   mounted() {
     this.internal_new_value = this.param?.value ?? 0
@@ -261,6 +277,13 @@ export default Vue.extend({
       }
       return true
     },
+    onTextInput(): void {
+      if (this.commit_text_on_blur) {
+        this.text_input_pending = true
+        return
+      }
+      this.internal_new_value = parseFloat(this.internal_new_value_as_string)
+    },
     updateSelectedFlags(): void {
       if (!this.param?.bitmask) {
         return
@@ -283,6 +306,11 @@ export default Vue.extend({
     },
 
     async saveEditedParam() {
+      // Enter submits the form without a blur, so commit the typed text here too
+      if (this.text_input_pending) {
+        this.updateVariables()
+        return
+      }
       if (this.param_value === this.internal_new_value) {
         return
       }
@@ -315,6 +343,11 @@ export default Vue.extend({
       }
     },
     updateVariables(): void {
+      if (this.text_input_pending) {
+        this.text_input_pending = false
+        // The typed text is the new value, Enter reaches here through the form submit
+        this.internal_new_value = parseFloat(this.internal_new_value_as_string)
+      }
       // Select custom input if value is outside of possible options
       // Remove custom once value is known
       if (this.custom_input) {
