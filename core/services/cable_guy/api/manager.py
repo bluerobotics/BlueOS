@@ -463,6 +463,24 @@ class EthernetManager:
     def get_saved_interface_by_name(self, name: str) -> Optional[NetworkInterface]:
         return next((i for i in self._settings.content if i.name == name), None)
 
+    def remove_saved_interface(self, interface_name: str) -> bool:
+        """Remove the saved configuration entry of an interface, present or not.
+
+        Only the saved settings change. Nothing is looked up or changed on the OS, so this also works for an
+        interface that is missing, which no other route can clean up.
+
+        Returns:
+            bool: True if an entry was removed, False if none was saved for this name
+        """
+        if self.get_saved_interface_by_name(interface_name) is None:
+            return False
+        logger.info(f"Removing saved configuration for interface '{interface_name}'.")
+        self._settings.content = [interface for interface in self._settings.content if interface.name != interface_name]
+        self._manager.save()
+        # The cached view can carry the saved priority of a present interface.
+        self.get_ethernet_interfaces.invalidate()  # type: ignore[attr-defined]
+        return True
+
     # pylint: disable=too-many-locals
     def get_interfaces(self, filter_wifi: bool = False, include_dhcp_markers: bool = False) -> List[NetworkInterface]:
         """Get interfaces information
