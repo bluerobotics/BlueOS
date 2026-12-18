@@ -132,6 +132,10 @@ class ManifestManager:
             return_exceptions=True,
         )
 
+        failures = [result for result in results if isinstance(result, Exception)]
+        if failures and len(failures) == len(results):
+            raise failures[0]
+
         manifests: List[Manifest] = []
         for source, result in zip(settings, results):
             if isinstance(result, BaseException):
