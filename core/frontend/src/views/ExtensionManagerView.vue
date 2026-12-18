@@ -1141,7 +1141,8 @@ export default Vue.extend({
       }
 
       this.show_pull_output = true
-      const tracker = this.getTracker()
+      // The catch below shows a stream error, so the tracker stays silent to show it once
+      const tracker = new PullTracker(() => undefined, () => undefined)
       this.setInstallFromFilePhase('installing')
       this.install_from_file_install_progress = 0
       this.install_from_file_status_text = 'Starting installation...'
