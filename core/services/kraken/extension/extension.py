@@ -444,7 +444,6 @@ class Extension:
                 # If the container is already running, this returns 304 Not Modified
                 await container.start()
                 logger.info(f"Extension {self.identifier}:{self.tag} started")
-                self.reset_start_attempt(self.unique_entry)
         except Exception as error:
             logger.warning(f"Failed to start extension {self.identifier}:{self.tag}: {error}")
             raise ExtensionPullFailed(f"Failed to start extension {self.identifier}:{self.tag}: {error}") from error
@@ -460,6 +459,8 @@ class Extension:
         ext = self.settings
         ext.enabled = enabled
         self._save_settings(ext)
+        # The user asked for this, so the next check starts the extension instead of waiting out a crash loop delay
+        self.reset_start_attempt(self.unique_entry)
 
     async def enable(self) -> None:
         await self.set_enabled(True)
