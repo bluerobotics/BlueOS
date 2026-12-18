@@ -68,3 +68,15 @@ def test_removing_an_entry_that_is_not_saved_returns_404(cable_guy: Any) -> None
     assert response.status_code == 404
     assert "unknown0" in response.json()["detail"]
     assert saved_names(cable_guy) == ["enx0a1b2c", "nonexistent0"]
+
+
+def test_removing_a_saved_entry_stops_the_dhcp_server_of_the_interface(cable_guy: Any) -> None:
+    server = MagicMock(interface="enx0a1b2c")
+    other_server = MagicMock(interface="eth0")
+    cable_guy.manager._dhcp_servers.extend([server, other_server])
+    client = TestClient(cable_guy.app, raise_server_exceptions=False)
+
+    response = client.delete("/v1.0/ethernet", params={"interface_name": "enx0a1b2c"})
+
+    assert response.status_code == 200
+    assert cable_guy.manager._dhcp_servers == [other_server]
