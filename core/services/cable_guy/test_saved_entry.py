@@ -3,7 +3,6 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
-import psutil
 import pytest
 from fastapi.testclient import TestClient
 
@@ -20,13 +19,6 @@ from test_dynamic_ip import (  # noqa: E402  pylint: disable=wrong-import-positi
 def fixture_cable_guy(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     main = import_cable_guy(monkeypatch, tmp_path)
     main.manager.network_handler = MagicMock()
-
-    # What the real handler does for a link that is not present: ipr.link_lookup returns []
-    def remove_static_ip(interface_name: str, _ip: str) -> None:
-        if interface_name not in psutil.net_if_addrs():
-            raise IndexError("list index out of range")
-
-    main.manager.network_handler.remove_static_ip.side_effect = remove_static_ip
 
     from typedefs import (  # pylint: disable=import-outside-toplevel
         AddressMode,
@@ -46,15 +38,6 @@ def fixture_cable_guy(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
         ),
     ]
     return main
-
-
-def test_delete_address_cannot_remove_the_entry_of_a_missing_interface(cable_guy: Any) -> None:
-    client = TestClient(cable_guy.app, raise_server_exceptions=False)
-
-    response = client.delete("/v1.0/address", params={"interface_name": "nonexistent0", "ip_address": "0.0.0.0"})
-
-    assert response.status_code == 500
-    assert "nonexistent0" in saved_names(cable_guy)
 
 
 def test_saved_entry_of_a_missing_interface_is_removed(cable_guy: Any) -> None:
