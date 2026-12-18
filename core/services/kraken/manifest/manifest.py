@@ -1,5 +1,6 @@
 import asyncio
 import uuid
+from copy import deepcopy
 from functools import wraps
 from typing import Any, Callable, List, Optional, Set, Tuple, cast
 
@@ -208,15 +209,20 @@ class ManifestManager:
 
     @not_on_default_manifest
     async def update_source(self, identifier: str, source: UpdateManifestSource, validate_url: bool) -> None:
-        manifest = self._get_settings_by_identifier(identifier)
-
-        manifest.name = source.name if source.name is not None else manifest.name
-        manifest.url = source.url if source.url is not None else manifest.url
-        manifest.enabled = source.enabled if source.enabled is not None else manifest.enabled
-
         if validate_url:
-            await self._fetch_manifest(manifest)
+            candidate = deepcopy(self._get_settings_by_identifier(identifier))
+            candidate.url = source.url if source.url is not None else candidate.url
+            await self._fetch_manifest(candidate)
 
+        # Find the row after the check: it can change or go away during it. Write only the fields the caller sent.
+        # No await from here to the save.
+        manifest = self._get_settings_by_identifier(identifier)
+        if source.name is not None:
+            manifest.name = source.name
+        if source.url is not None:
+            manifest.url = source.url
+        if source.enabled is not None:
+            manifest.enabled = source.enabled
         self._manager.save()
 
     def _set_enabled(self, identifier: str, enabled: bool) -> None:
