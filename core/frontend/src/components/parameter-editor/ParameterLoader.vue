@@ -234,6 +234,18 @@ export default Vue.extend({
         this.updateParamCheckboxes(newval)
       },
     },
+    should_open(open: boolean) {
+      if (open) {
+        clearInterval(this.retry_interval)
+        this.error = false
+        this.retries = 0
+        this.writing = false
+        this.initial_size = 0
+        this.param_checkboxes = {}
+        this.select_all = true
+        this.updateParamCheckboxes(this.parameters)
+      }
+    },
     write_finished(finished: boolean) {
       if (finished && this.writing) {
         clearInterval(this.retry_interval)
@@ -245,14 +257,6 @@ export default Vue.extend({
     done() {
       clearInterval(this.retry_interval)
       this.$emit('done')
-      this.error = false
-      this.retries = 0
-      setTimeout(() => {
-        // delay this as the dialog is still open when the done event is emitted
-        // which causes the text to change during the close animation
-        this.writing = false
-      }, 500)
-      this.initial_size = 0
       this.should_open = false
     },
     toggleSelectAll() {

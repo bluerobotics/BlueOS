@@ -462,6 +462,16 @@ export default Vue.extend({
       },
     },
     sensor_fingerprint() { this.detectCurrentSensor() },
+    show_voltage_calc(open: boolean) {
+      if (open) {
+        this.measured_voltage = null
+      }
+    },
+    show_current_calc(open: boolean) {
+      if (open) {
+        this.measured_current = null
+      }
+    },
   },
   methods: {
     detectCurrentSensor() {
@@ -499,14 +509,12 @@ export default Vue.extend({
       const newMult = this.measured_voltage! * this.voltMultParam.value / this.voltage!
       mavlink2rest.setParam(this.voltMultParam.name, newMult, autopilot_data.system_id)
       this.show_voltage_calc = false
-      this.measured_voltage = null
     },
     calculateAmpsPerVolt() {
       if (!this.can_calculate_current || !this.ampPerVoltParam) return
       const newApv = this.measured_current! * this.ampPerVoltParam.value / this.current!
       mavlink2rest.setParam(this.ampPerVoltParam.name, newApv, autopilot_data.system_id)
       this.show_current_calc = false
-      this.measured_current = null
     },
   },
 })

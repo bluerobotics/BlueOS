@@ -144,7 +144,7 @@
           <parameter-loader
             v-if="loaded_parameters"
             :parameters="loaded_parameter"
-            @done="loaded_parameter = {}; load_param_dialog = false"
+            @done="load_param_dialog = false"
           />
         </v-card-actions>
       </v-card>
@@ -223,8 +223,15 @@ export default Vue.extend({
     },
   },
   watch: {
+    loaded_parameters(count: number) {
+      // The loader opens itself when it mounts with parameters, so a reboot must not leave the old file here.
+      // While the dialog is open, the file stays so that the loader can open again for a retry after its own reboot.
+      if (count === 0 && !this.load_param_dialog) {
+        this.loaded_parameter = {}
+      }
+    },
     load_param_dialog() {
-      if (!this.load_param_dialog) {
+      if (this.load_param_dialog) {
         this.parameter_file = undefined
       }
     },
