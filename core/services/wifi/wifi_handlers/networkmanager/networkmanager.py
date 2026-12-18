@@ -6,7 +6,7 @@ import signal
 import subprocess
 import time
 from concurrent.futures import CancelledError
-from typing import Any, List, MutableMapping, Optional
+from typing import Any, List, Optional
 
 import sdbus
 from commonwealth.utils.general import device_id
@@ -72,6 +72,7 @@ class NetworkManagerWifi(AbstractWifiManager):
                 return True
 
             # Get physical interface name
+            assert self._device_path is not None
             device = NetworkDeviceWireless(self._device_path, self._bus)
             phys_name = await device.interface
 
@@ -162,6 +163,7 @@ class NetworkManagerWifi(AbstractWifiManager):
     async def _autoscan(self) -> None:
 
         while True:
+            assert self._device_path is not None
             device = NetworkDeviceWireless(self._device_path, self._bus)
             if await self._scan_is_old(device):
                 self._start_scan(device)
@@ -284,6 +286,7 @@ class NetworkManagerWifi(AbstractWifiManager):
         existing_connection = await self._find_existing_connection(credentials)
         if existing_connection:
             logger.info(f"Using existing connection for {credentials.ssid}")
+            assert self._device_path is not None
             await self._nm.activate_connection(existing_connection, self._device_path, "/")
 
             # If hotspot was running, restart it
@@ -296,7 +299,7 @@ class NetworkManagerWifi(AbstractWifiManager):
             return
 
         # If no existing connection, create a new one
-        connection: MutableMapping[str, Any] = {
+        connection: dict[str, dict[str, tuple[str, Any]]] = {
             "connection": {
                 "type": ("s", "802-11-wireless"),
                 "id": ("s", credentials.ssid),
@@ -317,6 +320,7 @@ class NetworkManagerWifi(AbstractWifiManager):
 
         # Add and activate connection
         conn_path = await self._nm_settings.add_connection(connection)
+        assert self._device_path is not None
         await self._nm.activate_connection(conn_path, self._device_path, "/")
 
         # If hotspot was running, restart it
@@ -635,6 +639,8 @@ class NetworkManagerWifi(AbstractWifiManager):
         assert self._nm is not None
         try:
             # Get active connection
+            assert self._device_path is not None
+            assert self._bus is not None
             active_connection = await NetworkDeviceWireless(self._device_path, self._bus).active_connection
             if active_connection:
                 # Deactivate the connection
