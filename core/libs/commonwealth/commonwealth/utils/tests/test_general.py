@@ -1,3 +1,4 @@
+import asyncio
 import os
 import subprocess
 import uuid
@@ -10,7 +11,7 @@ from pyfakefs.fake_filesystem import FakeFilesystem
 
 from .. import general
 from ..commands import HostFileError
-from ..general import CpuType, HostOs, get_cpu_type
+from ..general import CpuType, HostOs, get_cpu_type, timeout
 
 CPUINFO_TEMPLATE = """processor	: 0
 BogoMIPS	: 108.00
@@ -430,3 +431,14 @@ def test_available_disk_space_mb() -> None:
     space = general.available_disk_space_mb()
     assert isinstance(space, float)
     assert space > 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(5)
+async def test_timeout_labels_only_its_own_expiry() -> None:
+    with pytest.raises(TimeoutError, match="^Docker did not answer in 0.05 s$"):
+        async with timeout(0.05, "Docker"):
+            await asyncio.Event().wait()
+    with pytest.raises(TimeoutError, match="^other$"):
+        async with timeout(5, "Docker"):
+            raise TimeoutError("other")

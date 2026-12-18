@@ -1,4 +1,5 @@
 # isort: skip_file
+import asyncio
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -414,3 +415,26 @@ async def test_finalize_succeeds_when_only_the_temp_tag_removal_fails(env: Any) 
 
     assert fake.images[f"{DOCKER}:2"] == "up"
     assert tags(env) == {"1": True}
+
+
+@pytest.mark.timeout(5)
+async def test_finalize_succeeds_when_the_temp_tag_removal_never_answers(env: Any) -> None:
+    fake = FakeDocker({f"{DOCKER}:1": "id1", f"{DOCKER}:tmp": "up"})
+    fake.client.images.delete = lambda *_, **__: asyncio.sleep(3600)
+
+    with mock.patch("harbor.contexts.DOCKER_TIMEOUT_SECONDS", 0.05):
+        await upload_finalize(env, fake, make_settings("1"))
+
+    assert tags(env) == {"1": True}
+
+
+@pytest.mark.timeout(5)
+@pytest.mark.parametrize("pull, error", [(False, TimeoutError), (True, ExtensionPullFailed)])
+async def test_install_ends_when_docker_never_answers_to_the_image_check(env: Any, pull: bool, error: type) -> None:
+    fake = FakeDocker({}, OK_LINES)
+    fake.client.images.inspect = lambda *_: asyncio.sleep(3600)
+
+    with mock.patch("harbor.contexts.DOCKER_TIMEOUT_SECONDS", 0.05), pytest.raises(error, match="Docker did not"):
+        await run_install(make_extension("2"), fake, pull=pull)
+
+    assert tags(env) == {}

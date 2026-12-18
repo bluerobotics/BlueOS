@@ -2,11 +2,12 @@ import asyncio
 import os
 import subprocess
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
 from enum import Enum
 from functools import cache
 from pathlib import Path
-from typing import Any, AsyncGenerator
+from typing import Any, AsyncGenerator, AsyncIterator
 
 import psutil
 from loguru import logger
@@ -374,3 +375,22 @@ def device_id() -> str:
 def available_disk_space_mb() -> float:
     # Make mypy happy
     return float(psutil.disk_usage("/").free / (2**20))
+
+
+@asynccontextmanager
+async def timeout(seconds: float, what: str) -> AsyncIterator[None]:
+    """Raise TimeoutError("<what> did not answer in <seconds> s") when the block takes longer than `seconds`.
+
+    A TimeoutError that comes from inside the block, not from this limit, passes through unchanged.
+    Do not yield to a consumer inside the block: the limit would also count the consumer's time.
+    """
+    deadline = asyncio.timeout(seconds)
+    try:
+        async with deadline:
+            yield
+    except TimeoutError as error:
+        if not deadline.expired():
+            raise
+        message = f"{what} did not answer in {seconds} s"
+        logger.warning(message)
+        raise TimeoutError(message) from error
