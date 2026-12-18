@@ -1,28 +1,35 @@
 import asyncio
 import time
 import traceback
-from typing import Any, List
+from typing import Any, Dict, FrozenSet, List, Set
 
 import aiohttp
-from commonwealth.settings.manager import Manager
 from loguru import logger
 
-from config import DEFAULT_EXTENSIONS, SERVICE_NAME
+from config import DEFAULT_EXTENSIONS
 from extension.exceptions import IncompatibleExtension
 from extension.extension import Extension
 from extension.models import ExtensionSource
-from harbor import ContainerManager
+from harbor import ContainerManager, DockerCtx
 from jobs import JobsManager
 from jobs.models import Job, JobMethod
 from manifest import ManifestManager
 from manifest.exceptions import ManifestBackendOffline
-from settings import ExtensionSettings, SettingsV2
+from manifest.models import RepositoryEntry
+from recovery import (
+    fallback_identifier,
+    keep_one_enabled_per_identifier,
+    recovered_extension_from_inspect,
+)
+from settings import ExtensionSettings
 
 
 class Kraken:
+    legacy_adopted = False
+    # Legacy container names that could not be renamed yet. They are retried and protected from the cleaner.
+    unadopted: FrozenSet[str] = frozenset()
+
     def __init__(self) -> None:
-        self._manager: Manager = Manager(SERVICE_NAME, SettingsV2)
-        self._settings = self._manager.settings
         self.is_running = True
         self.manifest = ManifestManager.instance()
 
@@ -42,6 +49,26 @@ class Kraken:
             and unique_entry not in Extension.locked_entries
             and extension.container_name() not in Extension.locked_entries
         ) and (unique_entry not in Extension.start_attempts or (now - last_attempt > required_delay))
+
+    async def adopt_legacy_containers(self) -> None:
+        """Containers made before names became unique are renamed in place, so they are neither duplicated nor killed.
+
+        Every extension is tried. A failed rename is logged, remembered in `unadopted` and retried on the next call.
+        """
+        extensions: List[ExtensionSettings] = Extension._fetch_settings()
+        failed: Set[str] = set()
+        async with DockerCtx() as client:
+            for extension in extensions:
+                if extension.container_name() in Extension.locked_entries:
+                    continue
+                try:
+                    await ContainerManager.adopt_legacy_container(
+                        client, extension.legacy_container_name(), extension.container_name(), extension.fullname()
+                    )
+                except Exception as e:
+                    logger.error(f"Unable to adopt legacy container of {extension.container_name()}: {e}")
+                    failed.add(extension.legacy_container_name())
+        self.unadopted = frozenset(failed)
 
     async def init_dead_extensions(self) -> None:
         # This can fail if docker daemon is not running
@@ -85,6 +112,82 @@ class Kraken:
                     logger.warning(
                         f"Dead extension {extension.identifier}:{extension.tag} could not be started: {traceback.format_exc()}"
                     )
+
+    async def _fetch_catalog(self) -> Dict[str, RepositoryEntry]:
+        try:
+            entries = await asyncio.wait_for(self.manifest.fetch_consolidated(), timeout=5)
+        except Exception as error:
+            logger.warning(f"Catalog unavailable: {error}")
+            return {}
+        return {entry.docker: entry for entry in entries}
+
+    async def recover_lost_extensions(self) -> None:
+        if Extension._fetch_settings():
+            return
+
+        try:
+            inspects = await ContainerManager.inspect_extension_containers()
+        except Exception as error:
+            logger.error(f"Unable to inspect extension containers for settings recovery: {error}")
+            return
+        if not inspects:
+            return
+
+        catalog = await self._fetch_catalog()
+        pairs = []
+        for inspect in inspects:
+            data = recovered_extension_from_inspect(inspect, catalog)
+            if data:
+                pairs.append((data, inspect))
+        recovered = keep_one_enabled_per_identifier(pairs)
+
+        if not recovered:
+            logger.warning(
+                "Kraken settings have no extensions but extension containers exist and could not be recovered"
+            )
+            return
+
+        logger.warning(
+            "Kraken settings were empty while extension containers still exist; recovering "
+            + ", ".join(f"{ext.identifier}:{ext.tag}" for ext in recovered)
+        )
+        Extension._settings.extensions = recovered
+        Extension._manager.save()
+
+        # A second tag that was still running would otherwise keep running next to the enabled one
+        for ext in [ext for ext in recovered if not ext.enabled]:
+            try:
+                await Extension(ExtensionSource.from_settings(ext)).disable()
+            except Exception as error:
+                logger.warning(f"Unable to stop recovered extension {ext.identifier}:{ext.tag}: {error}")
+
+    async def reconcile_recovered_identifiers(self) -> None:
+        """Recovery can only guess identifiers while the catalog is unreachable, so fix them once it is."""
+        guessed = [
+            ext
+            for ext in Extension._fetch_settings()
+            if ext.identifier == fallback_identifier(ext.docker) and ext.name == ext.docker.rsplit("/", 1)[-1]
+        ]
+        if not guessed:
+            return
+
+        catalog = await self._fetch_catalog()
+        changed = False
+        for ext in guessed:
+            entry = catalog.get(ext.docker)
+            if not entry or (entry.identifier, entry.name) == (ext.identifier, ext.name):
+                continue
+            if any(
+                other is not ext and other.identifier == entry.identifier and other.tag == ext.tag
+                for other in Extension._fetch_settings()
+            ):
+                continue
+            logger.info(f"Rebinding recovered extension {ext.identifier}:{ext.tag} to {entry.identifier}")
+            ext.identifier = entry.identifier
+            ext.name = entry.name
+            changed = True
+        if changed:
+            Extension._manager.save()
 
     async def fetch_default_extension_data(self, url: str) -> Any:
         async with aiohttp.ClientSession() as session:
@@ -140,36 +243,55 @@ class Kraken:
         await Extension.cleanup_temporary_extensions()
 
     async def kill_dangling_containers(self) -> None:
+        # A legacy-named container looks dangling until adoption has worked
+        if not self.legacy_adopted:
+            return
         # This can fail if docker daemon is not running
         try:
-            containers = await ContainerManager.get_running_containers()
+            containers = await ContainerManager.get_running_containers(include_stopped=True)
         except Exception as e:
             logger.error(f"Unable to list docker containers: {e}")
             return
 
         extensions: List[ExtensionSettings] = Extension._fetch_settings()
+        if not extensions:
+            if any(container.name[1:].startswith("extension-") for container in containers):
+                logger.warning("Skipping dangling extension cleanup because settings have no extensions")
+            return
 
         for container in containers:
             container_name = container.name[1:]
             # In case some extension is being removed the container name will be in locked entries
             if (
                 container_name not in Extension.locked_entries
+                and container_name not in self.unadopted
                 and container_name.startswith("extension-")
                 and container_name not in [ext.container_name() for ext in extensions]
             ):
                 try:
-                    await Extension.remove(container_name)
+                    # Keep the image, so a container that was not recovered can still be reinstalled
+                    await Extension.remove(container_name, False)
                 except Exception as e:
                     logger.warning(f"Dangling container {container_name} could not be removed: {e}")
 
     async def start_starter_task(self) -> None:
         while self.is_running:
+            if not self.legacy_adopted or self.unadopted:
+                try:
+                    await self.adopt_legacy_containers()
+                    self.legacy_adopted = True
+                except Exception as e:
+                    logger.warning(f"Legacy container adoption failed, will retry: {e}")
+                    await asyncio.sleep(5)
+                    continue
             await self.init_dead_extensions()
 
             await asyncio.sleep(5)
 
     async def start_cleaner_task(self) -> None:
         while self.is_running:
+            await self.recover_lost_extensions()
+            await self.reconcile_recovered_identifiers()
             await self.setup_default_extensions()
             await self.kill_invalid_extensions()
             await self.kill_dangling_containers()

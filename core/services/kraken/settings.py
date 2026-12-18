@@ -3,7 +3,10 @@ import re
 from typing import Any, Dict
 
 from commonwealth.settings import settings
+from commonwealth.settings.manager import Manager
 from pykson import BooleanField, IntegerField, JsonObject, ObjectListField, StringField
+
+from config import SERVICE_NAME
 
 
 class ExtensionSettings(JsonObject):
@@ -29,8 +32,15 @@ class ExtensionSettings(JsonObject):
         return f"{self.docker}:{self.tag}"
 
     def container_name(self) -> str:
-        regex = re.compile("[^a-zA-Z0-9]")
-        return "extension-" + regex.sub("", f"{self.docker}{self.tag}")
+        # Every character that is not a letter or a digit becomes "_" plus its hex bytes, so no two images share a name
+        escaped = re.sub(
+            r"[^a-zA-Z0-9]", lambda m: "".join(f"_{byte:02x}" for byte in m.group().encode()), self.fullname()
+        )
+        return "extension-" + escaped
+
+    def legacy_container_name(self) -> str:
+        """Name used by Kraken versions that dropped every character that is not a letter or a digit."""
+        return "extension-" + re.sub("[^a-zA-Z0-9]", "", f"{self.docker}{self.tag}")
 
 
 class ManifestSettings(JsonObject):
@@ -79,3 +89,7 @@ class SettingsV2(SettingsV1):
 
             data["VERSION"] = SettingsV2.VERSION
             data["manifests"] = []
+
+
+# A single instance, since each Manager keeps its own in-memory copy and saves all of it
+settings_manager: Manager = Manager(SERVICE_NAME, SettingsV2)
