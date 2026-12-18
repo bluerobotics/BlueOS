@@ -2,7 +2,7 @@
 import argparse
 import asyncio
 import logging
-from typing import Any, List, Set
+from typing import Any, List
 
 from commonwealth.settings.manager import PydanticManager
 from commonwealth.utils.apis import (
@@ -20,7 +20,7 @@ from ping1d_driver import USERDATA
 from pingmanager import PingManager
 from pingprober import PingProber
 from portwatcher import PortWatcher
-from settings import SettingsV1
+from settings import IgnoredPort, IgnoredPortOwnersV1, SettingsV1, with_saved_owners
 from typedefs import PingDeviceDescriptorModel
 from uvicorn import Config, Server
 
@@ -43,6 +43,7 @@ ping_manager = PingManager()
 ping_prober = PingProber()
 port_watcher = PortWatcher(probe_callback=ping_prober.probe, found_callback=ping_manager.register_ethernet_ping360)
 settings_manager = PydanticManager(SERVICE_NAME, SettingsV1, USERDATA / "settings" / SERVICE_NAME)
+owners_manager = PydanticManager("ignored_port_owners", IgnoredPortOwnersV1, USERDATA / "settings" / SERVICE_NAME)
 port_watcher.ignored_paths = settings_manager.settings.ignored_ports
 
 
@@ -61,19 +62,28 @@ def set_sensor(sensor_settings: dict[str, Any]) -> Any:
     return ping_manager.update_device_settings(sensor_settings)
 
 
-@app.get("/ignored_ports", response_model=List[str], summary="Serial ports that are not probed.")
+@app.get("/ignored_ports", response_model=List[IgnoredPort], summary="Serial ports that are not probed.")
 @version(1, 0)
 def get_ignored_ports() -> Any:
-    return sorted(port_watcher.ignored_paths)
+    owners = owners_manager.settings.owners
+    return [IgnoredPort(path=path, owner=owners.get(path)) for path in sorted(settings_manager.settings.ignored_ports)]
 
 
-@app.post("/ignored_ports", status_code=status.HTTP_200_OK, summary="Set serial ports that are not probed.")
+@app.post(
+    "/ignored_ports",
+    status_code=status.HTTP_200_OK,
+    summary="Set serial ports that are not probed, each with an optional owner. A plain path is also accepted.",
+)
 @version(1, 0)
-def set_ignored_ports(ports: Set[str]) -> Any:
+def set_ignored_ports(ports: List[IgnoredPort]) -> Any:
     settings_manager.load()  # re-load as ping1d drivers could have changed it
-    settings_manager.settings.ignored_ports = ports
+    owners = with_saved_owners(ports, owners_manager.settings.owners, settings_manager.settings.ignored_ports)
+    # The owners first: a crash between the saves then leaves a stale owner, not a port that looks added by the user
+    owners_manager.settings.owners = {path: owner for path, owner in owners.items() if owner}
+    owners_manager.save()
+    settings_manager.settings.ignored_ports = set(owners)
     settings_manager.save()
-    port_watcher.ignored_paths = ports
+    port_watcher.ignored_paths = settings_manager.settings.ignored_ports
 
 
 app = VersionedFastAPI(app, version="1.0.0", prefix_format="/v{major}.{minor}", enable_latest=True)
