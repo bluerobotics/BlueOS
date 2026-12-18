@@ -2,11 +2,15 @@ import asyncio
 import base64
 import json
 from dataclasses import asdict, dataclass
-from typing import AsyncGenerator, Optional, Tuple
+from typing import AsyncGenerator, AsyncIterable, Optional, Tuple
 
 from fastapi import status
 
 from commonwealth.utils.apis import StackedHTTPException
+
+STREAM_SEPARATOR = "|\n\n|"
+# shortcut: a fragment above this size is dropped unread, raise it if a stream error text can be larger.
+MAX_FRAGMENT_BYTES = 1 << 20
 
 
 @dataclass
@@ -18,7 +22,41 @@ class StreamingResponse:
 
 
 def response_line(response: StreamingResponse) -> str:
-    return json.dumps(asdict(response)) + "|\n\n|"
+    return json.dumps(asdict(response)) + STREAM_SEPARATOR
+
+
+def _error_fragment(line: bytes) -> Optional[StreamingResponse]:
+    try:
+        parsed = json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(parsed, dict) or not {"fragment", "data", "status"} <= parsed.keys():
+        return None
+    code, text = parsed["status"], parsed.get("error")
+    if not isinstance(code, int):
+        return None
+    # Same rule as defaultValidator in core/frontend/src/utils/streaming.ts
+    if code < status.HTTP_400_BAD_REQUEST and not text:
+        return None
+    return StreamingResponse(
+        fragment=parsed["fragment"], status=code, data=parsed["data"], error=None if text is None else str(text)
+    )
+
+
+async def last_stream_error(chunks: AsyncIterable[bytes]) -> Optional[StreamingResponse]:
+    """
+    Read a body that `streamer` wrote and return its last error fragment, or None if it has no error.
+    Only the part of the last fragment that is not complete stays in memory. A body that is not a stream gives None.
+    """
+    error = None
+    pending = b""
+    async for chunk in chunks:
+        *lines, pending = (pending + chunk).split(STREAM_SEPARATOR.encode())
+        if len(pending) > MAX_FRAGMENT_BYTES:
+            pending = b""
+        for line in lines:
+            error = _error_fragment(line) or error
+    return error
 
 
 def streaming_timeout_exception(fragment: int) -> str:
