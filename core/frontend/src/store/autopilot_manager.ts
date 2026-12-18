@@ -1,14 +1,19 @@
 import { lte as sem_ver_lte } from 'semver'
 import {
-  getModule, Module, Mutation, VuexModule,
+  Action, getModule, Module, Mutation, VuexModule,
 } from 'vuex-module-decorators'
 
+import Notifier from '@/libs/notifier'
 import store from '@/store'
 import {
   AutopilotEndpoint, FirmwareInfo, FirmwareVehicleType,
   FlightController, SerialEndpoint, SITLFrame,
 } from '@/types/autopilot'
 import { SERVO_FUNCTION as SUB_SERVO_FUNCTION } from '@/types/autopilot/parameter-sub-enums'
+import { autopilot_service } from '@/types/frontend_services'
+import back_axios from '@/utils/api'
+
+const notifier = new Notifier(autopilot_service)
 
 // ArduSub <= 4.5.5 used RCIN9/RCIN10 for lights control; newer versions handle lights natively
 const LEGACY_SUB_LIGHTS_MAX_VERSION = '4.5.5'
@@ -42,6 +47,8 @@ class AutopilotManagerStore extends VuexModule {
 
   updating_boards = true
 
+  autopilot_running = true
+
   restarting = false
 
   installing_firmware = false
@@ -70,6 +77,11 @@ class AutopilotManagerStore extends VuexModule {
   @Mutation
   setAutopilotSerialConfigurations(serials: SerialEndpoint[]): void {
     this.autopilot_serials = serials
+  }
+
+  @Mutation
+  setAutopilotRunning(running: boolean): void {
+    this.autopilot_running = running
   }
 
   @Mutation
@@ -124,6 +136,21 @@ class AutopilotManagerStore extends VuexModule {
   setAvailableBoards(boards: FlightController[]): void {
     this.available_boards = boards
     this.updating_boards = false
+  }
+
+  @Action
+  async fetchAutopilotRunning(): Promise<void> {
+    await back_axios({
+      method: 'get',
+      url: `${this.API_URL}/running`,
+      timeout: 10000,
+    })
+      .then((response) => {
+        this.setAutopilotRunning(response.data)
+      })
+      .catch((error) => {
+        notifier.pushBackError('AUTOPILOT_RUNNING_FETCH_FAIL', error)
+      })
   }
 }
 

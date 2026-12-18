@@ -41,6 +41,15 @@
             {{ t`No flight controller selected, detected: ${detected_boards.join(', ')}` }}
           </template>
         </v-alert>
+        <v-alert
+          v-else-if="!autopilot_running"
+          type="warning"
+          text
+          class="text-left"
+          data-testid="autopilot-stopped"
+        >
+          {{ t`The autopilot is not running.` }}
+        </v-alert>
         <div v-else>
           <v-row
             v-for="{
@@ -212,6 +221,7 @@ export default Vue.extend({
       settings,
       show_board_change_dialog: false,
       fetch_available_boards_task: new OneMoreTime({ delay: 5000, disposeWith: this }),
+      fetch_autopilot_running_task: new OneMoreTime({ delay: 5000, disposeWith: this }),
       fetch_current_board_task: new OneMoreTime({ delay: 5000, disposeWith: this }),
       fetch_firmware_info_task: new OneMoreTime({ delay: 5000, disposeWith: this }),
       fetch_vehicle_type_task: new OneMoreTime({ delay: 5000, disposeWith: this }),
@@ -299,6 +309,9 @@ export default Vue.extend({
         .filter((board) => board.name !== 'SITL')
         .map((board) => board.name)
     },
+    autopilot_running(): boolean {
+      return autopilot.autopilot_running
+    },
     restarting(): boolean {
       return autopilot.restarting
     },
@@ -311,6 +324,7 @@ export default Vue.extend({
   },
   mounted() {
     this.fetch_available_boards_task.setAction(fetchAvailableBoards)
+    this.fetch_autopilot_running_task.setAction(autopilot.fetchAutopilotRunning)
     this.fetch_current_board_task.setAction(fetchCurrentBoard)
     this.fetch_firmware_info_task.setAction(fetchFirmwareInfo)
     this.fetch_vehicle_type_task.setAction(fetchVehicleType)
@@ -337,6 +351,7 @@ export default Vue.extend({
         url: `${autopilot.API_URL}/start`,
         timeout: 10000,
       })
+        .then(() => autopilot.fetchAutopilotRunning())
         .catch((error) => {
           notifier.pushBackError('AUTOPILOT_START_FAIL', error)
         })
@@ -351,6 +366,7 @@ export default Vue.extend({
         url: `${autopilot.API_URL}/stop`,
         timeout: 10000,
       })
+        .then(() => autopilot.fetchAutopilotRunning())
         .catch((error) => {
           notifier.pushBackError('AUTOPILOT_STOP_FAIL', error)
         })

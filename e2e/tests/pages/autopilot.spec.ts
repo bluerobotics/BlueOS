@@ -69,3 +69,21 @@ test('Autopilot page lists the detected boards when none is selected', async ({ 
   await expect(alert, 'the alert should not tell to change the board').not.toContainText('Change board')
   await expect(page.getByTestId('autopilot-board-name'), 'no board info should be shown').toBeHidden()
 })
+
+test('Autopilot page asks to start a stopped autopilot', async ({ page }) => {
+  test.setTimeout(BACKEND_TIMEOUT * 4)
+  await page.goto('/vehicle/autopilot')
+  await expect(page.getByTestId('autopilot-firmware-version'), 'the running autopilot should be shown')
+    .toBeVisible({ timeout: BACKEND_TIMEOUT })
+  try {
+    await page.getByRole('button', { name: 'Stop autopilot', exact: true }).click()
+    await expect(page.getByTestId('autopilot-stopped'), 'it should ask to start the autopilot')
+      .toBeVisible({ timeout: BACKEND_TIMEOUT })
+    await expect(page.getByTestId('autopilot-firmware-version'), 'the old vehicle info should be gone').toBeHidden()
+    await page.getByRole('button', { name: 'Start autopilot', exact: true }).click()
+    await expect(page.getByTestId('autopilot-firmware-version'), 'the vehicle info should be back')
+      .toBeVisible({ timeout: BACKEND_TIMEOUT })
+  } finally {
+    await page.request.post('/ardupilot-manager/v1.0/start', { timeout: BACKEND_TIMEOUT })
+  }
+})
