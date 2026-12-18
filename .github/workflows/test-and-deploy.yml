@@ -43,7 +43,7 @@ jobs:
 
     - name: Install dependencies
       run: |
-        sudo apt-get install --no-install-recommends --assume-yes shellcheck parallel
+        sudo apt-get install --no-install-recommends --assume-yes shellcheck parallel libcap-dev
 
     - name: Install the latest version of uv
       uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
