@@ -46,7 +46,7 @@ class Kraken:
     async def init_dead_extensions(self) -> None:
         # This can fail if docker daemon is not running
         try:
-            containers = await ContainerManager.get_running_containers()
+            container_names = await ContainerManager.get_running_container_names()
         except Exception as e:
             logger.error(f"Unable to list docker containers: {e}")
             return
@@ -58,7 +58,7 @@ class Kraken:
                 continue
 
             extension_name = extension.container_name()
-            if not any(container.name[1:] == extension_name for container in containers):
+            if extension_name not in container_names:
                 digest = None
                 try:
                     version = await self.manifest.fetch_extension_version(extension.identifier, extension.tag)
@@ -142,15 +142,14 @@ class Kraken:
     async def kill_dangling_containers(self) -> None:
         # This can fail if docker daemon is not running
         try:
-            containers = await ContainerManager.get_running_containers()
+            container_names = await ContainerManager.get_running_container_names()
         except Exception as e:
             logger.error(f"Unable to list docker containers: {e}")
             return
 
         extensions: List[ExtensionSettings] = Extension._fetch_settings()
 
-        for container in containers:
-            container_name = container.name[1:]
+        for container_name in container_names:
             # In case some extension is being removed the container name will be in locked entries
             if (
                 container_name not in Extension.locked_entries
