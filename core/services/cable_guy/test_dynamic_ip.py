@@ -1,4 +1,5 @@
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -87,3 +88,52 @@ def test_client_marker_is_not_saved_when_the_handler_raises(cable_guy: Any) -> N
 
     assert response.status_code == 500
     assert "enx0a1b2c" not in saved_names(cable_guy)
+
+
+@pytest.fixture(name="no_lease")
+def fixture_no_lease(cable_guy: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    from typedefs import (  # pylint: disable=import-outside-toplevel
+        AddressMode,
+        InterfaceAddress,
+        NetworkInterface,
+    )
+
+    # The eth0 profile after the backup DHCP server is disabled, on a network without a DHCP server
+    static_ip = InterfaceAddress(ip="192.168.2.2", mode=AddressMode.Unmanaged)
+    marker = InterfaceAddress(ip="0.0.0.0", mode=AddressMode.Client)
+    cable_guy.manager._settings.content = [NetworkInterface(name="eth0", addresses=[marker, static_ip], routes=[])]
+    current = NetworkInterface(name="eth0", addresses=[static_ip], routes=[])
+    monkeypatch.setattr(cable_guy.manager, "get_ethernet_interfaces", lambda *args, **kwargs: [current])
+    clock = [1000.0]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    lease = InterfaceAddress(ip="192.168.2.150", mode=AddressMode.Client)
+    return SimpleNamespace(manager=cable_guy.manager, current=current, clock=clock, lease=lease)
+
+
+def mismatched(no_lease: Any) -> list[str]:
+    return [interface.name for interface in no_lease.manager.config_mismatch()]
+
+
+def test_missing_lease_is_not_asked_for_on_every_watchdog_cycle(no_lease: Any) -> None:
+    assert mismatched(no_lease) == ["eth0"]
+    no_lease.clock[0] += 10
+    assert not mismatched(no_lease)
+    no_lease.clock[0] += 50
+    assert mismatched(no_lease) == ["eth0"]
+
+
+def test_lost_lease_is_asked_for_at_once(no_lease: Any) -> None:
+    assert mismatched(no_lease) == ["eth0"]
+    no_lease.current.addresses.append(no_lease.lease)
+    no_lease.clock[0] += 10
+    assert not mismatched(no_lease)
+    no_lease.current.addresses.remove(no_lease.lease)
+    no_lease.clock[0] += 10
+    assert mismatched(no_lease) == ["eth0"]
+
+
+def test_missing_static_ip_is_applied_at_once(no_lease: Any) -> None:
+    assert mismatched(no_lease) == ["eth0"]
+    no_lease.current.addresses.clear()
+    no_lease.clock[0] += 10
+    assert mismatched(no_lease) == ["eth0"]
