@@ -82,6 +82,17 @@ def test_hotspot_config_stays_on_24ghz_when_base_interface_was_on_5ghz() -> None
     assert "hw_mode=g\n" in config
 
 
+def test_hotspot_config_preserves_a_24ghz_base_channel() -> None:
+    hotspot = _bare_hotspot()
+    hotspot._ap_ssid = "BlueOS (test)"
+    hotspot._ap_passphrase = "blueosap"
+    with patch.object(hotspot, "base_interface_channel_frequency", return_value=2452):
+        config = hotspot.hostapd_config()
+
+    assert "channel=9\n" in config
+    assert "hw_mode=g\n" in config
+
+
 def test_is_running_is_false_when_uap0_is_down() -> None:
     hotspot = _bare_hotspot()
     hotspot._subprocess = _alive_process()

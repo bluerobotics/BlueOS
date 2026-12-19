@@ -17,6 +17,8 @@ from loguru import logger
 from pyroute2 import IW, IPRoute
 from typedefs import WifiCredentials
 
+HOTSPOT_2_4_GHZ_FREQUENCY = 2412
+
 
 class HostapdFrequency(str, Enum):
     """Valid hostapd frequency modes."""
@@ -123,7 +125,11 @@ class HotspotManager:
                 raise RuntimeError("Could not find base interface channel. Timeout exceeded.")
 
     def desired_channel_frequency(self) -> int:
-        return self.base_interface_channel_frequency()
+        frequency = self.base_interface_channel_frequency()
+        if HostapdFrequency.mode_from_channel_frequency(frequency) == HostapdFrequency.HW_2_4:
+            return frequency
+        # Clients fail to associate with the Bullseye uap0 hotspot on 5 GHz, so fall back to channel 1.
+        return HOTSPOT_2_4_GHZ_FREQUENCY
 
     def _ap_interface_flags(self) -> List[str]:
         stats = psutil.net_if_stats().get(self._ap_interface_name)
