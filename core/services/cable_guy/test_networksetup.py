@@ -35,3 +35,14 @@ async def test_no_handler_detected_raises() -> None:
     with _detect(NetworkManagerHandler, False), _detect(DHCPCD, False):
         with pytest.raises(RuntimeError):
             await NetworkHandlerDetector().getHandler()
+
+
+async def test_the_detected_handler_is_the_one_that_was_asked_and_the_others_are_closed() -> None:
+    sockets = [mock.Mock(), mock.Mock()]
+    with mock.patch("networksetup.IPRoute", side_effect=sockets) as ip_route:
+        with _detect(NetworkManagerHandler, False), _detect(DHCPCD, True):
+            handler = await NetworkHandlerDetector().getHandler()
+    assert ip_route.call_count == 2
+    assert handler.ipr is sockets[1]
+    sockets[0].close.assert_called_once()
+    sockets[1].close.assert_not_called()
