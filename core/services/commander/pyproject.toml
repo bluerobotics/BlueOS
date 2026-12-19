@@ -10,6 +10,7 @@ dependencies = [
     "fastapi-versioning==0.10.0",
     "filebrowser==0.1.0",
     "loguru==0.7.3",
+    "pydantic==2.12.5",
     "uvicorn==0.38.0",
 ]
 

@@ -11,7 +11,7 @@ from typing import Any, AsyncGenerator, Dict
 
 import appdirs
 from commonwealth.utils.apis import GenericErrorHandlingRoute, use_local_docs_assets
-from commonwealth.utils.commands import run_command
+from commonwealth.utils.commands import HostFileError, load_file, run_command
 from commonwealth.utils.general import delete_everything, delete_everything_stream
 from commonwealth.utils.logs import InterceptHandler, init_logger
 from commonwealth.utils.sentry_config import init_sentry_async
@@ -22,6 +22,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi_versioning import VersionedFastAPI, version
 from filebrowser.filebrowser import filebrowser
 from loguru import logger
+from pydantic import BaseModel
 from uvicorn import Config, Server
 
 SERVICE_NAME = "commander"
@@ -46,6 +47,11 @@ class ShutdownType(str, Enum):
 
     REBOOT = "reboot"
     POWEROFF = "poweroff"
+
+
+class OsRelease(BaseModel):
+    name: str | None
+    os_version: str | None
 
 
 def check_what_i_am_doing(i_know_what_i_am_doing: bool = False) -> None:
@@ -282,6 +288,25 @@ async def check_mavlink_log_folder_size() -> Any:
 @version(1, 0)
 async def environment_variables() -> Dict[str, Any]:
     return dict(os.environ)
+
+
+@app.get("/os_release", status_code=status.HTTP_200_OK)
+@version(1, 0)
+async def os_release() -> OsRelease | None:
+    try:
+        release = await asyncio.to_thread(load_file, "/etc/os-release")
+    except HostFileError:
+        return None
+
+    name = None
+    os_version = None
+    for line in release.splitlines():
+        if line.startswith("NAME="):
+            name = line.removeprefix("NAME=").replace('"', "")
+        elif line.startswith("VERSION_ID="):
+            os_version = line.removeprefix("VERSION_ID=").replace('"', "")
+
+    return OsRelease(name=name, os_version=os_version)
 
 
 app = VersionedFastAPI(app, version="1.0.0", prefix_format="/v{major}.{minor}", enable_latest=True)

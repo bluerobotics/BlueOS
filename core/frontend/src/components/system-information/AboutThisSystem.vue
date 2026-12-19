@@ -27,6 +27,7 @@
 import { t } from 'ttag'
 import Vue from 'vue'
 
+import commander from '@/store/commander'
 import system_information, { FetchType } from '@/store/system-information'
 
 export default Vue.extend({
@@ -44,10 +45,17 @@ export default Vue.extend({
       if (!info || !unix_time_seconds) {
         return undefined
       }
+      const os = commander.osRelease
+      // eslint-disable-next-line no-nested-ternary
+      const os_type = os?.name
+        ? os.os_version
+          ? `${os.name} ${os.os_version}`
+          : os.name
+        : `${info.system_name} ${info.os_version}`
 
       return [
         {
-          title: t`OS Type`, value: `${info.system_name} ${info.os_version}`,
+          title: t`OS Type`, value: os_type,
         },
         {
           title: t`Kernel`, value: `${info.kernel_version}`,
@@ -67,9 +75,12 @@ export default Vue.extend({
       ]
     },
     avatar(): string | undefined {
-      const info = system_information.system?.info
+      const system_name = commander.osRelease?.name
+        ? commander.osRelease.name
+        : system_information.system?.info.system_name
       const map = [
         { os: 'debian', icon: 'mdi-debian' },
+        { os: 'raspbian', icon: 'mdi-debian' },
         { os: 'arch', icon: 'mdi-arch' },
         { os: 'ubuntu', icon: 'mdi-ubuntu' },
         { os: 'nixos', icon: 'mdi-nix' },
@@ -78,12 +89,13 @@ export default Vue.extend({
         { os: '', icon: 'mdi-linux' },
       ]
 
-      return info
-        ? map.find((item) => info.system_name.toLowerCase().includes(item.os))?.icon
+      return system_name
+        ? map.find((item) => system_name.toLowerCase().includes(item.os))?.icon
         : 'mdi-help-circle'
     },
   },
   mounted() {
+    commander.fetchOsRelease()
     this.timer_unix = setInterval(() => {
       system_information.fetchSystemInformation(FetchType.SystemUnixTimeSecondsType)
     }, 1000)
