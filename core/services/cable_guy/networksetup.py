@@ -1,3 +1,5 @@
+import errno
+import ipaddress
 import os
 import re
 import socket
@@ -6,6 +8,8 @@ from typing import Any, List
 import sdbus
 from loguru import logger
 from pyroute2 import IPRoute
+from pyroute2.netlink.exceptions import NetlinkError
+from pyroute2.netlink.rtnl import rtprotos, rtscopes
 from pyroute2.netlink.rtnl.ifaddrmsg import ifaddrmsg
 from sdbus_async.networkmanager import (
     NetworkConnectionSettings,
@@ -33,6 +37,48 @@ class AbstractNetworkHandler:
     def enable_dhcp_client(self, interface_name: str) -> None:
         pass
 
+    def _connected_route(self, interface_name: str, ip: str) -> Any | None:
+        try:
+            interface_index = self.ipr.link_lookup(ifname=interface_name)[0]
+            subnet = ipaddress.ip_network(f"{ip}/24", strict=False)
+            routes = self.ipr.get_routes(oif=interface_index, family=socket.AF_INET)
+        except Exception as error:
+            logger.error(f"Failed to inspect connected route for '{ip}' on '{interface_name}'. {error}")
+            return None
+
+        for route in routes:
+            if route.get("proto") != rtprotos["RTPROT_KERNEL"]:
+                continue
+            if route.get_attr("RTA_DST") == str(subnet.network_address) and route.get("dst_len") == subnet.prefixlen:
+                return route
+        return None
+
+    def has_connected_route(self, interface_name: str, ip: str) -> bool:
+        return self._connected_route(interface_name, ip) is not None
+
+    def ensure_connected_route(self, interface_name: str, ip: str) -> None:
+        if self.has_connected_route(interface_name, ip):
+            return
+
+        try:
+            interface_index = self.ipr.link_lookup(ifname=interface_name)[0]
+            subnet = ipaddress.ip_network(f"{ip}/24", strict=False)
+            # RTPROT_KERNEL keeps the kernel as the route owner, so address removal removes the route too.
+            self.ipr.route(
+                "add",
+                dst=str(subnet),
+                oif=interface_index,
+                scope=rtscopes["RT_SCOPE_LINK"],
+                proto=rtprotos["RTPROT_KERNEL"],
+                prefsrc=ip,
+            )
+            logger.info(f"Restored connected route '{subnet}' for '{ip}' on interface '{interface_name}'.")
+        except NetlinkError as error:
+            if error.code != errno.EEXIST:
+                logger.error(f"Failed to restore connected route for '{ip}' on '{interface_name}'. {error}")
+        except Exception as error:
+            logger.error(f"Failed to restore connected route for '{ip}' on '{interface_name}'. {error}")
+
     def add_static_ip(self, interface_name: str, ip: str) -> None:
         """Set ip address for a specific interface if it doesn't already exist
 
@@ -44,16 +90,18 @@ class AbstractNetworkHandler:
 
         # Check if IP already exists on the interface
         existing_addrs = self.ipr.get_addr(index=interface_index)
-        for addr in existing_addrs:
-            if str(addr.get_attr("IFA_ADDRESS")) == str(ip):
-                logger.info(f"IP '{ip}' already exists on interface '{interface_name}', skipping addition.")
+        ip_exists = any(str(addr.get_attr("IFA_ADDRESS")) == str(ip) for addr in existing_addrs)
+        if ip_exists:
+            logger.info(f"IP '{ip}' already exists on interface '{interface_name}', skipping addition.")
+        else:
+            try:
+                self.ipr.addr("add", index=interface_index, address=ip, prefixlen=24)
+                logger.info(f"Added IP '{ip}' to interface '{interface_name}'.")
+            except Exception as error:
+                logger.error(f"Failed to add IP '{ip}' to interface '{interface_name}'. {error}")
                 return
 
-        try:
-            self.ipr.addr("add", index=interface_index, address=ip, prefixlen=24)
-            logger.info(f"Added IP '{ip}' to interface '{interface_name}'.")
-        except Exception as error:
-            logger.error(f"Failed to add IP '{ip}' to interface '{interface_name}'. {error}")
+        self.ensure_connected_route(interface_name, ip)
 
     def remove_static_ip(self, interface_name: str, ip: str) -> None:
         pass
