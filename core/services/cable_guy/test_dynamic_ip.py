@@ -137,3 +137,23 @@ def test_missing_static_ip_is_applied_at_once(no_lease: Any) -> None:
     no_lease.current.addresses.clear()
     no_lease.clock[0] += 10
     assert mismatched(no_lease) == ["eth0"]
+
+
+def only_static_configuration(no_lease: Any) -> None:
+    saved_interface = no_lease.manager._settings.content[0]
+    saved_interface.addresses = [address for address in saved_interface.addresses if str(address.ip) != "0.0.0.0"]
+
+
+def test_missing_static_ip_connected_route_is_applied_at_once(no_lease: Any) -> None:
+    only_static_configuration(no_lease)
+    no_lease.manager.network_handler.has_connected_route.return_value = False
+
+    assert mismatched(no_lease) == ["eth0"]
+    no_lease.manager.network_handler.has_connected_route.assert_called_once_with("eth0", "192.168.2.2")
+
+
+def test_present_static_ip_connected_route_is_not_a_mismatch(no_lease: Any) -> None:
+    only_static_configuration(no_lease)
+    no_lease.manager.network_handler.has_connected_route.return_value = True
+
+    assert not mismatched(no_lease)
