@@ -35,6 +35,8 @@ blueos/
 │   ├── libs/commonwealth/       # Shared utilities (logging, settings, APIs)
 │   ├── frontend/                # Vue 2 frontend (TypeScript)
 │   └── tools/nginx/nginx.conf   # Reverse proxy config - shows all service ports
+├── flake.nix                    # Nix packaging; binary deps live in nix/packages/
+├── nix/packages/                # Source builds of the tools in core/tools/*/bootstrap.sh
 ├── .hooks/pre-push              # Code quality checks - RUN THIS BEFORE COMMITTING
 └── deploy/                      # Docker build configuration
 ```
@@ -89,6 +91,9 @@ gh issue list --repo bluerobotics/BlueOS
 Never edit or regenerate `core/frontend/src/i18n/*.po` files, and never run `i18n:extract` in a PR.
 `.github/workflows/update-i18n.yml` regenerates `en.po` and opens "i18n: Update english source" PRs (plus a `[1.4]` variant for `1.4-dev`); other languages come through Crowdin.
 A local `i18n:check` failure from newly added strings is expected, leave the catalogs alone.
+
+### 6. Package binary deps in the Nix flake
+Tools from `core/tools/*/bootstrap.sh` are built in `nix/packages/` and registered in `compiledPackages` in `flake.nix`. A new binary needs a package there, not only a bootstrap script. Bumping a `VERSION` updates that package's `version` and every hash that pins it (`hash`, `cargoHash`, `cargoLock.outputHashes`, a vendored `Cargo.lock`, `outputHash`). A stale hash fails the build and the error prints the new one.
 
 ## Creating a New Service
 

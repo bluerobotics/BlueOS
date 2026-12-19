@@ -389,7 +389,7 @@
     </v-main>
     <ethernet-updater />
     <mavlink-updater />
-    <new-version-notificator />
+    <component :is="new_version_notificator" />
     <Wizard @start-tour="setStartTour" />
     <alerter />
     <VTour
@@ -421,12 +421,13 @@ import { Service } from '@/types/helper'
 import { armDisarm } from '@/utils/ardupilot_mavlink'
 import { convertGitDescribeToTag, convertGitDescribeToUrl } from '@/utils/helper_functions'
 import updateTime from '@/utils/update_time'
+import { useGenerations, useImages } from '@/utils/updates_backend'
 import * as VCU from '@/utils/version_chooser'
 
 import Alerter from './components/app/Alerter.vue'
 import BackendStatusChecker from './components/app/BackendStatusChecker.vue'
 import InternetTrayMenu from './components/app/InternetTrayMenu.vue'
-import NewVersionNotificator from './components/app/NewVersionNotificator.vue'
+import NewVersionNotificatorDocker from './components/app/NewVersionNotificator.vue'
 import OnBoardComputerRequiredTrayMenu from './components/app/OnBoardComputerRequiredTrayMenu.vue'
 import PiradeModeTrayMenu from './components/app/PirateModeTrayMenu.vue'
 import PowerMenu from './components/app/PowerMenu.vue'
@@ -456,6 +457,12 @@ import Networking from './widgets/Networking.vue'
 
 const notifier = new Notifier(frontend_service)
 
+// On request, so the generation-based notificator is a chunk a vehicle without
+// a NixOS host never fetches.
+const NewVersionNotificatorNixos = defineAsyncComponent(
+  () => import('./components/app/NewVersionNotificatorNixos.vue'),
+)
+
 export default Vue.extend({
   name: 'App',
 
@@ -478,7 +485,8 @@ export default Vue.extend({
     'backend-status-checker': BackendStatusChecker,
     Alerter,
     'vehicle-banner': VehicleBanner,
-    'new-version-notificator': NewVersionNotificator,
+    NewVersionNotificatorDocker,
+    NewVersionNotificatorNixos,
     SystemCheckerTrayMenu,
     VehicleRebootRequiredTrayMenu,
     OnBoardComputerRequiredTrayMenu,
@@ -501,6 +509,9 @@ export default Vue.extend({
     start_tour: false,
   }),
   computed: {
+    new_version_notificator(): typeof Vue {
+      return useGenerations() ? NewVersionNotificatorNixos : NewVersionNotificatorDocker
+    },
     widgets(): TopBarWidget[] {
       const widgets = [
         {
@@ -593,7 +604,18 @@ export default Vue.extend({
           }
         })
 
-      const filteredDefaultMenu = this.menus.filter((menu) => !menu.advanced || settings.is_pirate_mode)
+      const filteredDefaultMenu = this.menus.filter((menu) => {
+        if (menu.advanced && !settings.is_pirate_mode) {
+          return false
+        }
+        if (menu.requires === 'images') {
+          return useImages()
+        }
+        if (menu.requires === 'generations') {
+          return useGenerations()
+        }
+        return true
+      })
 
       // Built-in entries keep the order of menus.ts; installed extensions go on top, by name.
       foundExtensions.sort((a, b) => a.title.localeCompare(b.title))
@@ -840,7 +862,7 @@ export default Vue.extend({
         // Invalid URL, ignore
       }
     })
-    this.bootstrap_version = await VCU.loadBootstrapCurrentVersion()
+    this.bootstrap_version = useImages() ? await VCU.loadBootstrapCurrentVersion() : undefined
   },
 
   beforeDestroy() {

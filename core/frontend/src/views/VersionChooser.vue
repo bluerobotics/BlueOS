@@ -14,8 +14,8 @@ import VersionChooser from '@/components/version-chooser/VersionChooser.vue'
 export default Vue.extend({
   name: 'VersionChooserView',
   components: {
-    VersionChooser,
     NotSafeOverlay,
+    VersionChooser,
   },
 })
 </script>
