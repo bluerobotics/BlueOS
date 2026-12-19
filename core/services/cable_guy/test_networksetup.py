@@ -41,7 +41,9 @@ def test_existing_static_ip_restores_missing_connected_route() -> None:
     handler, ipr = make_handler()
     ipr.link_lookup.return_value = [3]
     ipr.get_addr.return_value = [NetlinkMessage({"IFA_ADDRESS": "192.168.2.2"})]
-    ipr.get_routes.return_value = []
+    ipr.get_routes.return_value = [
+        NetlinkMessage({"RTA_DST": "192.168.2.0"}, dst_len=24, proto=rtprotos["RTPROT_DHCP"])
+    ]
 
     handler.add_static_ip("eth0", "192.168.2.2")
 
