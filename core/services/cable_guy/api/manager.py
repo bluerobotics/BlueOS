@@ -347,10 +347,7 @@ class EthernetManager:
         """
         logger.info(f"Adding {mode} IP '{ip}' to interface '{interface_name}'.")
         if mode != AddressMode.Client:
-            if not self._is_ip_on_interface(interface_name, ip):
-                self.network_handler.add_static_ip(interface_name, ip)
-            else:
-                logger.info(f"IP '{ip}' already exists on interface '{interface_name}'. Skipping.")
+            self.network_handler.add_static_ip(interface_name, ip)
 
         logger.info(f"Saving IP '{ip}' ({mode}) on '{interface_name}' to settings.")
 
@@ -1030,6 +1027,12 @@ class EthernetManager:
                             f"Mismatch detected for {current_interface.name}: "
                             f"saved address {saved_address.ip} ({saved_address.mode}) not found in current addresses "
                             f"[{', '.join(f'{addr.ip} ({addr.mode})' for addr in current_interface.addresses)}]"
+                        )
+                        mismatches.add(saved_interface)
+                    elif not self.network_handler.has_connected_route(current_interface.name, saved_address.ip):
+                        logger.info(
+                            f"Mismatch detected for {current_interface.name}: "
+                            f"missing connected route for {saved_address.ip}"
                         )
                         mismatches.add(saved_interface)
 
