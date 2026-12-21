@@ -15,7 +15,8 @@ fi
 mkdir -p "$PYTHON_BIN_DIR"
 
 ### Ardupilot's uploader is used to upload firmwares to serial boards
-COMMIT_HASH=f6544ca25ab232407ec102b7a5adf0adca0f2062
+COMMIT_HASH=8b779a8f3b61e66b4bfc39ff413e27b4be51df2e
+UPLOADER_SHA256=ef8b6e2bcc597fc5c2901cebeddfc78c242ae03ef710f9d892e8d35f745b716e
 LOCAL_PATH_UPLOADER="$PYTHON_BIN_DIR/ardupilot_fw_uploader.py"
 REMOTE_URL_UPLOADER="https://raw.githubusercontent.com/ArduPilot/ardupilot/${COMMIT_HASH}/Tools/scripts/uploader.py"
 
@@ -28,12 +29,14 @@ else
     SUDO="$(command -v sudo || echo '')"
 fi
 readonly SUDO
-if [ ! -f "$LOCAL_PATH_UPLOADER" ]; then
-  $SUDO wget "$REMOTE_URL_UPLOADER" -O "$LOCAL_PATH_UPLOADER"
-  $SUDO chmod +x "$LOCAL_PATH_UPLOADER"
-else
-  echo "File $LOCAL_PATH_UPLOADER already exists. Skipping download."
+# Always downloaded, an existing file may come from an older commit
+$SUDO wget "$REMOTE_URL_UPLOADER" -O "$LOCAL_PATH_UPLOADER"
+if ! echo "$UPLOADER_SHA256  $LOCAL_PATH_UPLOADER" | sha256sum --check --status; then
+    echo "Checksum mismatch for $REMOTE_URL_UPLOADER, expected $UPLOADER_SHA256"
+    $SUDO rm -f "$LOCAL_PATH_UPLOADER"
+    exit 1
 fi
+$SUDO chmod +x "$LOCAL_PATH_UPLOADER"
 
 ## Download and install necessary modules to site-packages folder
 
