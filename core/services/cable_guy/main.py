@@ -91,6 +91,8 @@ def set_interfaces_priority(interfaces: List[NetworkInterfaceMetricApi]) -> Any:
 @version(1, 0)
 def add_address(interface_name: str, ip_address: str) -> Any:
     """REST API endpoint to add a static IP address to an ethernet interface."""
+    if not manager.interface_exists(interface_name):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=manager.interface_error(interface_name))
     manager.add_static_ip(interface_name, ip_address)
     manager.save()
 
@@ -138,9 +140,7 @@ def remove_dhcp_server(interface_name: str) -> Any:
 async def trigger_dynamic_ip_acquisition(interface_name: str) -> Any:
     """REST API endpoint to trigger interface to receive a new dynamic IP."""
     if not manager.interface_exists(interface_name):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail=f"No interface with name '{interface_name}' is present."
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=manager.interface_error(interface_name))
     await manager.trigger_dynamic_ip_acquisition(interface_name)
     manager.save()
 

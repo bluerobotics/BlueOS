@@ -1,3 +1,4 @@
+import asyncio
 import sys
 import time
 from pathlib import Path
@@ -137,3 +138,113 @@ def test_missing_static_ip_is_applied_at_once(no_lease: Any) -> None:
     no_lease.current.addresses.clear()
     no_lease.clock[0] += 10
     assert mismatched(no_lease) == ["eth0"]
+
+
+def test_address_on_unknown_interface_is_rejected_and_not_saved(cable_guy: Any) -> None:
+    client = TestClient(cable_guy.app)
+
+    response = client.post("/v1.0/address", params={"interface_name": "nonexistent0", "ip_address": "10.99.99.99"})
+
+    assert response.status_code == 400
+    assert "nonexistent0" in response.json()["detail"]
+    assert "nonexistent0" not in saved_names(cable_guy)
+    cable_guy.manager.network_handler.add_static_ip.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "route, params",
+    [
+        ("/v1.0/dynamic_ip", {}),
+        ("/v1.0/address", {"ip_address": "10.99.99.99"}),
+    ],
+)
+def test_wifi_interface_is_rejected_and_not_saved(
+    cable_guy: Any, monkeypatch: pytest.MonkeyPatch, route: str, params: dict[str, str]
+) -> None:
+    monkeypatch.setattr(psutil, "net_if_addrs", lambda: {"enx0a1b2c": [], "wlan0": []})
+    monkeypatch.setattr(cable_guy.manager, "_get_wifi_interfaces", lambda: ["wlan0"])
+    client = TestClient(cable_guy.app)
+
+    response = client.post(route, params={"interface_name": "wlan0", **params})
+
+    assert response.status_code == 400
+    assert "wlan0" in response.json()["detail"]
+    assert "wlan0" not in saved_names(cable_guy)
+    cable_guy.manager.network_handler.trigger_dynamic_ip_acquisition.assert_not_called()
+    cable_guy.manager.network_handler.add_static_ip.assert_not_called()
+
+
+def test_address_on_ethernet_interface_is_added_and_saved(cable_guy: Any) -> None:
+    client = TestClient(cable_guy.app)
+
+    response = client.post("/v1.0/address", params={"interface_name": "enx0a1b2c", "ip_address": "10.99.99.99"})
+
+    assert response.status_code == 200
+    cable_guy.manager.network_handler.add_static_ip.assert_called_once_with("enx0a1b2c", "10.99.99.99")
+    assert "enx0a1b2c" in saved_names(cable_guy)
+
+
+def ethernet_and_wifi(cable_guy: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(psutil, "net_if_addrs", lambda: {"enx0a1b2c": [], "wlan0": []})
+    monkeypatch.setattr(cable_guy.manager, "_get_wifi_interfaces", lambda: ["wlan0"])
+
+
+@pytest.mark.parametrize(
+    "route, params",
+    [
+        ("/v1.0/dynamic_ip", {}),
+        ("/v1.0/address", {"ip_address": "10.99.99.99"}),
+    ],
+)
+def test_wifi_interface_error_says_it_is_wifi(
+    cable_guy: Any, monkeypatch: pytest.MonkeyPatch, route: str, params: dict[str, str]
+) -> None:
+    ethernet_and_wifi(cable_guy, monkeypatch)
+    client = TestClient(cable_guy.app)
+
+    wifi = client.post(route, params={"interface_name": "wlan0", **params})
+    missing = client.post(route, params={"interface_name": "nonexistent0", **params})
+
+    assert wifi.status_code == 400
+    assert wifi.json()["detail"] == (
+        "Interface 'wlan0' is a Wi-Fi interface. Addresses can only be set on Ethernet interfaces."
+    )
+    assert missing.status_code == 400
+    assert missing.json()["detail"] == "No interface with name 'nonexistent0' is present."
+
+
+def test_saved_wifi_and_missing_interfaces_are_skipped_at_startup(
+    cable_guy: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from typedefs import (  # pylint: disable=import-outside-toplevel
+        AddressMode,
+        InterfaceAddress,
+        NetworkInterface,
+    )
+
+    ethernet_and_wifi(cable_guy, monkeypatch)
+    marker = InterfaceAddress(ip="0.0.0.0", mode=AddressMode.Client)
+    static_ip = InterfaceAddress(ip="192.168.2.2", mode=AddressMode.Unmanaged)
+    saved = [
+        NetworkInterface(name="wlan0", addresses=[marker], routes=[]),
+        NetworkInterface(name="nonexistent0", addresses=[marker], routes=[]),
+        NetworkInterface(name="enx0a1b2c", addresses=[static_ip], routes=[]),
+    ]
+    cable_guy.manager._settings.content = list(saved)
+
+    applied: list[str] = []
+
+    async def record(interface: Any, _watchdog_call: bool = False) -> None:
+        applied.append(interface.name)
+
+    class Detector:
+        async def getHandler(self) -> Any:  # pylint: disable=invalid-name
+            return MagicMock()
+
+    monkeypatch.setattr(sys.modules["api.manager"], "NetworkHandlerDetector", Detector)
+    monkeypatch.setattr(cable_guy.manager, "set_configuration", record)
+
+    asyncio.run(cable_guy.manager.initialize())
+
+    assert applied == ["enx0a1b2c"]
+    assert cable_guy.manager._settings.content == saved
