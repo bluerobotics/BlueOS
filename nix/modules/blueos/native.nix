@@ -288,29 +288,6 @@ in
       "L+ /usr/blueos/static - - - - ${blueos.passthru.swagger-ui}"
     ];
 
-    # Podman exists for extensions only
-    virtualisation = {
-      podman = {
-        enable = mkDefault true;
-        dockerCompat = mkDefault true;
-        dockerSocket.enable = mkDefault true;
-        defaultNetwork.settings.dns_enabled = mkDefault true;
-      };
-      containers = {
-        enable = mkDefault true;
-        containersConf.settings.engine = {
-          compose_warning_logs = mkDefault false;
-          # By default, Podman binds ports without listening,
-          # making services undiscoverable by helper
-          force_port_listen = mkDefault true;
-        };
-        registries.settings.unqualified-search-registries = mkDefault [ "docker.io" ];
-      };
-    };
-
-    # Make `docker`/`podman` commands behave like rootful Docker
-    environment.sessionVariables.CONTAINER_HOST = "unix:///var/run/docker.sock";
-
     services.nginx = {
       enable = mkDefault true;
       config = nginxConf;

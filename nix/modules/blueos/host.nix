@@ -165,6 +165,28 @@ in
       "f /etc/resolv.conf 0644 root root - nameserver 8.8.8.8\\nnameserver 1.1.1.1\\n"
     ];
 
+    virtualisation = {
+      podman = {
+        enable = mkDefault true;
+        dockerCompat = mkDefault true;
+        dockerSocket.enable = mkDefault true;
+        defaultNetwork.settings.dns_enabled = mkDefault true;
+      };
+      containers = {
+        enable = mkDefault true;
+        containersConf.settings.engine = {
+          compose_warning_logs = mkDefault false;
+          # By default, Podman binds ports without listening,
+          # making services undiscoverable by helper
+          force_port_listen = mkDefault true;
+        };
+        registries.settings.unqualified-search-registries = mkDefault [ "docker.io" ];
+      };
+    };
+
+    # Make `docker`/`podman` commands behave like rootful Docker
+    environment.sessionVariables.CONTAINER_HOST = "unix:///var/run/docker.sock";
+
     boot.kernel.sysctl = {
       "net.core.wmem_max" = 16777216;
       "net.core.rmem_max" = 16777216;

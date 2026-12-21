@@ -334,33 +334,13 @@ in
     # identified by the reference it pulls, since it has no store of its own.
     services.blueos.container.containerImage = if bakedStore != null then "${bakedStore}" else core;
 
-    # Podman serves the Docker API on /run/docker.sock, which is the only
-    # interface the bootstrap and the version chooser use.
-    virtualisation = {
-      podman = {
-        enable = mkDefault true;
-        dockerCompat = mkDefault true;
-        dockerSocket.enable = mkDefault true;
-        defaultNetwork.settings.dns_enabled = mkDefault true;
-      };
-      containers = {
-        enable = mkDefault true;
-        containersConf.settings.engine = {
-          compose_warning_logs = mkDefault false;
-          # By default, Podman binds ports without listening,
-          # making services undiscoverable by helper
-          force_port_listen = mkDefault true;
-        };
-        registries.settings.unqualified-search-registries = mkDefault [ "docker.io" ];
-        # Rootful only: the store is a system-wide mount, and rootless Podman has
-        # its own graphroot with different ownership.
-        storage.rootful.settings.storage.options.additionalimagestores = mkIf (bakedStore != null) [
+    # Rootful only: the store is a system-wide mount, and rootless Podman has
+    # its own graphroot with different ownership.
+    virtualisation.containers.storage.rootful.settings.storage.options.additionalimagestores =
+      mkIf (bakedStore != null)
+        [
           storeMount
         ];
-      };
-    };
-
-    environment.sessionVariables.CONTAINER_HOST = "unix:///var/run/docker.sock";
 
     services.journald.settings.Journal.Storage = "persistent";
 
