@@ -29,7 +29,7 @@ jobs:
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
-            const MANAGED = /^(size: (XS|S|M|L|XL)|area: (core|frontend|bootstrap)|branch: \d+\.\d+)$/
+            const MANAGED = /^(size: (XS|S|M|L|XL)|area: (core|frontend|bootstrap|nix)|branch: \d+\.\d+)$/
 
             const data = JSON.parse(require('fs').readFileSync('labels.json', 'utf8'))
             const run = context.payload.workflow_run

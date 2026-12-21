@@ -31,6 +31,10 @@ jobs:
               ],
               'area: frontend': ['core/frontend/'],
               'area: bootstrap': ['bootstrap/'],
+              'area: nix': [
+                'flake.nix',
+                'nix/',
+              ]
             }
 
             const SIZE_IGNORED = [
@@ -39,6 +43,7 @@ jobs:
               /(^|\/)uv\.lock$/,
               /(^|\/)package-lock\.json$/,
               /(^|\/)yarn\.lock$/,
+              /(^|\/)flake\.lock$/,
               /\.pot?$/,
             ]
 
