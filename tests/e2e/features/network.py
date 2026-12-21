@@ -42,6 +42,9 @@ class ClientPc(Protocol):
     def connected(self) -> AbstractContextManager[Lease]:
         """Gets an address by dhcp, releases it on exit"""
 
+    def connected_over_usb(self) -> AbstractContextManager[Lease]:
+        """Plugs a USB cable into the vehicle and gets an address by dhcp, unplugs it on exit"""
+
     def connected_to_wifi(self, ssid: str, passphrase: str) -> AbstractContextManager[Lease]:
         """Joins a wifi network and gets an address by dhcp, leaves it on exit"""
 
