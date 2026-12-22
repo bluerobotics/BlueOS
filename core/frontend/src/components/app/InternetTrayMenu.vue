@@ -30,7 +30,7 @@
       max-width="80%"
     >
       <network-interface-menu
-        v-if="show_menu"
+        :key="menu_key"
         :initial-page="dns_failure ? 'dns_configuration' : ''"
         @close="show_menu = false"
       />
@@ -55,6 +55,7 @@ export default Vue.extend({
   data: () => ({
     settings,
     show_menu: false,
+    menu_key: 0,
   }),
   computed: {
     dns_failure(): boolean {
@@ -92,6 +93,13 @@ export default Vue.extend({
           return 'mdi-web-refresh'
         default:
           return 'mdi-web-off'
+      }
+    },
+  },
+  watch: {
+    show_menu(open: boolean) {
+      if (open) {
+        this.menu_key += 1
       }
     },
   },

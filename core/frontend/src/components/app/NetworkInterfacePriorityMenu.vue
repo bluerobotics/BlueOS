@@ -143,7 +143,6 @@ export default Vue.extend({
         .then(() => {
           this.close()
         })
-      await this.fetchAvailableInterfaces()
     },
     async fetchAvailableInterfaces(): Promise<void> {
       await ethernet.getAvailableInterfaces()
