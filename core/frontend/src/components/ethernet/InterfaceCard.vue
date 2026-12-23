@@ -16,8 +16,18 @@
           height="50"
           align="center"
         >
-          <v-col cols="5">
+          <v-col cols="5" class="d-flex align-center pr-0">
             {{ address.ip }}
+            <v-btn
+              v-tooltip="t`Copy IP address`"
+              icon
+              x-small
+              @click="copyAddress(address.ip)"
+            >
+              <v-icon small>
+                mdi-content-copy
+              </v-icon>
+            </v-btn>
           </v-col>
           <v-col cols="5">
             {{ showable_mode_name(address.mode) }}
@@ -181,6 +191,7 @@ import { formatDistanceToNow } from 'date-fns'
 import { t } from 'ttag'
 import Vue, { PropType } from 'vue'
 
+import { copyToClipboard } from '@/cosmos'
 import beacon from '@/store/beacon'
 import ethernet from '@/store/ethernet'
 import {
@@ -308,6 +319,9 @@ export default Vue.extend({
     },
     openAddressCreationDialog(): void {
       this.show_creation_dialog = true
+    },
+    async copyAddress(ip: string): Promise<void> {
+      await copyToClipboard(ip)
     },
     async deleteAddress(ip: string): Promise<void> {
       const confirmed_ip_used = await this.confirm_ip_being_used(ip)
