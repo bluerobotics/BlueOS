@@ -1,9 +1,15 @@
+import asyncio
+import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, List
 from unittest import mock
 
+import aiohttp
 import pytest
+from aiohttp import web
 
 _KRAKEN_DIR = str(Path(__file__).resolve().parent)
 sys.path.insert(0, _KRAKEN_DIR)
@@ -96,3 +102,37 @@ async def test_tagged_pull_is_not_tagged_again() -> None:
         await drain(Extension(make_source()))
 
     client.images.tag.assert_not_awaited()
+
+
+async def test_tar_load_outlasts_the_default_client_timeout() -> None:
+    """aiodocker gives a request a total of 300 s by default. A slow image load must not stop at that limit."""
+    socket_dir = tempfile.mkdtemp()
+    socket_path = os.path.join(socket_dir, "d.sock")
+
+    async def load(request: web.Request) -> web.StreamResponse:
+        await request.read()
+        response = web.StreamResponse()
+        await response.prepare(request)
+        await asyncio.sleep(0.4)
+        await response.write(b'{"stream": "Loaded image: bluerobotics/blueos-ping-viewer-next:1.0.0\\n"}\n')
+        return response
+
+    async def engine_version(_request: web.Request) -> web.Response:
+        return web.json_response({"ApiVersion": "1.41"})
+
+    app = web.Application()
+    app.router.add_get("/version", engine_version)
+    app.router.add_post("/{version}/images/load", load)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    await web.UnixSite(runner, socket_path).start()
+    try:
+        with mock.patch.dict(os.environ, {"DOCKER_HOST": f"unix://{socket_path}"}), mock.patch.object(
+            aiohttp.client, "DEFAULT_TIMEOUT", aiohttp.ClientTimeout(total=0.2, sock_connect=30)
+        ), mock.patch("harbor.contexts.DockerCtx.api_version", "auto"):
+            image = await Extension.load_image_from_tar(b"tar")
+    finally:
+        await runner.cleanup()
+        shutil.rmtree(socket_dir, ignore_errors=True)
+
+    assert image == "bluerobotics/blueos-ping-viewer-next:1.0.0"
