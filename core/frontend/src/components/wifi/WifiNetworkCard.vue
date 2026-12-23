@@ -1,6 +1,6 @@
 <template>
   <v-sheet
-    class="network-card"
+    class="network-card d-flex align-center"
     :color="connected ? 'primary' : ''"
   >
     <v-row
@@ -45,12 +45,26 @@
 
       <v-col tag="span" :cols="1" />
     </v-row>
+    <v-btn
+      v-if="ipAddress"
+      v-tooltip="t`Copy IP address`"
+      absolute
+      right
+      icon
+      small
+      @click="copyIpAddress"
+    >
+      <v-icon>
+        mdi-content-copy
+      </v-icon>
+    </v-btn>
   </v-sheet>
 </template>
 
 <script lang="ts">
 import Vue, { PropType } from 'vue'
 
+import { copyToClipboard } from '@/cosmos'
 import { Network } from '@/types/wifi'
 import { wifi_strenght_icon } from '@/utils/wifi'
 
@@ -90,6 +104,9 @@ export default Vue.extend({
     },
   },
   methods: {
+    async copyIpAddress(): Promise<void> {
+      await copyToClipboard(this.ipAddress)
+    },
     emitClick(): void {
       this.$emit('click', this.network)
     },
@@ -98,6 +115,10 @@ export default Vue.extend({
 </script>
 
 <style>
+  .network-card {
+    position: relative;
+  }
+
   .network-card-button {
     width: 100%;
   }
