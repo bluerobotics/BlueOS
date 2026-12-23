@@ -17,6 +17,7 @@ for _name in ("settings", "config", "typedefs", "exceptions"):
 
 from autopilot_manager import AutoPilotManager
 from config import SERVICE_NAME
+from flight_controller_detector.linux.detector import LinuxFlightControllerDetector
 from flight_controller_detector.linux.linux_boards import LinuxFlightController
 from mavlink_proxy.Endpoint import Endpoint, EndpointType
 from settings import SettingsV1, migrate_from_old_settings
@@ -275,6 +276,18 @@ def test_get_serials_prefers_saved_then_linux_board_defaults() -> None:
     linux_board.get_serials.return_value = [Serial(port="C", endpoint=VALID_SERIAL_ENDPOINT)]
     manager._current_board = linux_board
     assert manager.get_serials() == [Serial(port="C", endpoint=VALID_SERIAL_ENDPOINT)]
+
+
+def test_get_default_serials_ignore_saved_serials_and_the_running_board(monkeypatch: pytest.MonkeyPatch) -> None:
+    manager = _manager_with_settings(SettingsV1(serials=[Serial(port="B", endpoint=VALID_SERIAL_ENDPOINT)]))
+    manager._current_board = FlightController(name="Pixhawk1", platform=Platform.Pixhawk1)
+    linux_board = MagicMock(spec=LinuxFlightController)
+    linux_board.get_serials.return_value = [Serial(port="C", endpoint="/dev/ttyS0")]
+    monkeypatch.setattr(LinuxFlightControllerDetector, "detect_boards", lambda: linux_board)
+    assert manager.get_default_serials() == [Serial(port="C", endpoint="/dev/ttyS0")]
+
+    monkeypatch.setattr(LinuxFlightControllerDetector, "detect_boards", lambda: None)
+    assert not manager.get_default_serials()
 
 
 def test_configuration_endpoints_roundtrip_and_skip_invalid() -> None:
