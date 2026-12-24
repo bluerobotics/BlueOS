@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, AsyncGenerator, Dict
 
 import appdirs
+from clock_sync import ClockStatus, ClockSync
 from commonwealth.utils.apis import GenericErrorHandlingRoute, use_local_docs_assets
 from commonwealth.utils.commands import run_command
 from commonwealth.utils.general import delete_everything, delete_everything_stream
@@ -37,6 +38,8 @@ app = FastAPI(
 )
 app.router.route_class = GenericErrorHandlingRoute
 logger.info("Starting Commander!")
+
+clock_sync = ClockSync()
 
 
 class ShutdownType(str, Enum):
@@ -95,6 +98,10 @@ async def command_host(command: str, i_know_what_i_am_doing: bool = False) -> An
 @app.post("/set_time", status_code=status.HTTP_200_OK)
 @version(1, 0)
 async def set_time(unix_time_seconds: int, i_know_what_i_am_doing: bool = False) -> Any:
+    clock = clock_sync.status()
+    if clock.synchronized:
+        return {"message": f"System clock is already synchronized by {clock.source.value}, not updating."}
+
     unix_time_seconds_now = int(time.time())
     if abs(unix_time_seconds_now - unix_time_seconds) < 5 * 60:
         return {
@@ -104,7 +111,15 @@ async def set_time(unix_time_seconds: int, i_know_what_i_am_doing: bool = False)
 
     # It's necessary to stop ntp sync before setting time
     command = f"sudo timedatectl set-ntp false; sudo date -s '@{unix_time_seconds}'; sudo timedatectl set-ntp true"
+    check_what_i_am_doing(i_know_what_i_am_doing)
+    clock_sync.expect_manual_step()
     return await command_host(command, i_know_what_i_am_doing)
+
+
+@app.get("/clock", response_model=ClockStatus, status_code=status.HTTP_200_OK)
+@version(1, 0)
+async def get_clock() -> ClockStatus:
+    return clock_sync.status()
 
 
 # TODO: Update commander to work with openapi modules and improve modularity and code organization
@@ -346,7 +361,11 @@ async def main() -> None:
     # Running uvicorn with log disabled so loguru can handle it
     config = Config(app=app, host="0.0.0.0", port=9100, log_config=None)
     server = Server(config)
-    await server.serve()
+    clock_sync_task = asyncio.create_task(clock_sync.run(SERVICE_NAME))
+    try:
+        await server.serve()
+    finally:
+        clock_sync_task.cancel()
 
 
 if __name__ == "__main__":
