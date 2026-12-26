@@ -1,9 +1,17 @@
 import asyncio
+import http.server
 import os
 import platform
+import shutil
+import ssl
+import subprocess
+import threading
+from pathlib import Path
+from typing import Iterator
 
 import aiohttp
 import pytest
+from exceptions import FirmwareDownloadFail
 from firmware.FirmwareDownload import FirmwareDownloader
 from typedefs import Platform, Vehicle
 
@@ -139,3 +147,51 @@ def test_fetch_gives_up_after_all_attempts_on_server_errors(monkeypatch: pytest.
     with pytest.raises(aiohttp.ClientResponseError):
         asyncio.run(FirmwareDownloader._fetch("https://example.invalid/file", attempts=3))
     assert calls == {"count": 3, "sleeps": 2}
+
+
+@pytest.fixture(name="self_signed_server")
+def fixture_self_signed_server(tmp_path: Path) -> Iterator[str]:
+    if not shutil.which("openssl"):
+        pytest.skip("The openssl command is not installed")
+    key, cert = tmp_path / "key.pem", tmp_path / "cert.pem"
+    subprocess.run(
+        ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost"]
+        + ["-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1", "-keyout", str(key), "-out", str(cert)],
+        check=True,
+        capture_output=True,
+    )
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # pylint: disable=invalid-name
+            self.send_response(200)
+            self.send_header("Content-Length", "4")
+            self.end_headers()
+            self.wfile.write(b"data")
+
+        def log_message(self, *_: object) -> None:
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"https://localhost:{server.server_address[1]}/"
+    server.shutdown()
+    server.server_close()
+
+
+def test_fetch_refuses_an_untrusted_certificate_at_once(
+    self_signed_server: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fail_on_sleep(*_: object) -> None:
+        raise AssertionError("a rejected certificate was retried")
+
+    monkeypatch.setattr(asyncio, "sleep", fail_on_sleep)
+    with pytest.raises(aiohttp.ClientConnectorCertificateError):
+        asyncio.run(FirmwareDownloader._fetch(self_signed_server))
+
+
+def test_download_tells_why_a_certificate_was_rejected(self_signed_server: str) -> None:
+    with pytest.raises(FirmwareDownloadFail, match="CERTIFICATE_VERIFY_FAILED"):
+        asyncio.run(FirmwareDownloader._download(self_signed_server))

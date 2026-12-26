@@ -3,7 +3,6 @@ import gzip
 import json
 import pathlib
 import random
-import ssl
 import string
 import tempfile
 from typing import Any, Dict, List, Optional
@@ -35,14 +34,6 @@ class FirmwareDownloader:
         self._manifest: Dict[str, Any] = {}
 
     @staticmethod
-    def _create_ssl_context() -> ssl.SSLContext:
-        """Create an SSL context with verification disabled for ArduPilot firmware server."""
-        ssl_context = ssl.create_default_context()
-        ssl_context.check_hostname = False
-        ssl_context.verify_mode = ssl.CERT_NONE
-        return ssl_context
-
-    @staticmethod
     def _generate_random_filename(length: int = 16) -> pathlib.Path:
         """Generate a random name for a temporary file.
 
@@ -61,15 +52,16 @@ class FirmwareDownloader:
     async def _fetch(url: str, attempts: int = 5) -> bytes:
         for attempt in range(1, attempts + 1):
             try:
-                connector = aiohttp.TCPConnector(ssl=FirmwareDownloader._create_ssl_context())
-                async with aiohttp.ClientSession(connector=connector) as session:
+                async with aiohttp.ClientSession() as session:
                     async with session.get(url) as response:
                         response.raise_for_status()
                         return await response.read()
             except (aiohttp.ClientError, asyncio.TimeoutError) as error:
-                # Client errors (4xx) are permanent, only retry connection issues and server errors
-                client_error = isinstance(error, aiohttp.ClientResponseError) and error.status < 500
-                if attempt == attempts or client_error:
+                # 4xx responses and rejected certificates are permanent, only retry connection and server errors
+                permanent = isinstance(error, aiohttp.ClientConnectorCertificateError) or (
+                    isinstance(error, aiohttp.ClientResponseError) and error.status < 500
+                )
+                if attempt == attempts or permanent:
                     raise
                 logger.warning(f"Download of {url} failed (attempt {attempt}/{attempts}): {error!r}, retrying...")
                 await asyncio.sleep(2**attempt)
@@ -94,7 +86,7 @@ class FirmwareDownloader:
             with open(filename, "wb") as f:
                 f.write(await FirmwareDownloader._fetch(url))
         except Exception as error:
-            raise FirmwareDownloadFail("Could not download firmware file.") from error
+            raise FirmwareDownloadFail(f"Could not download firmware file: {error!r}") from error
         return filename
 
     async def _manifest_is_valid(self) -> bool:
