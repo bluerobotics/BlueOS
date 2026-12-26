@@ -1,5 +1,7 @@
-import axios, { AxiosRequestConfig, AxiosResponse } from 'axios'
-import { expect, mock, test } from 'bun:test'
+import axios, { AxiosRequestConfig } from 'axios'
+import {
+  afterAll, expect, mock, setSystemTime, test,
+} from 'bun:test'
 
 import frontend from '@/store/frontend'
 import back_axios from '@/utils/api'
@@ -119,13 +121,19 @@ test('two loads of one version share one failed fetch and show the error', async
   expect(state.loading).toBe(false)
 })
 
-test('a readme request that waits for a timed out /status check fails without being sent', async () => {
+afterAll(() => { setSystemTime() })
+
+test('a readme request is not sent while the /status check fails with no answer, and is sent once it passes', async () => {
   const requests: string[] = []
-  let rejectStatus: (() => void) | undefined
+  let settleStatus: ((online: boolean) => void) | undefined
   function adapter(config: AxiosRequestConfig): Promise<never> {
     requests.push(config.url ?? '')
     if (config.url === '/status') {
-      return new Promise((_, reject) => { rejectStatus = () => reject(new Error('timeout of 5000ms exceeded')) })
+      return new Promise((resolve, reject) => {
+        settleStatus = (online) => (online
+          ? resolve({ status: 204, headers: {}, config } as never)
+          : reject(new Error('timeout of 10000ms exceeded')))
+      })
     }
     return Promise.resolve({
       data: 'readme', status: 200, statusText: 'OK', headers: {}, config,
@@ -138,22 +146,27 @@ test('a readme request that waits for a timed out /status check fails without be
   back_axios.defaults.adapter = adapter
   try {
     const { state, loader } = setup()
-    // Another caller (such as the major_tom polling) already started the shared /status check.
-    frontend.setBackendStatusRequest(axios.get('/status', { timeout: 5000 }))
+    // An earlier test can leave a recent online result, which would skip the check.
+    setSystemTime(new Date(Date.now() + 3600000))
+    frontend.setBackendOffline(true)
     const loading = loader.load('a:1', () => kraken.fetchExtensionReadme('a', '1'))
     await new Promise((resolve) => { setTimeout(resolve, 10) })
-    rejectStatus?.()
+    settleStatus?.(false)
     await loading
 
     expect(requests).toEqual(['/status'])
     expect(state.error).toBe(true)
 
-    frontend.setBackendStatusRequest(Promise.resolve({ status: 204 } as AxiosResponse))
-    await loader.load('b:1', () => kraken.fetchExtensionReadme('a b', '1'))
+    setSystemTime(new Date(Date.now() + 3600000))
+    const second = loader.load('b:1', () => kraken.fetchExtensionReadme('a b', '1'))
+    await new Promise((resolve) => { setTimeout(resolve, 10) })
+    settleStatus?.(true)
+    await second
     expect(requests.at(-1)).toBe('/kraken/v2.0/manifest/consolidated/a%20b/1/readme')
     expect(state.readmes['b:1']).toBe('readme')
   } finally {
     axios.defaults.adapter = defaultAdapter
     back_axios.defaults.adapter = backDefaultAdapter
+    frontend.setBackendOffline(false)
   }
 })
