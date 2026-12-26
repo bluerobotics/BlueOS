@@ -77,6 +77,7 @@
         <v-spacer />
         <beacon-tray-menu />
         <health-tray-menu />
+        <ground-station-tray-menu />
         <gps-tray-menu :instance="1" />
         <gps-tray-menu :instance="2" />
         <theme-tray-menu />
@@ -441,6 +442,7 @@ import CloudTrayMenu from './components/cloud/CloudTrayMenu.vue'
 import EthernetTrayMenu from './components/ethernet/EthernetTrayMenu.vue'
 import EthernetUpdater from './components/ethernet/EthernetUpdater.vue'
 import GpsTrayMenu from './components/health/GpsTrayMenu.vue'
+import GroundStationTrayMenu from './components/health/GroundStationTrayMenu.vue'
 import HealthTrayMenu from './components/health/HealthTrayMenu.vue'
 import MavlinkUpdater from './components/mavlink/MavlinkUpdater.vue'
 import NotificationTrayButton from './components/notifications/TrayButton.vue'
@@ -470,6 +472,7 @@ export default Vue.extend({
     'cloud-tray-menu': CloudTrayMenu,
     'ethernet-updater': EthernetUpdater,
     'health-tray-menu': HealthTrayMenu,
+    'ground-station-tray-menu': GroundStationTrayMenu,
     'gps-tray-menu': GpsTrayMenu,
     'mavlink-updater': MavlinkUpdater,
     'power-menu': PowerMenu,
