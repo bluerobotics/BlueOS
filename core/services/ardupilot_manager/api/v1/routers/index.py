@@ -243,7 +243,10 @@ async def start() -> Any:
 @index_to_http_exception
 async def set_preferred_router(router: str, tlog_mode: Optional[TLogMode] = None) -> Any:
     logger.debug("Setting preferred Router")
-    await autopilot.set_preferred_router(router, tlog_mode)
+    try:
+        await autopilot.set_preferred_router(router, tlog_mode)
+    except ValueError as error:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
     logger.debug(f"Preferred Router successfully set to {router}")
 
 
