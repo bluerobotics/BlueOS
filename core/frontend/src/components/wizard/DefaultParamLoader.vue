@@ -112,6 +112,10 @@ export default Vue.extend({
       type: String,
       required: true,
     },
+    active: {
+      type: Boolean,
+      default: true,
+    },
   },
   data() {
     return {
@@ -122,7 +126,7 @@ export default Vue.extend({
       fetch_retries: 0,
       is_loading_parameters: false,
       has_parameters_load_error: false,
-      fetch_current_board_task: new OneMoreTime({ delay: 10000, disposeWith: this }),
+      fetch_current_board_task: new OneMoreTime({ delay: 10000, autostart: false, disposeWith: this }),
     }
   },
   computed: {
@@ -162,6 +166,13 @@ export default Vue.extend({
     },
   },
   watch: {
+    active(is_active: boolean) {
+      if (is_active) {
+        this.fetch_current_board_task.resume()
+      } else {
+        this.fetch_current_board_task.stop()
+      }
+    },
     vehicle() {
       this.selected_param_set = {}
       this.selected_param_set_name = ''
@@ -173,6 +184,11 @@ export default Vue.extend({
   },
   mounted() {
     this.fetch_current_board_task.setAction(fetchCurrentBoard)
+    if (this.active) {
+      this.fetch_current_board_task.start()
+    } else {
+      this.fetch_current_board_task.stop()
+    }
   },
   methods: {
     async setUpParams() {

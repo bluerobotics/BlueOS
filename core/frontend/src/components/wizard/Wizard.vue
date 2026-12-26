@@ -169,12 +169,14 @@
             <ScriptLoader
               v-if="should_open"
               v-model="scripts"
+              :active="step_number === 3"
               :vehicle="vehicle_type"
             />
             <DefaultParamLoader
               v-if="should_open"
               ref="param_loader"
               v-model="params"
+              :active="step_number === 3"
               :vehicle="vehicle_type"
             />
             <v-alert :value="configuration_failed" type="error">
@@ -465,6 +467,8 @@ export default Vue.extend({
 
     if (wizard?.version !== WIZARD_VERSION) {
       this.should_open = true
+      // The board poll starts on step 3, but the "No flight controller detected" alert reads the board from the store
+      fetchCurrentBoard()
     } else {
       this.$emit('start-tour', true)
     }
