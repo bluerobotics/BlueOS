@@ -4,7 +4,7 @@
     max-width="600px"
     @input="$emit('input', $event)"
   >
-    <v-card v-if="param?.name">
+    <v-card v-if="param?.name" :key="content_key">
       <v-card-title>
         {{ t`Parameter Editor` }}
         <v-spacer />
@@ -78,8 +78,13 @@ export default Vue.extend({
     },
     param: {
       type: Object as () => Parameter,
-      required: true,
+      default: undefined,
     },
+  },
+  data() {
+    return {
+      content_key: 0,
+    }
   },
   computed: {
     function_name(): string | undefined {
@@ -109,6 +114,14 @@ export default Vue.extend({
         return { showTrim: servoFunctionUsesTrim(this.function_name) }
       }
       return {}
+    },
+  },
+  watch: {
+    value(open: boolean) {
+      // The new key mounts fresh editors at each open, so the card keeps its content while the dialog fades out
+      if (open) {
+        this.content_key += 1
+      }
     },
   },
 })

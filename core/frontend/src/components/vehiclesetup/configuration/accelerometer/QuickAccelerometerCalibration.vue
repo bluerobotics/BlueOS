@@ -73,6 +73,14 @@ export default {
       return states
     },
   },
+  watch: {
+    dialog(open: boolean) {
+      if (open && this.state !== states.CALIBRATION_STARTED) {
+        this.state = states.IDLE
+        this.error_message = ''
+      }
+    },
+  },
   methods: {
     doCalibration() {
       mavlink2rest.sendMessage({
@@ -112,7 +120,6 @@ export default {
           }
           this.state = states.CALIBRATED
           setTimeout(() => { this.dialog = false }, 2000)
-          setTimeout(() => { this.state = states.IDLE }, 3000)
         }
       }).setFrequency(0)
       timeout = setTimeout(() => {
