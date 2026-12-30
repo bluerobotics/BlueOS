@@ -1,10 +1,13 @@
 import asyncio
+import subprocess
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Iterator, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import psutil
 import pytest
 from autopilot_manager import AutoPilotManager
+from flight_controller_detector.linux.linux_boards import LinuxFlightController
 from mavlink_proxy.Endpoint import Endpoint, EndpointType
 from mavlink_proxy.Manager import Manager
 from typedefs import FlightController, Platform, PlatformType
@@ -219,3 +222,38 @@ async def test_endpoint_change_does_not_start_stopped_router(manager: AutoPilotM
 
     assert router.restarts == 0
     assert not router.should_be_running
+
+
+async def test_linux_firmware_replaces_its_shell(manager: AutoPilotManager, tmp_path: Path) -> None:
+    firmware = tmp_path / "firmware"
+    firmware.write_text("#!/usr/bin/env python3\nimport time\ntime.sleep(30)\n")
+    firmware.chmod(0o755)
+    manager._settings_manager.settings.firmware_folder = tmp_path
+    manager.firmware_manager = MagicMock(is_firmware_installed=MagicMock(return_value=True))
+    manager.firmware_manager.firmware_path.return_value = firmware
+    board = LinuxFlightController(name="Navigator", platform=Platform.Navigator)
+    with (
+        patch.object(manager, "get_serial_cmdline", return_value=""),
+        patch.object(manager, "get_default_params_cmdline", return_value=""),
+        patch.object(manager, "firmware_has_debug_symbols", return_value=False),
+        patch.object(manager, "start_mavlink_manager", AsyncMock()),
+        patch("autopilot_manager.subprocess.Popen", wraps=subprocess.Popen) as popen,
+    ):
+        await manager.start_linux_board(board)
+
+    process = manager.ardupilot_subprocess
+    try:
+        assert process is not None
+        assert not isinstance(popen.call_args.args[0], str), "a command string needs a shell, which would own the pid"
+        for _ in range(100):  # the pid has no command line while the child execs the firmware
+            if str(firmware) in psutil.Process(process.pid).cmdline():
+                break
+            await asyncio.sleep(0.02)
+        else:
+            pytest.fail("the Popen process is not the firmware")
+        await manager.terminate_ardupilot_subprocess()
+        assert process.poll() is not None
+    finally:
+        if process and process.poll() is None:
+            process.kill()
+            process.wait()
