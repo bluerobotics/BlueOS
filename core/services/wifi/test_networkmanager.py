@@ -23,6 +23,7 @@ class FakeWirelessDevice:
     def __init__(self) -> None:
         self.last_scan_value = 0
         self.scan_requests = 0
+        self.access_points: dict[str, bytes] = {}
 
     @property
     def last_scan(self) -> Coroutine[Any, Any, int]:
@@ -35,10 +36,27 @@ class FakeWirelessDevice:
         self.scan_requests += 1
 
     async def get_all_access_points(self) -> List[str]:
-        return []
+        return list(self.access_points)
 
     def finish_scan(self) -> None:
         self.last_scan_value += 1
+
+
+class FakeProperty:
+    def __init__(self, value: Any) -> None:
+        self.value = value
+
+    async def get_async(self) -> Any:
+        return self.value
+
+
+class FakeAccessPoint:
+    def __init__(self, ssid: bytes) -> None:
+        self.ssid = FakeProperty(ssid)
+        self.hw_address = FakeProperty("02:00:00:00:00:01")
+        self.frequency = FakeProperty(2437)
+        self.strength = FakeProperty(70)
+        self.flags = self.wpa_flags = self.rsn_flags = FakeProperty(0)
 
 
 def make_manager(monkeypatch: pytest.MonkeyPatch, device: FakeWirelessDevice) -> Any:
@@ -105,3 +123,16 @@ async def test_never_scanned_device_scans_after_boot(monkeypatch: pytest.MonkeyP
     await wait_for_scan_request(device, 1)
     device.finish_scan()
     await asyncio.wait_for(manager._scan_task, timeout=1)
+
+
+async def test_scan_keeps_the_list_when_an_ssid_is_not_utf8(monkeypatch: pytest.MonkeyPatch) -> None:
+    device = FakeWirelessDevice()
+    device.last_scan_value = BOOT_CLOCK_MS
+    # NetworkManager hands the SSID over as raw bytes. b"Caf\xe9" is latin-1, not UTF-8
+    device.access_points = {"/ap/1": b"Boathouse", "/ap/2": b"Caf\xe9", "/ap/3": b"Pra\xc3\xa7a"}
+    manager = make_manager(monkeypatch, device)
+    monkeypatch.setattr(networkmanager, "AccessPoint", lambda path, _bus: FakeAccessPoint(device.access_points[path]))
+
+    networks = await manager.get_wifi_available()
+
+    assert [network.ssid for network in networks] == ["Boathouse", "Caf\ufffd", "Pra\u00e7a"]

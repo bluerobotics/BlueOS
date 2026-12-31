@@ -124,7 +124,8 @@ class WifiManager(AbstractWifiManager):
         """Decode escaped byte array
         For more info: https://stackoverflow.com/questions/14820429/how-do-i-decodestring-escape-in-python3
         """
-        return data.decode("unicode-escape").encode("latin1").decode("utf-8")
+        # An SSID is up to 32 arbitrary bytes, one that is not UTF-8 must not fail the whole table
+        return data.decode("unicode-escape").encode("latin1").decode("utf-8", errors="replace")
 
     @staticmethod
     def __dict_from_table(table: bytes) -> List[Dict[str, Any]]:

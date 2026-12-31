@@ -79,6 +79,34 @@ async def test_scan_still_wraps_other_errors(monkeypatch: pytest.MonkeyPatch, ca
     assert [type(result) for result in results] == [FetchError] * callers
 
 
+async def test_scan_keeps_the_list_when_an_ssid_is_not_utf8(monkeypatch: pytest.MonkeyPatch) -> None:
+    manager = WifiManager.__new__(WifiManager)
+    manager.wpa_path = "wpa"
+    manager._scan_task = None
+    manager._time_last_scan = float("-inf")
+    monkeypatch.setattr(manager, "wpa", _ScanResultsWpa())
+
+    networks = await manager.get_wifi_available()
+
+    assert [network.ssid for network in networks] == ["Boathouse", "Caf\ufffd", "Pra\u00e7a"]
+
+
+class _ScanResultsWpa:
+    # wpa_supplicant prints every SSID byte outside printable ASCII as \xNN. "Caf\xe9" is latin-1, not UTF-8
+    SCAN_RESULTS = (
+        b"bssid / frequency / signal level / flags / ssid\n"
+        b"02:00:00:00:00:01\t2437\t-45\t[WPA2-PSK-CCMP][ESS]\tBoathouse\n"
+        b"02:00:00:00:00:02\t2412\t-60\t[WPA2-PSK-CCMP][ESS]\tCaf\\xe9\n"
+        b"02:00:00:00:00:03\t5180\t-70\t[WPA2-PSK-CCMP][ESS]\tPra\\xc3\\xa7a\n"
+    )
+
+    async def send_command_scan(self, **_kwargs: Any) -> bytes:
+        return b"OK\n"
+
+    async def send_command_scan_results(self) -> bytes:
+        return self.SCAN_RESULTS
+
+
 class _FailingWpa:
     def __init__(self, error: Exception) -> None:
         self.error = error

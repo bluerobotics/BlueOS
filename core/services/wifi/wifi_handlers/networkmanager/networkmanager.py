@@ -220,7 +220,8 @@ class NetworkManagerWifi(AbstractWifiManager):
             for ap_path in ap_paths:
                 ap = AccessPoint(ap_path, self._bus)
                 freq = await ap.frequency.get_async()
-                ssid = (await ap.ssid.get_async()).decode("utf-8")
+                # An SSID is up to 32 arbitrary bytes, one that is not UTF-8 must not empty the whole list
+                ssid = (await ap.ssid.get_async()).decode("utf-8", errors="replace")
 
                 # Get raw flag values
                 wpa_flags = await ap.wpa_flags.get_async()
