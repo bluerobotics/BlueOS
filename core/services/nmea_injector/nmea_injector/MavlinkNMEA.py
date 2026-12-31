@@ -2,7 +2,7 @@ from enum import IntEnum, IntFlag
 from typing import Any, Dict, Optional
 
 import pynmea2
-from nmea_injector.exceptions import UnsupportedSentenceType
+from nmea_injector.exceptions import NoPositionFix, UnsupportedSentenceType
 from pydantic import BaseModel
 
 
@@ -65,12 +65,28 @@ class MavlinkGpsInput(BaseModel):
     yaw: Optional[int] = 0
 
 
+def has_position_fix(msg: pynmea2.NMEASentence) -> bool:
+    """A receiver without a fix keeps sending its sentences, flagged as invalid and with an empty or stale position."""
+    if not (msg.lat and msg.lon):
+        return False
+    if msg.sentence_type == "GGA":
+        return bool(msg.gps_qual != 0)
+    if msg.sentence_type == "GNS":
+        # One character for each constellation, N when it has no part in the fix
+        return set(msg.mode_indicator) != {"N"}
+    return bool(msg.status != "V")
+
+
 def parse_mavlink_from_sentence(msg: pynmea2.NMEASentence) -> MavlinkGpsInput:
     data: Dict[str, Any] = {}
 
     supported_sentence_types = ["GGA", "RMC", "GLL", "GNS"]
     if msg.sentence_type not in supported_sentence_types:
         raise UnsupportedSentenceType(f"Supported types are {supported_sentence_types}. Received {msg.sentence_type}")
+
+    # An empty position reads as 0, 0 and every package goes out as a 3D fix
+    if not has_position_fix(msg):
+        raise NoPositionFix(f"Sentence has no position fix: {msg}")
 
     # Convert NMEA lat/long data from "float degrees" to "int degrees ^7"
     data["lat"] = int(msg.latitude * 1e7)
